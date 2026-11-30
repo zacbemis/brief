@@ -1,3 +1,37 @@
+x: int
+// this is a variable defined at comp time that has not yet been instantiated
+
+x: int = 1
+// this is a variable that was defined at comp time and instantiated at runtime
+
+x := 1
+// this was a variable defined at comp time and instantiated at runtime with type inferrence
+
+x: int : 1
+// this is a variable that was defined at comp time and instantiated at comp time
+
+x :: 1
+// this is a variable that was defined and instantiated at comp time with type inferrence
+
+square: fn(int)
+square: fn(int) = (x) -> x * x
+square: fn(int) : (x) -> x * x
+square:: fn(x: int) -> x * x
+
+Entry: type
+Entry: type = [x: int]
+Entry: type : [x: int]
+Entry:: [x: int]
+
+variable: Entry = [x = 1]
+
+Balance: mod
+Balance: mod = Entry, square
+Balance: mod = Entry, square
+Balance:: Entry, square
+
+modVariable: Balance :
+
 type Kind: #checking | #savings
 
 type Shortfall: [
@@ -5,9 +39,7 @@ type Shortfall: [
     needed: lng
 ]
 
-// Here explicit Type is not required it can be inferred
-// It is here as an example of a compile time type alias using let
-let BankError: Type =
+type BankError:
     #!noAccount(int) |
     #!badAmount(lng) |
     #!frozen(int) |
@@ -34,7 +66,7 @@ mod Balance: [
 mod BalanceCollection(B: Balance) -> {
     type t: [balanceVec: Vec(B.t)] 
 
-    fn new(balanceVec: Vec(B.t)) -> t := [balanceVec = balanceVec]
+    fn new(balanceVec: Vec(B.t)) -> t: [balanceVec = balanceVec]
         
     fn add(self: t, balance: B.t) -> self.balanceVec.add(balance)
 
@@ -42,7 +74,7 @@ mod BalanceCollection(B: Balance) -> {
 
     fn count(self: t) -> self.balanceVec.len()
 
-    fn total(self: t): lng -> {
+    fn total(self: t) -> {
         var sum: lng = 0
         for balance in self.balanceVec {
             sum += B.getBalance(balance)
@@ -67,7 +99,7 @@ mod Account: Balance -> {
         history: #none | #more(Entry)
     ]
 
-    fn new(id: int, owner: str, kind: Kind) -> t := [
+    fn new(id: int, owner: str, kind: Kind) -> t: [
         id = id
         owner = owner
         kind = kind
@@ -78,9 +110,9 @@ mod Account: Balance -> {
 
     fn getBalance(self: t) -> self.balance
 
-    fn record(self: t, label: str, amount: lng): [] -> {
+    fn record(self: t, label: str, amount: lng) -> {
         self.balance += amount
-        self.history = #more(Entry := [
+        self.history = #more(Entry: [
             label = label
             amount = amount
             balance = self.balance
@@ -88,25 +120,21 @@ mod Account: Balance -> {
         ])
     }
 
-    fn deposit(self: t, amount: lng, label: str): #ok -> {
-        if { 
-            amount <= 0 -> ret #!badAmount(amount)
-            self.frozen -> ret #!frozen(self.id)
-        }
+    fn deposit(self: t, amount: lng, label: str) -> {
+        if amount <= 0 -> ret #!badAmount(amount)
+        if self.frozen -> ret #!frozen(self.id)
         self.record(label, amount)
         #ok
     }
 
-    fn withdraw(self: t, amount: lng, label: str): #ok -> {
-        if {
-            amount <= 0 -> ret #!badAmount(amount)
-            self.frozen -> ret #!frozen(self.id)
-            amount > self.balance -> {
-                ret #!insufficient(Shortfall := [
-                    id = self.id
-                    needed = amount - self.balance
-                ])
-            }
+    fn withdraw(self: t, amount: lng, label: str) -> {
+        if amount <= 0 -> ret #!badAmount(amount)
+        if self.frozen -> ret #!frozen(self.id)
+        if amount > self.balance -> {
+            ret #!insufficient(Shortfall: [
+                id = self.id
+                needed = amount - self.balance
+            ])
         }
         self.record(label, -amount)
         #ok
@@ -114,7 +142,7 @@ mod Account: Balance -> {
 }
 
 mod AccountCollection: BalanceCollection(Account) -> {
-    type t: [accounts: Vec(Account.t) := balanceVec]
+    type t: [accounts: balanceVec ]
 }
 
 mod Bank -> {
@@ -124,7 +152,7 @@ mod Bank -> {
         nextId: int
     ]
 
-    fn new(name: str) -> t := [
+    fn new(name: str) -> t: [
         name = name
         accounts = AccountCollection.new()
         nextId = 100
@@ -137,19 +165,15 @@ mod Bank -> {
         account
     }
 
-    fn find(self, id) -> {
+    pfn find(self: t, id: int) -> {
         for account in self.accounts.items() {
-            if account.id == id {
-                ret #ok(account)
-            }
+            if account.id == id -> ret #ok(account)
         }
         #!noAccount(id)
     }
 
-    fn transfer(self: t, from: int, to: int, amount: lng ): #ok -> {
-        if from == to {
-            ret #!sameAccount
-        }
+    fn transfer(self: t, from: int, to: int, amount: lng) -> {
+        if from == to -> ret #!sameAccount
 
         var source = self.find(from)?
         var target = self.find(to)?
@@ -157,16 +181,14 @@ mod Bank -> {
         // Keep all mutations *inside* the branch where distinctness holds.
         // This avoids assuming refinement survives a negated early-return guard.
         if distinct(source, target) {
-            if {
-                amount <= 0 -> ret #!badAmount(amount)
-                source.frozen -> ret #!frozen(from)
-                target.frozen -> ret #!frozen(to)
-                amount > source.balance -> {
-                    ret #!insufficient(Shortfall := [
-                        id = from
-                        needed = amount - source.balance
-                    ])
-                }
+            if amount <= 0 -> ret #!badAmount(amount)
+            if source.frozen -> ret #!frozen(from)
+            if target.frozen -> ret #!frozen(to)
+            if amount > source.balance -> {
+                ret #!insufficient(Shortfall: [
+                    id = from
+                    needed = amount - source.balance
+                ])
             }
             source.withdraw(amount, "transfer to #" + str(to))?
             target.deposit(amount, "transfer from #" + str(from))?
@@ -174,9 +196,9 @@ mod Bank -> {
         } else -> #!sameAccount
     }
 
-    fn interest(self: t, yearlyBps: int): [] -> {
+    fn interest(self: t, yearlyBps: int) -> {
         for account in self.accounts.items() {
-            account.kind |> {
+            case account.kind {
                 #savings -> {
                     let earned = (account.balance * lng(yearlyBps) + 60000) / 120000
                     if earned > 0 -> account.record("interest", earned)
@@ -186,102 +208,86 @@ mod Bank -> {
         }
     }
 
-    fn report(self: t): [] -> {
-        print("== " + self.name)
+    fn report(self: t) -> {
+        print("== {self.name}")
         var checking: lng = 0
         var savings: lng = 0
 
         for account in self.accounts.items() {
             let status = if account.frozen -> "[frozen] " else -> ""
-            print(
-                "  #" + str(account.id) + " " + account.owner + " " +
-                kindName(account.kind) + " " + status +
-                ": " + money(account.balance)
-            )
-            account.kind |> {
+            print("  # {str(account.id)} {account.owner} {kindName(account.kind)} {status}: {money(account.balance)}")
+            case account.kind {
                 #checking -> checking += account.balance
                 #savings -> savings += account.balance
             }
         }
 
         let held = self.accounts.total()
-        print(
-            "  total checking " + money(checking) +
-            ", savings " + money(savings) +
-            ", held " + money(held)
-        )
+        print("  total checking {money(checking)}, savings {money(savings)}, held {money(held)}")
     }
 }
 
-fn money(cents: lng): str -> {
+fn money(cents: lng) -> {
     let sign = if cents < 0 -> "-" else -> ""
     let magnitude = if cents < 0 -> ulng(-(cents + 1)) + ulng(1) else -> ulng(cents)
     let fraction = magnitude % ulng(100)
 
-    sign + "$" + str(magnitude / ulng(100)) + "." + (if fraction < ulng(10) -> "0" else -> "") + str(fraction)
+    "{sign} $ {str(magnitude / ulng(100))}.{if fraction < ulng(10) -> "0" else -> ""} {str(fraction)}"
 }
 
-fn kindName(kind: Kind): str -> {
-    kind |> {
+fn kindName(kind: Kind) -> {
+    case kind {
         #checking -> "checking"
         #savings -> "savings"
     }
 }
 
-fn printHistory(history: #none | #more(Entry)): [] -> {
-    history |> {
+fn printHistory(history: #none | #more(Entry)) -> {
+    case history {
         #none -> []
         #more(entry) -> {
             printHistory(entry.older)
             let sign = if entry.amount > 0 -> "+" else -> ""
-            print(
-                "    " + entry.label + ": " +
-                sign + money(entry.amount) +
-                " -> " + money(entry.balance)
-            )
+            print("    {entry.label}: {sign}{money(entry.amount)} -> {money(entry.balance)}")
         }
     }
 }
 
-fn statement(account: Account.t): [] -> {
-    print("  statement for #" + str(account.id) + " " + account.owner)
+fn statement(account: Account.t) -> {
+    print("  statement for #{str(account.id)} {account.owner}")
     printHistory(account.history)
 }
 
 // BankError is a structural union alias; the inferred error set of callers
 // must be compatible with this union for explain(problem) to type-check.
-fn explain(e: BankError): str -> {
-    e |> {
-        #!noAccount(id) -> "there is no account #" + str(id)
-        #!badAmount(a) -> money(a) + " is not a positive amount"
-        #!frozen(id) -> "account #" + str(id) + " is frozen"
-        #!insufficient(s) ->
-            "account #" + str(s.id) +
-            " is short by " + money(s.needed)
+fn explain(e: BankError) -> {
+    case e {
+        #!noAccount(id) -> "there is no account #{str(id)}"
+        #!badAmount(a) -> "{money(a)} is not a positive amount"
+        #!frozen(id) -> "account #{str(id)} is frozen"
+        #!insufficient(s) -> "account # {str(s.id)} is short by {money(s.needed)}"
         #!sameAccount -> "an account cannot transfer to itself"
     }
 }
 
-fn attempt(bank: Bank.t, from: int, to: int, amount: lng): [] -> {
+fn attempt(bank: Bank.t, from: int, to: int, amount: lng) -> {
     // This function calls a mutating method through a parameter; inferred
     // parameter access/mutability is still an outstanding specification issue.
-    let label =
-        "transfer " + money(amount) +
-        " #" + str(from) + " -> #" + str(to)
+    let label = "transfer {money(amount)} #{str(from)} -> #{str(to)}"
 
-    bank.transfer(from, to, amount) |> {
-        #ok -> print("  ok: " + label)
-        problem -> print("  refused: " + label + ": " + explain(problem))
+    case bank.transfer(from, to, amount) {
+        #ok -> print("  ok: {label}")
+        problem -> print("  refused: {label}: {explain(problem)}")
     }
 }
 
-fn main(): #ok -> {
+fn main() -> {
     var bank = Bank.new("Brief Savings & Loan")
 
-    var ada = bank.open("Ada", Kind := #checking)
-    var ada2 = bank.open("Ada", Kind := #savings)
-    var grace = bank.open("Grace", Kind := #checking)
-    var alan = bank.open("Alan", Kind := #savings)
+    var ada = bank.open("Ada", Kind: #checking)
+    var ada2 = bank.open("Ada", Kind: #savings)
+    var grace = bank.open("Grace", Kind: #checking)
+    var alan = bank.open("Alan", Kind: #savings)
 
     ada.deposit(250000, "opening deposit")?
     ada2.deposit(1000000, "opening deposit")?
@@ -301,12 +307,12 @@ fn main(): #ok -> {
     alan.frozen = false
     attempt(bank, ada2.id, alan.id, 12345)
 
-    ada.withdraw(20000, "rent") |> {
+    case ada.withdraw(20000, "rent") {
         #ok -> print("  ok: rent paid")
         problem -> print("  refused: rent: " + explain(problem))
     }
 
-    grace.withdraw(1000000, "car") |> {
+    case grace.withdraw(1000000, "car") {
         #ok -> print("  ok: car bought")
         problem -> print("  refused: car: " + explain(problem))
     }
@@ -325,11 +331,10 @@ fn main(): #ok -> {
     #ok
 }
 
-fn isEven(x: int): bln -> x % 2 == 0
+fn isEven(x: int) -> x % 2 == 0
 
-fn sequenceExample(): [] -> {
-    let numbers = Arr(int) := [1, 2, 3, 4, 5]
-
+fn sequenceExample() -> {
+    let numbers: Arr(int) = [1, 2, 3, 4, 5]
     var squaresLoop = Vec(int).new()
     for x in numbers {
         if isEven(x) -> squaresLoop.add(x * x)
