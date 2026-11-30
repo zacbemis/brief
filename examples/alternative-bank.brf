@@ -1,10 +1,3 @@
-// Brief banking example — revised language-design illustration (November 20, 2026)
-// Aspirational code, not asserted to compile in the current Brief compiler.
-// Conventions: explicit nominal construction; concrete associated types belong
-// in implementation bodies; structural error alias instead of nominal BankError.
-// Still open: ownership/parameter mutation, Vec item sharing, error-subset
-// coercions, checked arithmetic/I/O effects, and transaction guarantees.
-
 type Kind: #checking | #savings
 
 type Shortfall: [
@@ -12,11 +5,9 @@ type Shortfall: [
     needed: lng
 ]
 
-// A type-valued alias, NOT a nominal type declaration. Inferred errors are
-// structural variants; explain() accepts this declared set of known errors.
-// A compiler still needs a rule for widening a narrower inferred error union
-// to a compatible structural union.
-let BankError: type =
+// Here explicit Type is not required it can be inferred
+// It is here as an example of a compile time type alias using let
+let BankError: Type =
     #!noAccount(int) |
     #!badAmount(lng) |
     #!frozen(int) |
@@ -27,64 +18,56 @@ type Entry: [
     label: str
     amount: lng
     balance: lng
-    older: #none | #more(Entry) // Must be represented indirectly.
+    older: #none | #more(Entry)
 ]
 
-// Defining the common shape once avoids duplicating it in the Account
-// signature and implementation while preserving a nominal Account.t.
-let AccountShape = [
-    id: int
-    owner: str
-    kind: Kind
-    balance: lng
-    frozen: bln
-    history: #none | #more(Entry)
-]
-
+// Here is an example of a module signature also known as a contract
+// Module signatures can be inferrred as seen with BalanceCollection
+// For a module to qualify for a contract it must explicitly implement
+// that contract it cannot just be the same shape
 mod Balance: [
     type t
     fn getBalance(t): lng
+    fn clear(t): []
 ]
 
-// A partial module: provides defaults, but does not itself supply t/new.
-mod BalanceCollection(B: Balance): [
-    type t: [balanceVec: Vec(B.t)]
-    fn new(): t
-    fn add(t, B.t): []
-    fn items(t): Vec(B.t)
-    fn count(t): int
-    fn total(t): lng
-] -> {
-    fn add(self, balance) -> {
-        self.balanceVec.add(balance)
-    }
+mod BalanceCollection(B: Balance) -> {
+    type t: [balanceVec: Vec(B.t)] 
 
-    // NOTE: Whether this returns a copy, shared handle, or borrowed view
-    // remains open; the bank demonstration assumes item identity is preserved.
-    fn items(self) -> self.balanceVec
+    fn new(balanceVec: Vec(B.t)) -> t := [balanceVec = balanceVec]
+        
+    fn add(self: t, balance: B.t) -> self.balanceVec.add(balance)
 
-    fn count(self) -> self.balanceVec.len()
+    fn items(self: t) -> self.balanceVec
 
-    fn total(self) -> {
+    fn count(self: t) -> self.balanceVec.len()
+
+    fn total(self: t): lng -> {
         var sum: lng = 0
         for balance in self.balanceVec {
             sum += B.getBalance(balance)
         }
         sum
     }
+
+    pfn clear(self) -> {
+        for balance in self.balanceVec {
+            clear(balance.t)
+        }
+    }
 }
 
-mod Account: Balance & [
-    type t: AccountShape
-    fn new(int, str, Kind): t
-    fn record(t, str, lng): []
-    fn deposit(t, lng, str): #ok
-    fn withdraw(t, lng, str): #ok
-] -> {
-    // A concrete nominal identity is introduced here, not by the contract.
-    type t: AccountShape
+mod Account: Balance -> {
+    type t: [
+        id: int
+        owner: str
+        kind: Kind
+        balance: lng
+        frozen: bln
+        history: #none | #more(Entry)
+    ]
 
-    fn new(id, owner, kind) -> t := [
+    fn new(id: int, owner: str, kind: Kind) -> t := [
         id = id
         owner = owner
         kind = kind
@@ -93,9 +76,9 @@ mod Account: Balance & [
         history = #none
     ]
 
-    fn getBalance(self) -> self.balance
+    fn getBalance(self: t) -> self.balance
 
-    fn record(self, label, amount) -> {
+    fn record(self: t, label: str, amount: lng): [] -> {
         self.balance += amount
         self.history = #more(Entry := [
             label = label
@@ -105,73 +88,55 @@ mod Account: Balance & [
         ])
     }
 
-    fn deposit(self, amount, label) -> {
-        if amount <= 0 {
-            ret #!badAmount(amount)
-        }
-        if self.frozen {
-            ret #!frozen(self.id)
+    fn deposit(self: t, amount: lng, label: str): #ok -> {
+        if { 
+            amount <= 0 -> ret #!badAmount(amount)
+            self.frozen -> ret #!frozen(self.id)
         }
         self.record(label, amount)
         #ok
     }
 
-    fn withdraw(self, amount, label) -> {
-        if amount <= 0 {
-            ret #!badAmount(amount)
-        }
-        if self.frozen {
-            ret #!frozen(self.id)
-        }
-        if amount > self.balance {
-            ret #!insufficient(Shortfall := [
-                id = self.id
-                needed = amount - self.balance
-            ])
+    fn withdraw(self: t, amount: lng, label: str): #ok -> {
+        if {
+            amount <= 0 -> ret #!badAmount(amount)
+            self.frozen -> ret #!frozen(self.id)
+            amount > self.balance -> {
+                ret #!insufficient(Shortfall := [
+                    id = self.id
+                    needed = amount - self.balance
+                ])
+            }
         }
         self.record(label, -amount)
         #ok
     }
 }
 
-// Avoid the still-unspecified `accounts as balanceVec` field alias by
-// implementing the required field name directly.
 mod AccountCollection: BalanceCollection(Account) -> {
-    type t: [balanceVec: Vec(Account.t)]
-
-    fn new() -> t := [
-        balanceVec = Vec(Account.t).new()
-    ]
+    type t: [accounts: Vec(Account.t) := balanceVec]
 }
 
-mod Bank: [
-    type t
-    fn new(str): t
-    fn open(t, str, Kind): Account.t
-    fn transfer(t, int, int, lng): #ok
-    fn interest(t, int): []
-    fn report(t): []
-] -> {
+mod Bank -> {
     type t: [
         name: str
         accounts: AccountCollection.t
         nextId: int
     ]
 
-    fn new(name) -> t := [
+    fn new(name: str) -> t := [
         name = name
         accounts = AccountCollection.new()
         nextId = 100
     ]
 
-    fn open(self, owner, kind) -> {
+    fn open(self: t, owner: str, kind: Kind) -> {
         let account = Account.new(self.nextId, owner, kind)
         self.nextId++
         self.accounts.add(account)
         account
     }
 
-    // Private: omitted from Bank's signature.
     fn find(self, id) -> {
         for account in self.accounts.items() {
             if account.id == id {
@@ -181,7 +146,7 @@ mod Bank: [
         #!noAccount(id)
     }
 
-    fn transfer(self, from, to, amount) -> {
+    fn transfer(self: t, from: int, to: int, amount: lng ): #ok -> {
         if from == to {
             ret #!sameAccount
         }
@@ -192,59 +157,42 @@ mod Bank: [
         // Keep all mutations *inside* the branch where distinctness holds.
         // This avoids assuming refinement survives a negated early-return guard.
         if distinct(source, target) {
-            if amount <= 0 {
-                ret #!badAmount(amount)
+            if {
+                amount <= 0 -> ret #!badAmount(amount)
+                source.frozen -> ret #!frozen(from)
+                target.frozen -> ret #!frozen(to)
+                amount > source.balance -> {
+                    ret #!insufficient(Shortfall := [
+                        id = from
+                        needed = amount - source.balance
+                    ])
+                }
             }
-            if source.frozen {
-                ret #!frozen(from)
-            }
-            if target.frozen {
-                ret #!frozen(to)
-            }
-            if amount > source.balance {
-                ret #!insufficient(Shortfall := [
-                    id = from
-                    needed = amount - source.balance
-                ])
-            }
-
-            // Demo only: prevalidation is NOT atomicity. Exceptions,
-            // allocation errors, overflows or concurrency require a genuine
-            // transaction or a provably infallible, exclusive commit phase.
             source.withdraw(amount, "transfer to #" + str(to))?
             target.deposit(amount, "transfer from #" + str(from))?
             #ok
-        } else {
-            #!sameAccount
-        }
+        } else -> #!sameAccount
     }
 
-    fn interest(self, yearlyBps) -> {
-        for var account in self.accounts.items() {
+    fn interest(self: t, yearlyBps: int): [] -> {
+        for account in self.accounts.items() {
             account.kind |> {
                 #savings -> {
-                    // Illustrative arithmetic; overflow, rounding and
-                    // negative-rate semantics are not yet fully specified.
-                    let earned =
-                        (account.balance * lng(yearlyBps) + 60000)
-                        / 120000
-
-                    if earned > 0 {
-                        account.record("interest", earned)
-                    }
+                    let earned = (account.balance * lng(yearlyBps) + 60000) / 120000
+                    if earned > 0 -> account.record("interest", earned)
                 }
                 #checking -> []
             }
         }
     }
 
-    fn report(self) -> {
+    fn report(self: t): [] -> {
         print("== " + self.name)
         var checking: lng = 0
         var savings: lng = 0
 
         for account in self.accounts.items() {
-            let status = if account.frozen then "[frozen] " else ""
+            let status = if account.frozen -> "[frozen] " else -> ""
             print(
                 "  #" + str(account.id) + " " + account.owner + " " +
                 kindName(account.kind) + " " + status +
@@ -266,16 +214,11 @@ mod Bank: [
 }
 
 fn money(cents: lng): str -> {
-    let sign = if cents < 0 then "-" else ""
-    // Avoid signed overflow when cents is the minimum representable lng.
-    // Assumes ulng can represent every nonnegative magnitude of lng.
-    let magnitude =
-        if cents < 0 then ulng(-(cents + 1)) + ulng(1)
-        else ulng(cents)
+    let sign = if cents < 0 -> "-" else -> ""
+    let magnitude = if cents < 0 -> ulng(-(cents + 1)) + ulng(1) else -> ulng(cents)
     let fraction = magnitude % ulng(100)
 
-    sign + "$" + str(magnitude / ulng(100)) + "." +
-        (if fraction < ulng(10) then "0" else "") + str(fraction)
+    sign + "$" + str(magnitude / ulng(100)) + "." + (if fraction < ulng(10) -> "0" else -> "") + str(fraction)
 }
 
 fn kindName(kind: Kind): str -> {
@@ -290,7 +233,7 @@ fn printHistory(history: #none | #more(Entry)): [] -> {
         #none -> []
         #more(entry) -> {
             printHistory(entry.older)
-            let sign = if entry.amount > 0 then "+" else ""
+            let sign = if entry.amount > 0 -> "+" else -> ""
             print(
                 "    " + entry.label + ": " +
                 sign + money(entry.amount) +
@@ -389,13 +332,13 @@ fn sequenceExample(): [] -> {
 
     var squaresLoop = Vec(int).new()
     for x in numbers {
-        if isEven(x) then squaresLoop.add(x * x)
+        if isEven(x) -> squaresLoop.add(x * x)
     }
 
     // Still a generator proposal, not a finalized iteration feature.
     let squaresYield = Vec(int).new(
         for x in numbers {
-            if isEven(x) then yield x * x
+            if isEven(x) -> yield x * x
         }
     )
 
@@ -432,11 +375,11 @@ The central concepts are:
 | Syntax | Primary role | Example |
 | --- | --- | --- |
 | `:` | Type annotation, declared shape, or contract | `type Point: [x: int]`; `fn f(x): int` |
-| `->` | Implementation/result expression, block, or match arm | `fn f(x) -> x + 1`; `#ok -> ...` |
+| `->` | Implementation/result expression, block, or match arm the last statement returns | `fn f(x) -> x + 1`; `#ok -> ...` |
 | `=` | Bind a value or assign to an assignable place | `let x = 1`; `x = 2` |
 | `:=` | Explicit checked construction as a specified type | `Point := [x = 1]` |
 | `[]` | Structural sequence notation for values, type descriptions, or members of module contracts | `[1, 2]`; `[x: int]`; `mod C: [type t]` |
-| `{}` | Implementation/statement block, whose last expression may be its value | `fn f() -> { 42 }` |
+| `{}` | Code block | `fn f() -> { 42 }` |
 | `()` | Application and arguments for functions, type-generating functions, modules, and symbol payloads | `f(1)`; `Vec(int)`; `#ok(1)` |
 | `&` | Intersection/composition of compatible type or contract constraints | `Balance & [ ... ]` |
 | `\|` | Union/variant alternatives | `#checking \| #savings` |
@@ -1074,7 +1017,7 @@ let kind = Kind := #checking
 
 // Errors are permitted for every function and inferred into its type.
 fn checkPositive(n: int): #ok(int) -> {
-    if n <= 0 then ret #!notPositive(n)
+    if n <= 0 -> ret #!notPositive(n)
     #ok(n)
 }
 
