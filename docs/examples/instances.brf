@@ -1,0 +1,19 @@
+let x = 1 // type inferred as int
+
+let x: lng = 1 // type explicitly defined as long
+
+[] // the sequence operator is used for initializing a 
+
+let x = [0, 1, 2, 3, 4, 5] // type inferred as sequence
+x.0 x.2 x.4
+x.1 x.3 x.5
+
+let point = [x: 1, y: 2] // type inferred as named sequence (record)
+point.x
+point.y
+
+type Point: [x: int, y: int] // new type defined as a record with fields x and y
+let point: Point = [1, 2] // type defined as Point
+point.x
+point.y
+
