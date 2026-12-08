@@ -1,317 +1,241 @@
-
-// mod is stateless and comptime
-// type is a statefull value that is defined at defined at comptime and instantiated at runtime
-// fn is an operation that can have effects and is defined at comptime and instantiated at runtime
-// if is a subset of function
-// for is a subset of function
-// cond is a subset of function
-// let creates an immutable instance binding 
-// const denotes data that cannot be mutated after initialization (non-recursive)
-// # denotes a symbol
-// #! denotes a symbolic error
-// : denotes an immutable type binding
-// = denotes an instance assignment
-// == denotes a boolean equal
-// != denotes a boolean not equal
-// < denotes a boolean less than
-// > denotes a boolean greater than
-// <= denotes a boolean less than or equal to
-// >= denotes a boolean greater than or equal to 
-// && denotes a boolean and
-// || denotes a boolean or
-// | denotes a type union or a bitwise or
-// & denotes a type intersection or bitwise and
-// ^ denotes a type not or bitwise not
-// () denotes the insertion of something or mathematical seperation
-// [] denotes a construction of a sequence
-// {} denotes code scope
-// -> denotes computation
-// bln
-// int uint
-// sht usht
-// lng ulng
-// flt
-// dbl
-// chr utf-8
-// str utf-8
-// []
-// Arr()
-// Vec()
-
 /*
-// Bindings:
-// Data is mutable by default
-// Allowed:
-let a = User.new(id, name)
-let b = a
-b.name = "John"
 
-// Primitives vs Objects:
-// Primitives can be reassigned
-// Object bindings cannot be reassigned
-// Allowed:
-let a = 10
-a = 20
-// Not Allowed:
-let user = User.new(id, name)
-user = User.new(id, name)
+bln
+int uint
+sht usht
+lng ulng
+flt
+dbl
+chr utf-8
+str utf-8
 
-// Bindings may not override type-level immutability
-// Allowed:
-type User: [const id: int, name: str]
-let user = User[123, "John Doe"]
-user.name = "Doe John"
-// Not Allowed:
-user.id = 321
+# is a symbol
+#! is a symbol error
+: contract between a variable name and a type
+= instanse assigned to a defined variable
+== bool equal
+!= bool not equal
+=== identity equal
+!== identity not equal
+< less than
+> greater than
+<= less than or equal to
+>= greater than or equal to
+&& boolean and
+|| boolean or
++ - * / % add, subtract, multiply, divide and remainder
++= -= *= /= %= compound assignment
+++ -- increment and decrement
+.. range that excludes its end, ..= includes end
 
-// Primative and Object equality
-// True:
-var a = User: [123, "john"]
-// Bindings may not override the definition
-// Allowed:
-type User: [var id: int, var name: str]
-var user = User[123, "John Doe"]
-user.id = 321 
-user.name = "Doe John"
-// Not Allowed:
-type User: [let id: int, var name: str]
-var user = User[123, "John Doe"]
-user.id = 321 // Error
+. type field access or module type or function access
+? propegates error
+-> signature tied to implementation, is inferred for multi line implementations with {}
+() passing arguments for functions, defining order of ops in math
+[] constructing types
+{} seperating implementation code into blocks 
 
-// Reference vs Value:
-// Objects are pass by reference primatives are pass by value
-// To obtain a copy objects must explicitly use .copy() or .deepcopy()
-// When an object is shared there are a few different options. 
-
-// Memory goals:
-// Object does not escape scope - stack allocate
-// Object can be accessed without extending lifetime - borrow
-// Object has a provably unique owner - eleminate ref counting
-// Object requires a dynamically managed lifetime - heap allocate with ARC
-// Object is not necessary - do not allocate
-
-// Possible signature structs:
-typedef struct {
-    SymbolId id;
-    const char *name;
-    SymbolId module_id;
-
-    ParamSig *params;
-    size_t param_count;
-
-    TypeId return_type;
-    ErrorSetId errors;
-    EffectSetId effects;
-} FunctionSig;
-
-typedef struct {
-    SymbolId id;
-    const char *name;
-    SymbolId parent_id;
-
-    SymbolId *exports;
-    size_t export_count;
-
-    SymbolId *dependencies;
-    size_t dependency_count;
-
-    SymbolId *type_params;
-    size_t type_param_count;
-
-    SymbolId *contracts;
-    size_t contract_count;
-
-    EffectSetId init_effects;
-    ErrorSetId init_errors;
-} ModuleSig;
-
-// With effects looking like this:
-    io	Reading or writing files
-    net	Making network requests
-    mut	Mutating externally observable state
-    async	Asynchronous operations
-    unsafe	Performing operations requiring unsafe privileges
-    nondet	Accessing randomness or nondeterministic state
+if
+for
+case
+else
+in
+ret
+const
+use
+as
+let
+priv
+ret
+type
+fn
+mod
 
 
+- data is mutable by default
+- primatives can be reassigned and passed by value
+- objects cannot be reassigned and are pass by reference
 */
 
 type Kind: #checking | #savings
 
-type Shortfall: [
+type Shortfall[
     const id: int
     const needed: lng
 ]
 
 type BankError:
-    #!noAccount(int) |
-    #!badAmount(lng) |
-    #!frozen(int) |
-    #!insufficient(Shortfall) |
+    #!noAccount[int] |
+    #!badAmount[lng] |
+    #!badAccountId[int] |
+    #!frozen[int] |
+    #!insufficient[Shortfall] |
     #!sameAccount
 
-type Entry: [
+type Entry[
     const label: str
     const amount: lng
     const balance: lng
-    const older: #none | #more(Entry)
+    const older: History
 ]
 
-mod Balance: [
-    type t
+type History: #none | #more[Entry]
+
+mod Balance {
+    type Balance
+
     fn getBalance(t): lng
-    fn clear(t): []
-]
+}
 
-mod BalanceCollection(B: Balance): [
-    type t: [balanceVec: Vec(B.t)] 
+mod BalanceCollection(B: Balance) {
+    type BalanceCollection[
+        const values: Vec(B)
+    ]
 
-    fn new(balanceVec: Vec(B.t)) -> t[balanceVec = balanceVec]
-        
-    fn add(self: t, balance: B.t) -> self.balanceVec.add(balance)
+    fn new(self: BalanceCollection) -> BalanceCollection[
+        Vec(B).new()
+    ]
 
-    fn items(self: t) -> self.balanceVec
+    fn add(self: BalanceCollection, balance: B) ->
+        self.values.add(balance)
 
-    fn count(self: t) -> self.balanceVec.len()
+    fn count(self: BalanceCollection) ->
+        self.values.len()
 
-    fn total(self: t) {
-        let sum: lng = 0
-        for balance in self.balanceVec {
-            sum += B.getBalance(balance)
-        }
-        sum
-    }
+    fn total(self: BalanceCollection) ->
+        self.values.fold(sum, (balance) -> sum += B.getBalance)
+}
 
-    priv fn clear(self) {
-        for balance in self.balanceVec {
-            clear(balance.t)
-        }
-    }
-]
-
-mod Account: Balance & [
-    type t: [
+mod Account: Balance {
+    type Account[
         const id: int
         owner: str
         kind: Kind
         balance: lng
         frozen: bln
-        history: #none | #more(Entry)
+        history: History
     ]
 
-    fn new(id: int, owner: str, kind: Kind) -> t[
-        id = id
-        owner = owner
-        kind = kind
-        balance = 0
-        frozen = false
-        history = #none
+    fn new(id: int, owner: str, kind: Kind) -> Account[
+        id, owner, kind, 0, false, #none,
     ]
 
-    fn getBalance(self: t) -> self.balance
+    fn getBalance(self: Account) ->
+        self.balance
 
-    fn record(self: t, label: str, amount: lng) {
+    fn record(self: Account, label: str, amount: lng) {
         self.balance += amount
-        self.history = #more(Entry[
-            label = label
-            amount = amount
-            balance = self.balance
-            older = self.history
-        ])
+
+        self.history = #more[Entry[
+            label
+            amount
+            self.balance
+            self.history
+        ]]
     }
 
-    fn deposit(self: t, amount: lng, label: str) {
-        if amount <= 0 -> ret #!badAmount(amount)
-        if self.frozen -> ret #!frozen(self.id)
+    fn deposit(self: Account, amount: lng, label: str) {
+        if amount <= 0 -> ret #!badAmount[amount]
+        if self.frozen -> ret #!frozen[self.id]
+
         self.record(label, amount)
         #ok
     }
 
-    fn withdraw(self: t, amount: lng, label: str) {
-        if amount <= 0 -> ret #!badAmount(amount)
-        if self.frozen -> ret #!frozen(self.id)
-        if amount > self.balance {
-            ret #!insufficient(Shortfall[
-                id = self.id
-                needed = amount - self.balance
-            ])
-        }
+    fn withdraw(self: Account, amount: lng, label: str) {
+        if amount <= 0 -> ret #!badAmount[amount]
+        if self.frozen -> ret #!frozen[self.id]
+
+        if amount > self.balance -> 
+            ret #!insufficient[Shortfall[
+                self.id
+                amount - self.balance
+            ]]
+
         self.record(label, -amount)
         #ok
     }
-]
+}
 
-mod AccountCollection = BalanceCollection(Account)
+mod AccountCollection: BalanceCollection(Account)
 
-mod Bank: [
-    type t: [
+mod Bank(A: AccountCollection) {
+    type Bank[
         const name: str
-        const accounts: AccountCollection.t
+        const accounts: A 
         nextId: int
     ]
 
-    fn new(name: str) -> t[
-        name = name
-        accounts = AccountCollection.new()
-        nextId = 100
-    ]
+    fn new(name: str) -> Bank[name, A.new(), nextId.new()]
 
-    fn open(self: t, owner: str, kind: Kind) {
-        let account = Account.new(self.nextId, owner, kind)
-        self.nextId++
+    fn nextAccountId(self: Bank) ->
+        self.nextId
+
+    fn open(self: Bank, account: A) {
+        if account.id != self.nextId ->
+            ret #!badAccountId[account.id]
+
         self.accounts.add(account)
-        account
+        self.nextId++
+
+        #ok
     }
 
-    pfn find(self: t, id: int) {
-        for account in self.accounts.items() {
-            if account.id == id -> ret account
+    priv fn find_id(self: Bank, id: int) ->
+        self.accounts.values
+        .find(.id == id)
+        .ok_or(#!noAccount[id])
+
+    fn transfer(self: Bank, from: int, to: int, amount: lng) {
+        if from === to -> ret #!sameAccount
+
+        let source = self.find_id(from)?
+        let target = self.find_id(to)?
+
+        if amount <= 0 -> ret #!badAmount[amount]
+        if source.frozen -> ret #!frozen[from]
+        if target.frozen -> ret #!frozen[to]
+
+        if amount > source.balance {
+            ret #!insufficient[Shortfall[
+                from
+                amount - source.balance
+            ]]
         }
-        #!noAccount(id)
+
+        source.withdraw(amount, "transfer to #{to}")?
+        target.deposit(amount, "transfer from #{from}")?
+
+        #ok
     }
 
-    fn transfer(self: t, from: int, to: int, amount: lng) {
-        if from == to -> ret #!sameAccount
-
-        let source = self.find(from)?
-        let target = self.find(to)?
-
-        if distinct(source, target) {
-            if amount <= 0 -> ret #!badAmount(amount)
-            if source.frozen -> ret #!frozen(from)
-            if target.frozen -> ret #!frozen(to)
-            if amount > source.balance {
-                ret #!insufficient(Shortfall[
-                    id = from
-                    needed = amount - source.balance
-                ])
-            }
-            source.withdraw(amount, "transfer to #" + str(to))?
-            target.deposit(amount, "transfer from #" + str(from))?
-            #ok
-        } else -> #!sameAccount
-    }
-
-    fn interest(self: t, yearlyBps: int) {
-        for account in self.accounts.items() {
+    fn interest(self: Bank, yearlyBps: int) {
+        for account in self.accounts.values {
             case account.kind {
-                #savings -> {
-                    let earned = (account.balance * lng(yearlyBps) + 60000) / 120000
-                    if earned > 0 -> account.record("interest", earned)
+                #savings {
+                    let earned =
+                        (account.balance * lng(yearlyBps) + 60000)
+                        / 120000
+                    if earned > 0 ->
+                        account.record("interest", earned)
                 }
                 #checking -> []
             }
         }
     }
 
-    fn report(self: t) {
+    fn report(self: Bank) {
         print("== {self.name}")
+
         let checking: lng = 0
         let savings: lng = 0
 
-        for account in self.accounts.items() {
-            let status = if account.frozen -> "[frozen] " else -> ""
-            print("  # {str(account.id)} {account.owner} {kindName(account.kind)} {status}: {money(account.balance)}")
+        for account in self.accounts.values {
+            let status =
+                if account.frozen -> " [frozen]" else -> ""
+
+            print("  #{account.id} {account.owner} {kindName(account.kind)}{status}: {money(account.balance)}")
+
             case account.kind {
                 #checking -> checking += account.balance
                 #savings -> savings += account.balance
@@ -319,16 +243,24 @@ mod Bank: [
         }
 
         let held = self.accounts.total()
+
         print("  total checking {money(checking)}, savings {money(savings)}, held {money(held)}")
     }
-]
+}
 
 fn money(cents: lng) {
-    let sign = if cents < 0 -> "-" else -> ""
-    let magnitude = if cents < 0 -> ulng(-(cents + 1)) + ulng(1) else -> ulng(cents)
-    let fraction = magnitude % ulng(100)
+    let sign =
+        if cents < 0 -> "-" else -> ""
 
-    "{sign} $ {str(magnitude / ulng(100))}.{if fraction < ulng(10) -> "0" else -> ""} {str(fraction)}"
+    let magnitude =
+        if cents < 0 ->
+            ulng(-(cents + 1)) + 1
+        else ->
+            ulng(cents)
+
+    let fraction = magnitude % 100
+
+    "{sign}${magnitude / 100}.{if fraction < 10 -> "0" else -> ""}{fraction}"
 }
 
 fn kindName(kind: Kind) {
@@ -338,48 +270,63 @@ fn kindName(kind: Kind) {
     }
 }
 
-fn printHistory(history: #none | #more(Entry)) {
+fn printHistory(history: History) {
     case history {
         #none -> []
-        #more(entry) -> {
+        #more[entry] -> {
             printHistory(entry.older)
-            let sign = if entry.amount > 0 -> "+" else -> ""
+
+            let sign =
+                if entry.amount > 0 -> "+" else -> ""
+
             print("    {entry.label}: {sign}{money(entry.amount)} -> {money(entry.balance)}")
         }
     }
 }
 
 fn statement(account: Account.t) {
-    print("  statement for #{str(account.id)} {account.owner}")
+    print("  statement for #{account.id} {account.owner}")
     printHistory(account.history)
 }
 
 fn explain(e: BankError) {
     case e {
-        #!noAccount(id) -> "there is no account #{str(id)}"
-        #!badAmount(a) -> "{money(a)} is not a positive amount"
-        #!frozen(id) -> "account #{str(id)} is frozen"
-        #!insufficient(s) -> "account # {str(s.id)} is short by {money(s.needed)}"
-        #!sameAccount -> "an account cannot transfer to itself"
+        #!noAccount[id] ->
+            "there is no account #{id}"
+        #!badAmount[a] ->
+            "{money(a)} is not a positive amount"
+        #!badAccountId[id] ->
+            "invalid account ID #{id}"
+        #!frozen[id] ->
+            "account #{id} is frozen"
+        #!insufficient[s] ->
+            "account #{s.id} is short by {money(s.needed)}"
+        #!sameAccount ->
+            "an account cannot transfer to itself"
     }
 }
 
 fn attempt(bank: Bank.t, from: int, to: int, amount: lng) {
-    let label = "transfer {money(amount)} #{str(from)} -> #{str(to)}"
+    let label = "transfer {money(amount)} #{from} -> #{to}"
 
     case bank.transfer(from, to, amount) {
-        #ok -> print("  ok: {label}")
-        problem -> print("  refused: {label}: {explain(problem)}")
+        #ok ->
+            print("  ok: {label}")
+        problem ->
+            print("  refused: {label}: {explain(problem)}")
     }
 }
 
 fn main() {
     let bank = Bank.new("Brief Savings & Loan")
-
-    let ada = bank.open("Ada", Kind: #checking)
-    let ada2 = bank.open("Ada", Kind: #savings)
-    let grace = bank.open("Grace", Kind: #checking)
-    let alan = bank.open("Alan", Kind: #savings)
+    let ada = Account.new(bank.nextAccountId(), "Ada", #checking)
+    bank.open(ada)?
+    let ada2 = Account.new(bank.nextAccountId(), "Ada", #savings)
+    bank.open(ada2)?
+    let grace = Account(bank.nextAccountId(), "Grace", #checking)
+    bank.open(grace)?
+    let alan = Account.new(bank.nextAccountId(), "Alan", #savings)
+    bank.open(alan)?
 
     ada.deposit(250000, "opening deposit")?
     ada2.deposit(1000000, "opening deposit")?
@@ -387,6 +334,7 @@ fn main() {
     alan.deposit(42000, "opening deposit")?
 
     print("== Transfers")
+
     attempt(bank, ada.id, grace.id, 75050)
     attempt(bank, grace.id, alan.id, 100000)
     attempt(bank, ada.id, 999, 100)
@@ -394,22 +342,28 @@ fn main() {
     attempt(bank, ada2.id, ada.id, -5)
 
     alan.frozen = true
+
     attempt(bank, grace.id, alan.id, 1000)
 
     alan.frozen = false
+
     attempt(bank, ada2.id, alan.id, 12345)
 
     case ada.withdraw(20000, "rent") {
-        #ok -> print("  ok: rent paid")
-        problem -> print("  refused: rent: " + explain(problem))
+        #ok ->
+            print("  ok: rent paid")
+        problem ->
+            print("  refused: rent: {explain(problem)}")
     }
 
     case grace.withdraw(1000000, "car") {
-        #ok -> print("  ok: car bought")
-        problem -> print("  refused: car: " + explain(problem))
+        #ok ->
+            print("  ok: car bought")
+        problem ->
+            print("  refused: car: {explain(problem)}")
     }
 
-    for i in 0..4 {
+    for 0..4 {
         bank.interest(425)
     }
 
@@ -419,5 +373,6 @@ fn main() {
     print("")
     statement(ada2)
     statement(grace)
+
     #ok
 }
