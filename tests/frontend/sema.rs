@@ -8,11 +8,20 @@ fn check_err(source: &str) -> String {
 }
 
 #[test]
-fn accepts_i32_min_literal() {
-    let typed = compile("fn main(): int { -2147483648 }").unwrap();
+fn accepts_integer_boundaries() {
+    let min = compile("fn main(): int { -2147483648 }").unwrap();
+    assert_eq!(min.functions[0].body.kind, TypedExprKind::IntLit(i32::MIN));
+
+    let max = compile("fn main(): int { 2147483647 }").unwrap();
+    assert_eq!(max.functions[0].body.kind, TypedExprKind::IntLit(i32::MAX));
+
+    let zero = compile("fn main(): int { 0000 }").unwrap();
+    assert_eq!(zero.functions[0].body.kind, TypedExprKind::IntLit(0));
+
+    let leading_zero = compile("fn main(): int { 0042 }").unwrap();
     assert_eq!(
-        typed.functions[0].body.kind,
-        TypedExprKind::IntLit(i32::MIN)
+        leading_zero.functions[0].body.kind,
+        TypedExprKind::IntLit(42)
     );
 }
 
@@ -55,5 +64,17 @@ fn rejects_int_literal_out_of_range() {
     assert!(
         neg_boundary.contains("out of range for `int`"),
         "got: {neg_boundary}"
+    );
+
+    let paren_min = check_err("fn main(): int { -(2147483648) }");
+    assert!(
+        paren_min.contains("out of range for `int`"),
+        "got: {paren_min}"
+    );
+
+    let two_pow_32 = check_err("fn main(): int { 4294967296 }");
+    assert!(
+        two_pow_32.contains("out of range for `int`"),
+        "got: {two_pow_32}"
     );
 }

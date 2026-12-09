@@ -34,6 +34,51 @@ fn lexes_function_and_arithmetic_tokens() {
 }
 
 #[test]
+fn handles_varied_whitespace_and_leading_zeros() {
+    let compact = lex("fn main():int{0007+0000*3}").unwrap();
+    let compact_kinds: Vec<TokenKind> = compact.into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        compact_kinds,
+        vec![
+            TokenKind::Fn,
+            TokenKind::Ident("main".to_string()),
+            TokenKind::LParen,
+            TokenKind::RParen,
+            TokenKind::Colon,
+            TokenKind::Ident("int".to_string()),
+            TokenKind::LBrace,
+            TokenKind::IntLit(7),
+            TokenKind::Plus,
+            TokenKind::IntLit(0),
+            TokenKind::Star,
+            TokenKind::IntLit(3),
+            TokenKind::RBrace,
+            TokenKind::Eof,
+        ]
+    );
+
+    let spaced = lex("\r\n\tfn\tmain\x0C(\t)\r\n:\tint\t{\r\n\t1\t+\r\n\t2\r\n}\t\r\n").unwrap();
+    let spaced_kinds: Vec<TokenKind> = spaced.into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        spaced_kinds,
+        vec![
+            TokenKind::Fn,
+            TokenKind::Ident("main".to_string()),
+            TokenKind::LParen,
+            TokenKind::RParen,
+            TokenKind::Colon,
+            TokenKind::Ident("int".to_string()),
+            TokenKind::LBrace,
+            TokenKind::IntLit(1),
+            TokenKind::Plus,
+            TokenKind::IntLit(2),
+            TokenKind::RBrace,
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
 fn rejects_unexpected_character() {
     let source = "fn main(): int { 1 @ 2 }";
     let err = lex(source).unwrap_err();
@@ -43,10 +88,28 @@ fn rejects_unexpected_character() {
         formatted.contains("unexpected character `@`"),
         "got: {formatted}"
     );
+
+    for bad in ['^', '&', '|', '=', '<', '>', '!', '~', ';'] {
+        let src = format!("fn main(): int {{ 1 {bad} 2 }}");
+        let err = lex(&src).unwrap_err();
+        assert!(
+            err.message
+                .contains(&format!("unexpected character `{bad}`")),
+            "for `{bad}`, got: {}",
+            err.message
+        );
+    }
 }
 
 #[test]
 fn rejects_u64_overflowing_literal() {
     let err = lex("fn main(): int { 999999999999999999999999 }").unwrap_err();
     assert!(err.message.contains("out of range"), "got: {}", err.message);
+
+    let u64_plus_one = lex("fn main(): int { 18446744073709551616 }").unwrap_err();
+    assert!(
+        u64_plus_one.message.contains("out of range"),
+        "got: {}",
+        u64_plus_one.message
+    );
 }
