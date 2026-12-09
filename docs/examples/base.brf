@@ -75,3 +75,11 @@ fn invert(x: bool): bool {
 fn compare(x: int, y: int): bool {
     x == y
 }
+
+fn main(): int {
+    if 10 > 5 {
+        20
+    } else {
+        30
+    }
+}
