@@ -3,6 +3,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+const USAGE: &str = "usage: brief <input.brf> [-o <output>] [--emit-qbe]";
+
+enum CliAction {
+    Help,
+    Compile(CliOptions),
+}
+
 struct CliOptions {
     input: PathBuf,
     output: Option<PathBuf>,
@@ -11,7 +18,11 @@ struct CliOptions {
 
 fn main() -> ExitCode {
     let options = match parse_args(env::args().skip(1)) {
-        Ok(options) => options,
+        Ok(CliAction::Help) => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Ok(CliAction::Compile(options)) => options,
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::FAILURE;
@@ -26,44 +37,54 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn parse_args(args: impl IntoIterator<Item = String>) -> Result<CliOptions, String> {
+fn parse_args(args: impl IntoIterator<Item = String>) -> Result<CliAction, String> {
     let mut input = None;
     let mut output = None;
     let mut emit_qbe = false;
+    let mut positional_only = false;
 
     let mut iter = args.into_iter();
     while let Some(arg) = iter.next() {
-        match arg.as_str() {
-            "-o" => {
-                let path = iter
-                    .next()
-                    .ok_or_else(|| "missing path after `-o`".to_string())?;
-                output = Some(PathBuf::from(path));
-            }
-            "--emit-qbe" => emit_qbe = true,
-            "-h" | "--help" => {
-                return Err("usage: brief <input.brf> [-o <output>] [--emit-qbe]".to_string());
-            }
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option `{other}`"));
-            }
-            path => {
-                if input.is_some() {
-                    return Err("expected a single input file".to_string());
+        if !positional_only {
+            match arg.as_str() {
+                "--" => {
+                    positional_only = true;
+                    continue;
                 }
-                input = Some(PathBuf::from(path));
+                "-o" => {
+                    let path = iter
+                        .next()
+                        .ok_or_else(|| "missing path after `-o`".to_string())?;
+                    output = Some(PathBuf::from(path));
+                    continue;
+                }
+                "--emit-qbe" => {
+                    emit_qbe = true;
+                    continue;
+                }
+                "-h" | "--help" => {
+                    return Ok(CliAction::Help);
+                }
+                other if other.starts_with('-') => {
+                    return Err(format!("unknown option `{other}`"));
+                }
+                _ => {}
             }
         }
+
+        if input.is_some() {
+            return Err("expected a single input file".to_string());
+        }
+        input = Some(PathBuf::from(arg));
     }
 
-    let input =
-        input.ok_or_else(|| "usage: brief <input.brf> [-o <output>] [--emit-qbe]".to_string())?;
+    let input = input.ok_or_else(|| USAGE.to_string())?;
 
-    Ok(CliOptions {
+    Ok(CliAction::Compile(CliOptions {
         input,
         output,
         emit_qbe,
-    })
+    }))
 }
 
 fn run(options: &CliOptions) -> Result<(), String> {
@@ -90,8 +111,25 @@ fn run(options: &CliOptions) -> Result<(), String> {
 }
 
 fn default_output_path(input: &Path) -> PathBuf {
-    input
+    let candidate = input
         .file_stem()
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("a.out"))
+        .unwrap_or_else(|| PathBuf::from("a.out"));
+    if same_path_in_cwd(&candidate, input) {
+        let mut with_ext = candidate.into_os_string();
+        with_ext.push(".out");
+        PathBuf::from(with_ext)
+    } else {
+        candidate
+    }
+}
+
+fn same_path_in_cwd(candidate: &Path, input: &Path) -> bool {
+    if candidate == input {
+        return true;
+    }
+    if let Ok(stripped) = input.strip_prefix(".") {
+        return candidate == stripped;
+    }
+    false
 }
