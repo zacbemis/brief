@@ -256,3 +256,75 @@ export function w $main() {
 "
     );
 }
+
+#[test]
+fn emits_bool_locals_params_and_calls() {
+    let qbe = compile_to_qbe(
+        Path::new("bool.brf"),
+        "\
+fn is_valid(): bool {
+    true
+}
+
+fn main(): int {
+    let valid: bool = is_valid()
+    0
+}
+",
+    )
+    .unwrap();
+    assert_eq!(
+        qbe,
+        "\
+function ub $is_valid() {
+@start
+    ret 1
+}
+
+export function w $main() {
+@start
+    %l0 =l alloc4 1
+    %t0 =w call $is_valid()
+    storeb %t0, %l0
+    ret 0
+}
+"
+    );
+
+    let param_qbe = compile_to_qbe(
+        Path::new("bool_param.brf"),
+        "\
+fn passthrough(flag: bool): bool {
+    flag = false
+    flag
+}
+
+fn main(): int {
+    let b: bool = passthrough(true)
+    0
+}
+",
+    )
+    .unwrap();
+    assert_eq!(
+        param_qbe,
+        "\
+function ub $passthrough(ub %p0) {
+@start
+    %l0 =l alloc4 1
+    storeb %p0, %l0
+    storeb 0, %l0
+    %t0 =w loadub %l0
+    ret %t0
+}
+
+export function w $main() {
+@start
+    %l0 =l alloc4 1
+    %t0 =w call $passthrough(ub 1)
+    storeb %t0, %l0
+    ret 0
+}
+"
+    );
+}

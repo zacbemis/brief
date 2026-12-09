@@ -679,3 +679,63 @@ fn main() {
         ExprKind::Grouping(_)
     ));
 }
+
+#[test]
+fn parses_bool_literals_and_rejects_bool_keywords_as_idents() {
+    let program = parse_source(
+        "\
+fn is_valid(): bool {
+    true
+}
+
+fn main(): int {
+    let valid: bool = is_valid()
+    let nope: bool = false
+    0
+}
+",
+    )
+    .unwrap();
+
+    assert_eq!(program.functions.len(), 2);
+    assert_eq!(
+        program.functions[0].return_type.as_ref().unwrap().name,
+        "bool"
+    );
+    assert_eq!(program.functions[0].body.tail.kind, ExprKind::BoolLit(true));
+    assert_eq!(program.functions[1].body.stmts.len(), 2);
+    match &program.functions[1].body.stmts[1] {
+        Stmt::Let {
+            name, ty, value, ..
+        } => {
+            assert_eq!(name, "nope");
+            assert_eq!(ty.name, "bool");
+            assert_eq!(value.kind, ExprKind::BoolLit(false));
+        }
+        other => panic!("expected let stmt, got {other:?}"),
+    }
+
+    for (name, src, expected) in [
+        (
+            "fn_named_true",
+            "fn true() { 1 }",
+            "expected function name, found `true`",
+        ),
+        (
+            "param_named_false",
+            "fn f(false: bool) { 1 }",
+            "expected parameter name, found `false`",
+        ),
+        (
+            "let_named_true",
+            "fn main() { let true: bool = false\n 0 }",
+            "expected variable name, found `true`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}

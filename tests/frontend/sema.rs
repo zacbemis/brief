@@ -251,3 +251,121 @@ fn c3(x: int) { c1(x) }
         );
     }
 }
+
+#[test]
+fn checks_bool_types_inference_and_mismatches() {
+    let typed = compile(
+        "\
+fn is_valid(): bool {
+    true
+}
+
+fn inferred_flag() {
+    false
+}
+
+fn main(): int {
+    let valid: bool = is_valid()
+    let other: bool = inferred_flag()
+    valid = other
+    0
+}
+",
+    )
+    .unwrap();
+    assert_eq!(typed.functions[0].return_type, TypeId::BOOL);
+    assert_eq!(typed.functions[1].return_type, TypeId::BOOL);
+    assert_eq!(typed.functions[2].return_type, TypeId::INT);
+    assert_eq!(
+        typed.functions[0].body.tail.kind,
+        TypedExprKind::BoolLit(true)
+    );
+    assert_eq!(
+        typed.functions[1].body.tail.kind,
+        TypedExprKind::BoolLit(false)
+    );
+
+    for (name, src, expected) in [
+        (
+            "main_explicit_bool",
+            "fn main(): bool { true }",
+            "`main` function must return `int`, got `bool`",
+        ),
+        (
+            "main_inferred_bool",
+            "fn main() { false }",
+            "`main` function must return `int`, got `bool`",
+        ),
+        (
+            "bool_fn_returns_int",
+            "fn is_valid(): bool { 1 }\nfn main(): int { 0 }",
+            "function `is_valid` expects return type `bool`, got `int`",
+        ),
+        (
+            "int_fn_returns_bool",
+            "fn f(): int { true }\nfn main(): int { 0 }",
+            "function `f` expects return type `int`, got `bool`",
+        ),
+        (
+            "let_int_from_bool",
+            "fn main(): int { let x: int = true\n x }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "let_bool_from_int",
+            "fn main(): int { let b: bool = 1\n 0 }",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "assign_int_to_bool",
+            "fn main(): int { let b: bool = true\n b = 1\n 0 }",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "assign_bool_to_int",
+            "fn main(): int { let x: int = 1\n x = false\n x }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "compound_on_bool",
+            "fn main(): int { let b: bool = true\n b += true\n 0 }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "unary_neg_bool",
+            "fn main(): int { -true\n 0 }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "unary_pos_bool",
+            "fn main(): int { +false\n 0 }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "add_bools",
+            "fn main(): int { true + false\n 0 }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "add_int_and_bool",
+            "fn main(): int { 1 + true }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "call_bool_param_with_int",
+            "fn f(b: bool) { b }\nfn main(): int { f(1)\n 0 }",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "call_int_param_with_bool",
+            "fn f(x: int) { x }\nfn main(): int { f(true) }",
+            "expected `int`, found `bool`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}

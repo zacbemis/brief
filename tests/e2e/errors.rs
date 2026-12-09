@@ -745,6 +745,78 @@ fn combination_edge_case_errors() {
 }
 
 #[test]
+fn bool_errors() {
+    for (name, src, expected) in [
+        (
+            "bool_main_explicit",
+            "fn main(): bool { true }\n",
+            "`main` function must return `int`, got `bool`",
+        ),
+        (
+            "bool_main_inferred",
+            "fn main() { false }\n",
+            "`main` function must return `int`, got `bool`",
+        ),
+        (
+            "bool_return_mismatch",
+            "fn is_valid(): bool { 1 }\nfn main(): int { 0 }\n",
+            "function `is_valid` expects return type `bool`, got `int`",
+        ),
+        (
+            "bool_init_mismatch",
+            "fn main(): int {\n    let b: bool = 0\n    0\n}\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "int_init_from_bool_fn",
+            "fn is_valid(): bool { true }\nfn main(): int {\n    let x: int = is_valid()\n    x\n}\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "bool_assign_int",
+            "fn main(): int {\n    let b: bool = true\n    b = 42\n    0\n}\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "bool_compound_assign",
+            "fn main(): int {\n    let b: bool = true\n    b += false\n    0\n}\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "bool_in_arithmetic",
+            "fn main(): int { true + 1 }\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "bool_unary_neg",
+            "fn main(): int { -false\n 0 }\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "bool_arg_mismatch",
+            "fn takes_bool(b: bool) { b }\nfn main(): int { takes_bool(1)\n 0 }\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "bool_keyword_as_var_name",
+            "fn main(): int { let true: bool = false\n 0 }\n",
+            "expected variable name, found `true`",
+        ),
+        (
+            "bool_local_called_as_fn",
+            "fn main(): int { let flag: bool = true\n flag()\n 0 }\n",
+            "cannot call local variable `flag` as a function",
+        ),
+    ] {
+        let err = compile_source_expect_err(name, src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
 fn missing_input_file() {
     let missing_path =
         std::env::temp_dir().join(format!("brief_nonexistent_{}.brf", std::process::id()));

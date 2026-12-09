@@ -277,3 +277,27 @@ fn handles_empty_unicode_and_crlf_inputs() {
     let formatted = utf8_err.format_with_source("test.brf", "fn main() { 1 + 🚀 }");
     assert!(formatted.contains("test.brf:1:17:"), "got: {formatted}");
 }
+
+#[test]
+fn lexes_bool_literals_and_adjacent_idents() {
+    let tokens = lex("fn is_valid(): bool { true false true_val false1 }").unwrap();
+    let kinds: Vec<TokenKind> = tokens.into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::Fn,
+            TokenKind::Ident("is_valid".to_string()),
+            TokenKind::LParen,
+            TokenKind::RParen,
+            TokenKind::Colon,
+            TokenKind::Ident("bool".to_string()),
+            TokenKind::LBrace,
+            TokenKind::True,
+            TokenKind::False,
+            TokenKind::Ident("true_val".to_string()),
+            TokenKind::Ident("false1".to_string()),
+            TokenKind::RBrace,
+            TokenKind::Eof,
+        ]
+    );
+}
