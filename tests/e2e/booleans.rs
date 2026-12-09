@@ -431,3 +431,49 @@ fn main(): int {
         SIGFPE
     );
 }
+
+#[test]
+fn full_operator_precedence_matrix_runtime() {
+    // Every check uses values where inverted precedence would flip the boolean result.
+    assert_eq!(
+        compile_source_and_run(
+            "bool_precedence_matrix_logical_eq_rel",
+            "\
+fn main(): int {
+    let mask: int = 0
+    (true || false && false) && { mask += 1\n true }
+    ((true || false) && false) && { mask += 2\n true }
+    (false && true == false) && { mask += 4\n true }
+    ((false && true) == false) && { mask += 8\n true }
+    (true || true == false) && { mask += 16\n true }
+    ((true || true) == false) && { mask += 32\n true }
+    (!true || true) && { mask += 64\n true }
+    (!(true || true)) && { mask += 128\n true }
+    mask
+}
+"
+        ),
+        1 + 8 + 16 + 64
+    );
+
+    assert_eq!(
+        compile_source_and_run(
+            "bool_precedence_matrix_rel_arith_unary",
+            "\
+fn main(): int {
+    let mask: int = 0
+    (1 < 2 == 3 > 4) && { mask += 1\n true }
+    (1 > 2 != 3 < 4) && { mask += 2\n true }
+    (1 + 2 * 3 == 7 && (1 + 2) * 3 == 9) && { mask += 4\n true }
+    (20 - 12 / 3 == 16 && (20 - 12) / 4 == 2) && { mask += 8\n true }
+    (17 % 5 + 2 * 3 == 8 && 17 % (5 + 2) * 3 == 9) && { mask += 16\n true }
+    (-3 * 4 == -12 && -10 / 3 == -3 && -10 % 3 == -1 && +5 - -3 == 8) && { mask += 32\n true }
+    (2 + 3 * 4 >= 20 - 12 / 2 && !false || 17 % 5 != -2) && { mask += 64\n true }
+    (2 + 3 * 4 < 20 - 12 / 2 && !false || 17 % 5 == -2) && { mask += 128\n true }
+    mask
+}
+"
+        ),
+        2 + 4 + 8 + 16 + 32 + 64
+    );
+}

@@ -882,6 +882,36 @@ fn bool_errors() {
             "fn main(): int { || false }\n",
             "expected expression, found `||`",
         ),
+        (
+            "bool_not_neg_int",
+            "fn main(): int { !-1\n 0 }\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "bool_neg_not_bool",
+            "fn main(): int { -!true\n 0 }\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "bool_not_tighter_than_eq_on_int",
+            "fn main(): int { !1 == 0\n 0 }\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "bool_add_comparison_to_int",
+            "fn main(): int { (1 < 2) + 1 }\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "bool_relational_with_eq_rhs",
+            "fn main(): int { 1 < (2 == 2)\n 0 }\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "bool_compound_add_comparison",
+            "fn main(): int {\n    let x: int = 1\n    x += 1 < 2\n    x\n}\n",
+            "expected `int`, found `bool`",
+        ),
     ] {
         let err = compile_source_expect_err(name, src);
         assert!(

@@ -876,3 +876,134 @@ fn f(x: int): bool {
         }
     ));
 }
+
+#[test]
+fn parses_full_operator_precedence_ladder_and_overrides() {
+    // Full 7-level ladder in one expression:
+    // `a + b * c >= d - e / f && !g || h % i != -j`
+    // => `((((a + (b * c)) >= (d - (e / f))) && (!g)) || ((h % i) != (-j)))`
+    let full = parse_source(
+        "fn f(a: int, b: int, c: int, d: int, e: int, f: int, g: bool, h: int, i: int, j: int): bool { a + b * c >= d - e / f && !g || h % i != -j }",
+    )
+    .unwrap();
+
+    match &full.functions[0].body.tail.kind {
+        ExprKind::Binary {
+            op: BinaryOp::Or,
+            lhs,
+            rhs,
+        } => {
+            // Left of `||`: `((a + (b * c)) >= (d - (e / f))) && (!g)`
+            match &lhs.kind {
+                ExprKind::Binary {
+                    op: BinaryOp::And,
+                    lhs: ge_expr,
+                    rhs: not_g,
+                } => {
+                    assert!(matches!(
+                        not_g.kind,
+                        ExprKind::Unary {
+                            op: UnaryOp::Not,
+                            ..
+                        }
+                    ));
+                    match &ge_expr.kind {
+                        ExprKind::Binary {
+                            op: BinaryOp::Ge,
+                            lhs: add_expr,
+                            rhs: sub_expr,
+                        } => {
+                            assert!(matches!(
+                                add_expr.kind,
+                                ExprKind::Binary {
+                                    op: BinaryOp::Add,
+                                    rhs: ref mul,
+                                    ..
+                                } if matches!(mul.kind, ExprKind::Binary { op: BinaryOp::Mul, .. })
+                            ));
+                            assert!(matches!(
+                                sub_expr.kind,
+                                ExprKind::Binary {
+                                    op: BinaryOp::Sub,
+                                    rhs: ref div,
+                                    ..
+                                } if matches!(div.kind, ExprKind::Binary { op: BinaryOp::Div, .. })
+                            ));
+                        }
+                        other => panic!("expected Ge, got {other:?}"),
+                    }
+                }
+                other => panic!("expected And, got {other:?}"),
+            }
+
+            // Right of `||`: `(h % i) != (-j)`
+            match &rhs.kind {
+                ExprKind::Binary {
+                    op: BinaryOp::Ne,
+                    lhs: rem_expr,
+                    rhs: neg_j,
+                } => {
+                    assert!(matches!(
+                        rem_expr.kind,
+                        ExprKind::Binary {
+                            op: BinaryOp::Rem,
+                            ..
+                        }
+                    ));
+                    assert!(matches!(
+                        neg_j.kind,
+                        ExprKind::Unary {
+                            op: UnaryOp::Neg,
+                            ..
+                        }
+                    ));
+                }
+                other => panic!("expected Ne, got {other:?}"),
+            }
+        }
+        other => panic!("expected top-level Or, got {other:?}"),
+    }
+
+    // `false && true == false` => `false && (true == false)` (`==` tighter than `&&`)
+    let and_eq = parse_source("fn f(): bool { false && true == false }").unwrap();
+    assert!(matches!(
+        and_eq.functions[0].body.tail.kind,
+        ExprKind::Binary {
+            op: BinaryOp::And,
+            rhs: ref eq,
+            ..
+        } if matches!(eq.kind, ExprKind::Binary { op: BinaryOp::Eq, .. })
+    ));
+
+    // Parentheses override `||` vs `&&`: `(a || b) && c`
+    let grouped = parse_source("fn f(a: bool, b: bool, c: bool): bool { (a || b) && c }").unwrap();
+    assert!(matches!(
+        grouped.functions[0].body.tail.kind,
+        ExprKind::Binary {
+            op: BinaryOp::And,
+            lhs: ref grp,
+            ..
+        } if matches!(grp.kind, ExprKind::Grouping(_))
+    ));
+
+    // Left-associativity of `&&`, `||`, `==`/`!=`.
+    let left_or = parse_source("fn f(a: bool, b: bool, c: bool): bool { a || b || c }").unwrap();
+    assert!(matches!(
+        left_or.functions[0].body.tail.kind,
+        ExprKind::Binary {
+            op: BinaryOp::Or,
+            lhs: ref inner,
+            ..
+        } if matches!(inner.kind, ExprKind::Binary { op: BinaryOp::Or, .. })
+    ));
+
+    let left_eq_ne = parse_source("fn f(a: int, b: int, c: bool): bool { a == b != c }").unwrap();
+    assert!(matches!(
+        left_eq_ne.functions[0].body.tail.kind,
+        ExprKind::Binary {
+            op: BinaryOp::Ne,
+            lhs: ref inner,
+            ..
+        } if matches!(inner.kind, ExprKind::Binary { op: BinaryOp::Eq, .. })
+    ));
+}

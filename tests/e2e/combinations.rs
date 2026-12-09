@@ -887,3 +887,189 @@ fn deep_nesting_stress() {
         42
     );
 }
+
+#[test]
+fn math_and_boolean_operator_combinations() {
+    // Classic C short-circuit guards: div-by-zero and i32::MIN / -1 overflow guards
+    // combined with arithmetic, modulo, and relational checks.
+    assert_eq!(
+        compile_source_and_run(
+            "combo_math_bool_short_circuit_guards",
+            "\
+fn is_multiple(x: int, k: int): bool {
+    k != 0 && x % k == 0
+}
+
+fn safe_div_gt(a: int, b: int, limit: int): bool {
+    b != 0 && !(a == -2147483648 && b == -1) && a / b > limit
+}
+
+fn main(): int {
+    let mask: int = 0
+    is_multiple(12, 4) && { mask += 1\n true }
+    is_multiple(12, 0) && { mask += 2\n true }
+    is_multiple(-15, 5) && { mask += 4\n true }
+    safe_div_gt(20, 4, 3) && { mask += 8\n true }
+    safe_div_gt(20, 0, 3) && { mask += 16\n true }
+    safe_div_gt(-2147483648, -1, 0) && { mask += 32\n true }
+    safe_div_gt(-20, -4, 4) && { mask += 64\n true }
+    safe_div_gt(-20, 4, -5) && { mask += 128\n true }
+    mask
+}
+"
+        ),
+        1 + 4 + 8 + 64
+    );
+
+    // 32-bit two's complement overflow/wrapping combined with signed comparisons.
+    assert_eq!(
+        compile_source_and_run(
+            "combo_math_overflow_with_comparisons",
+            "\
+fn main(): int {
+    let min: int = -2147483648
+    let max: int = 2147483647
+    let mask: int = 0
+    (max + 1 == min) && { mask += 1\n true }
+    (max + 1 < 0 && max + 1 < max) && { mask += 2\n true }
+    (min - 1 == max && min - 1 > 0) && { mask += 4\n true }
+    (-min == min && -min < 0) && { mask += 8\n true }
+    (min + min == 0 && max + max == -2) && { mask += 16\n true }
+    (min / 2 == -1073741824 && min % 2 == 0) && { mask += 32\n true }
+    mask
+}
+"
+        ),
+        1 + 2 + 4 + 8 + 16 + 32
+    );
+
+    // Side-effecting arithmetic blocks, compound assignments, and nested calls inside boolean expressions.
+    assert_eq!(
+        compile_source_and_run(
+            "combo_math_bool_mutations_and_nested_calls",
+            "\
+fn add(x: int, y: int) { x + y }
+fn multiply(x: int, y: int): int { x * y }
+fn in_range(x: int, min: int, max: int): bool { x >= min && x <= max }
+fn is_invalid(x: int): bool { x < 0 || x > 100 }
+fn compare(x: int, y: int): bool { x == y }
+
+fn main(): int {
+    let x: int = 2
+    let eq_mut: bool = {
+        x += 3
+        x * 2
+    } == {
+        x += 1
+        x * 2 - 2
+    }
+
+    let prod: int = multiply(add(2, 3), add(4, 5))
+    let nested_ok: bool = in_range(prod, 40, 50)
+        && !is_invalid(prod)
+        && compare(prod, 9 * 5)
+
+    let sc: bool = x > 0 && {
+        x *= 2
+        x % 4 == 0
+    } || {
+        x += 100
+        true
+    }
+
+    let bonus: int = 0
+    eq_mut && nested_ok && sc && {
+        bonus += 10
+        true
+    }
+    x + bonus
+}
+"
+        ),
+        // eq_mut: x 2->5 (10) == x 5->6 (10) => true
+        // prod=45, nested_ok=true
+        // sc: x=6>0, x->12, 12%4==0 => true (short-circuits ||, does not add 100)
+        // bonus=10 => 12 + 10 = 22
+        22
+    );
+
+    // De Morgan's laws and relational negation identities across all truth/sign combinations.
+    assert_eq!(
+        compile_source_and_run(
+            "combo_de_morgan_and_relational_identities",
+            "\
+fn check_de_morgan(a: bool, b: bool): bool {
+    !(a && b) == (!a || !b) && !(a || b) == (!a && !b)
+}
+
+fn check_rel_neg(x: int, y: int): bool {
+    !(x < y) == (x >= y)
+        && !(x <= y) == (x > y)
+        && !(x == y) == (x != y)
+}
+
+fn main(): int {
+    let ok_dm: bool = check_de_morgan(false, false)
+        && check_de_morgan(false, true)
+        && check_de_morgan(true, false)
+        && check_de_morgan(true, true)
+
+    let ok_rel: bool = check_rel_neg(-2147483648, 2147483647)
+        && check_rel_neg(2147483647, -2147483648)
+        && check_rel_neg(-5, -5)
+        && check_rel_neg(0, 1)
+        && check_rel_neg(7, -3)
+
+    let res: int = 0
+    ok_dm && { res += 20\n true }
+    ok_rel && { res += 22\n true }
+    res
+}
+"
+        ),
+        42
+    );
+
+    // High register pressure mixing live ints and live bools across calls with math + short-circuiting.
+    assert_eq!(
+        compile_source_and_run(
+            "combo_register_pressure_mixed_int_bool_ops",
+            "\
+fn check_window(a: int, b: int, c: int, d: int, flag: bool): bool {
+    (a + b) * 2 <= c + d && (!flag || d % 2 == 0)
+}
+
+fn main(): int {
+    let n1: int = 2
+    let n2: int = 3
+    let n3: int = 4
+    let n4: int = 6
+    let n5: int = 5
+    let n6: int = 7
+    let n7: int = 10
+    let n8: int = 14
+    let b1: bool = n1 + n2 == n5
+    let b2: bool = n3 * n4 == 24
+    let b3: bool = n7 < n8 && n6 > n5
+    let b4: bool = check_window(n1, n2, n3, n4, b1)
+    let b5: bool = check_window(n5, n6, n7, n8, b2)
+    let b6: bool = !check_window(n7, n8, n1, n2, b3)
+
+    let acc: int = n1 + n2 + n3 + n4 + n5 + n6 + n7 + n8
+    b1 && b2 && b3 && b4 && b5 && b6 && {
+        acc += 10
+        true
+    }
+    acc
+}
+"
+        ),
+        // n1..n8 sum = 2+3+4+6+5+7+10+14 = 51
+        // b1: 5==5 T; b2: 24==24 T; b3: 10<14 && 7>5 T
+        // b4: (2+3)*2=10 <= 4+6=10 && (!T || 6%2==0) => T
+        // b5: (5+7)*2=24 <= 10+14=24 && (!T || 14%2==0) => T
+        // b6: !((10+14)*2=48 <= 5) => T
+        // 51 + 10 = 61
+        61
+    );
+}
