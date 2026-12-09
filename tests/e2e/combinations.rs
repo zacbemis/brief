@@ -698,7 +698,7 @@ fn malloc(x: int) { x + 3 }
 fn printf(x: int) { x + 4 }
 fn div(a: int, b: int) { a / b }
 fn rem(a: int, b: int) { a % b }
-fn ret(x: int) { x }
+fn jmp(x: int) { x }
 fn call(x: int) { x }
 fn start(x: int) { x }
 fn alloc4(x: int) { x }
@@ -709,7 +709,7 @@ fn int(int: int): int { int + 1 }
 
 fn main() {
     exit(1) + abs(-2) + puts(3) + malloc(1) + printf(1) +
-        div(10, 2) + rem(7, 4) + ret(1) + call(1) + start(1) +
+        div(10, 2) + rem(7, 4) + jmp(1) + call(1) + start(1) +
         alloc4(1) + _start(1) + rax(1) + rdi(1) + int(1)
 }
 "

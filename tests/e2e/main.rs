@@ -6,4 +6,5 @@ mod control_flow;
 mod errors;
 mod functions;
 mod harness;
+mod loops;
 mod variables;

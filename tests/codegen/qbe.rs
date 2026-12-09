@@ -550,3 +550,96 @@ export function w $main() {
 "
     );
 }
+
+#[test]
+fn emits_for_loops_and_early_return() {
+    let qbe = compile_to_qbe(
+        Path::new("loops.brf"),
+        "\
+fn pick(x: int): int {
+    if x > 0 {
+        ret 1
+    } else {
+        ret 2
+    }
+}
+
+fn main(): int {
+    let sum: int = 0
+    for i: int in 0..5 {
+        if i == 2 {
+            cont
+        }
+        if i == 4 {
+            break
+        }
+        sum += i
+    }
+    sum + pick(sum)
+}
+",
+    )
+    .unwrap();
+    assert_eq!(
+        qbe,
+        "\
+function w $pick(w %p0) {
+@start
+    %l0 =l alloc4 4
+    storew %p0, %l0
+    %t0 =w loadw %l0
+    %t1 =w csgtw %t0, 0
+    jnz %t1, @b1, @b2
+@b1
+    ret 1
+@b2
+    ret 2
+}
+
+export function w $main() {
+@start
+    %l0 =l alloc4 4
+    %l1 =l alloc4 4
+    %l2 =l alloc4 4
+    storew 0, %l0
+    storew 0, %l1
+    storew 5, %l2
+    jmp @b1
+@b1
+    %t0 =w loadw %l1
+    %t1 =w loadw %l2
+    %t2 =w csltw %t0, %t1
+    jnz %t2, @b2, @b4
+@b2
+    %t3 =w loadw %l1
+    %t4 =w ceqw %t3, 2
+    jnz %t4, @b5, @b6
+@b5
+    jmp @b3
+@b6
+    %t5 =w loadw %l1
+    %t6 =w ceqw %t5, 4
+    jnz %t6, @b7, @b8
+@b7
+    jmp @b4
+@b8
+    %t7 =w loadw %l0
+    %t8 =w loadw %l1
+    %t9 =w add %t7, %t8
+    storew %t9, %l0
+    jmp @b3
+@b3
+    %t10 =w loadw %l1
+    %t11 =w add %t10, 1
+    storew %t11, %l1
+    jmp @b1
+@b4
+    %t12 =w loadw %l0
+    %t13 =w loadw %l0
+    %t14 =w call $pick(w %t13)
+    %t15 =w add %t12, %t14
+    ret %t15
+}
+"
+    );
+}

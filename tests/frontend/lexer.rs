@@ -385,3 +385,51 @@ fn lexes_if_else_keywords_and_adjacent_idents() {
         ]
     );
 }
+
+#[test]
+fn lexes_loop_keywords_and_range_operators() {
+    let tokens =
+        lex("for i: int in 0..10 { for j: int in 0..=5 { break cont ret } } format in_x breaker continue return").unwrap();
+    let kinds: Vec<TokenKind> = tokens.into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::For,
+            TokenKind::Ident("i".to_string()),
+            TokenKind::Colon,
+            TokenKind::Ident("int".to_string()),
+            TokenKind::In,
+            TokenKind::IntLit(0),
+            TokenKind::DotDot,
+            TokenKind::IntLit(10),
+            TokenKind::LBrace,
+            TokenKind::For,
+            TokenKind::Ident("j".to_string()),
+            TokenKind::Colon,
+            TokenKind::Ident("int".to_string()),
+            TokenKind::In,
+            TokenKind::IntLit(0),
+            TokenKind::DotDotEq,
+            TokenKind::IntLit(5),
+            TokenKind::LBrace,
+            TokenKind::Break,
+            TokenKind::Cont,
+            TokenKind::Ret,
+            TokenKind::RBrace,
+            TokenKind::RBrace,
+            TokenKind::Ident("format".to_string()),
+            TokenKind::Ident("in_x".to_string()),
+            TokenKind::Ident("breaker".to_string()),
+            TokenKind::Ident("continue".to_string()),
+            TokenKind::Ident("return".to_string()),
+            TokenKind::Eof,
+        ]
+    );
+
+    let single_dot = lex("0.10").unwrap_err();
+    assert!(
+        single_dot.message.contains("unexpected character `.`"),
+        "got: {}",
+        single_dot.message
+    );
+}

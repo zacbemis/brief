@@ -1,4 +1,4 @@
-use brief::frontend::ast::{AssignOp, BinaryOp, ExprKind, Stmt, UnaryOp};
+use brief::frontend::ast::{AssignOp, BinaryOp, ExprKind, ForKind, Stmt, UnaryOp};
 use brief::frontend::lexer::lex;
 use brief::frontend::parser::parse;
 
@@ -1181,6 +1181,146 @@ fn f(u: [], x: int): [] {
             "ret_type_named_false",
             "fn main(): false { 1 }",
             "expected return type, found `false`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn parses_for_loops_break_cont_ret_and_rejects_malformed() {
+    let program = parse_source(
+        "\
+fn loops(n: int): int {
+    for {
+        break
+    }
+    for n > 0 {
+        n -= 1
+        cont
+    }
+    for i: int in 0..10 {
+        if i == 5 {
+            ret i
+        }
+    }
+    for j: int in 0..=n {
+        ret
+    }
+    0
+}
+",
+    )
+    .unwrap();
+
+    let stmts = &program.functions[0].body.stmts;
+    assert_eq!(stmts.len(), 4);
+    assert!(matches!(
+        &stmts[0],
+        Stmt::For {
+            kind: ForKind::Infinite,
+            body,
+            ..
+        } if matches!(&body.stmts[..], [Stmt::Break { .. }])
+    ));
+    assert!(matches!(
+        &stmts[1],
+        Stmt::For {
+            kind: ForKind::Cond(_),
+            body,
+            ..
+        } if matches!(&body.stmts[1], Stmt::Cont { .. })
+    ));
+    assert!(matches!(
+        &stmts[2],
+        Stmt::For {
+            kind: ForKind::Range {
+                var,
+                ty,
+                inclusive: false,
+                ..
+            },
+            ..
+        } if var == "i" && ty.name == "int"
+    ));
+    assert!(matches!(
+        &stmts[3],
+        Stmt::For {
+            kind: ForKind::Range {
+                var,
+                ty,
+                inclusive: true,
+                ..
+            },
+            body,
+            ..
+        } if var == "j" && ty.name == "int" && matches!(&body.stmts[..], [Stmt::Ret { value: None, .. }])
+    ));
+
+    for (name, src, expected) in [
+        (
+            "range_missing_type",
+            "fn main(): int { for i in 0..10 { }\n 0 }",
+            "expected `:`, found `in`",
+        ),
+        (
+            "range_missing_in",
+            "fn main(): int { for i: int 0..10 { }\n 0 }",
+            "expected `in`, found integer `0`",
+        ),
+        (
+            "range_missing_dots",
+            "fn main(): int { for i: int in 0 10 { }\n 0 }",
+            "expected `..` or `..=`, found integer `10`",
+        ),
+        (
+            "range_missing_end",
+            "fn main(): int { for i: int in 0.. { }\n 0 }",
+            "expected `{`, found integer `0`",
+        ),
+        (
+            "for_missing_brace",
+            "fn main(): int { for true 1\n 0 }",
+            "expected `{`, found integer `1`",
+        ),
+        (
+            "break_with_value",
+            "fn main(): int { for { break 1 }\n 0 }",
+            "expected newline or `}`, found integer `1`",
+        ),
+        (
+            "cont_with_value",
+            "fn main(): int { for { cont 1 }\n 0 }",
+            "expected newline or `}`, found integer `1`",
+        ),
+        (
+            "fn_named_for",
+            "fn for() { 1 }",
+            "expected function name, found `for`",
+        ),
+        (
+            "let_named_in",
+            "fn main(): int { let in: int = 1\n 0 }",
+            "expected variable name, found `in`",
+        ),
+        (
+            "let_named_break",
+            "fn main(): int { let break: int = 1\n 0 }",
+            "expected variable name, found `break`",
+        ),
+        (
+            "let_named_cont",
+            "fn main(): int { let cont: int = 1\n 0 }",
+            "expected variable name, found `cont`",
+        ),
+        (
+            "fn_named_ret",
+            "fn ret() { 1 }",
+            "expected function name, found `ret`",
         ),
     ] {
         let err = parse_source(src).unwrap_err();

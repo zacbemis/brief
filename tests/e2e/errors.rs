@@ -1064,6 +1064,68 @@ fn if_else_errors() {
 }
 
 #[test]
+fn loop_and_ret_errors() {
+    for (name, src, expected) in [
+        (
+            "break_outside_loop",
+            "fn main(): int {\n    break\n    0\n}\n",
+            "`break` outside of a loop",
+        ),
+        (
+            "cont_outside_loop",
+            "fn main(): int {\n    cont\n    0\n}\n",
+            "`cont` outside of a loop",
+        ),
+        (
+            "for_range_missing_type",
+            "fn main(): int {\n    for i in 0..10 {}\n    0\n}\n",
+            "expected `:`, found `in`",
+        ),
+        (
+            "for_non_bool_cond",
+            "fn main(): int {\n    for 10 { break }\n    0\n}\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "for_range_non_int_var",
+            "fn main(): int {\n    for b: bool in 0..10 {}\n    0\n}\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "for_range_non_int_bound",
+            "fn main(): int {\n    for i: int in 0..true {}\n    0\n}\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "for_var_out_of_scope",
+            "fn main(): int {\n    for i: int in 0..5 {}\n    i\n}\n",
+            "undefined variable `i`",
+        ),
+        (
+            "ret_type_mismatch",
+            "fn main(): int {\n    ret false\n}\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "bare_ret_in_int_main",
+            "fn main(): int {\n    ret\n}\n",
+            "expected `int`, found `[]`",
+        ),
+        (
+            "non_exhaustive_ret",
+            "fn f(x: int): int {\n    if x > 0 {\n        ret 1\n    }\n}\nfn main(): int { f(1) }\n",
+            "function `f` expects return type `int`, got `[]`",
+        ),
+    ] {
+        let err = compile_source_expect_err(name, src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
 fn missing_input_file() {
     let missing_path =
         std::env::temp_dir().join(format!("brief_nonexistent_{}.brf", std::process::id()));

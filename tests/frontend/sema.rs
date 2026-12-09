@@ -608,3 +608,140 @@ fn main(): int {
         );
     }
 }
+
+#[test]
+fn checks_loops_break_cont_ret_and_errors() {
+    let typed = compile(
+        "\
+fn early(x: int): int {
+    if x > 0 {
+        ret 1
+    } else {
+        ret 2
+    }
+}
+
+fn inf_ret(): int {
+    for {
+        ret 42
+    }
+}
+
+fn inferred_with_ret(x: int) {
+    if x > 0 {
+        ret 10
+    }
+    20
+}
+
+fn unit_early(flag: bool): [] {
+    if flag {
+        ret
+    }
+}
+
+fn main(): int {
+    let sum: int = 0
+    for i: int in 0..10 {
+        if i == 2 {
+            cont
+        }
+        if i == 8 {
+            break
+        }
+        sum += i
+    }
+    for j: int in 0..=3 {
+        sum += j
+    }
+    unit_early(true)
+    sum + early(1) + inf_ret() + inferred_with_ret(0)
+}
+",
+    )
+    .unwrap();
+    assert_eq!(typed.functions[0].return_type, TypeId::INT);
+    assert_eq!(typed.functions[1].return_type, TypeId::INT);
+    assert_eq!(typed.functions[2].return_type, TypeId::INT);
+    assert_eq!(typed.functions[3].return_type, TypeId::UNIT);
+    assert_eq!(typed.functions[4].return_type, TypeId::INT);
+
+    for (name, src, expected) in [
+        (
+            "break_outside_loop",
+            "fn main(): int { break\n 0 }",
+            "`break` outside of a loop",
+        ),
+        (
+            "cont_outside_loop",
+            "fn main(): int { cont\n 0 }",
+            "`cont` outside of a loop",
+        ),
+        (
+            "for_non_bool_cond",
+            "fn main(): int { for 1 { break }\n 0 }",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "for_range_bool_var",
+            "fn main(): int { for b: bool in 0..10 { }\n 0 }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "for_range_bool_start",
+            "fn main(): int { for i: int in true..10 { }\n 0 }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "for_range_bool_end",
+            "fn main(): int { for i: int in 0..false { }\n 0 }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "for_var_leaks_after_loop",
+            "fn main(): int { for i: int in 0..10 { }\n i }",
+            "undefined variable `i`",
+        ),
+        (
+            "for_var_duplicate_in_body",
+            "fn main(): int { for i: int in 0..10 { let i: int = 1 }\n 0 }",
+            "duplicate variable `i` in the same scope",
+        ),
+        (
+            "ret_wrong_type",
+            "fn main(): int { ret true }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "bare_ret_in_int_fn",
+            "fn main(): int { ret }",
+            "expected `int`, found `[]`",
+        ),
+        (
+            "val_ret_in_unit_fn",
+            "fn f(): [] { ret 1 }\nfn main(): int { 0 }",
+            "expected `[]`, found `int`",
+        ),
+        (
+            "inferred_ret_mismatch",
+            "fn f(x: int) { if x > 0 { ret true }\n 0 }\nfn main(): int { 0 }",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "non_exhaustive_ret",
+            "fn f(x: int): int { if x > 0 { ret 1 } }\nfn main(): int { f(1) }",
+            "function `f` expects return type `int`, got `[]`",
+        ),
+        (
+            "inf_loop_with_break_falls_off_end",
+            "fn f(): int { for { break } }\nfn main(): int { f() }",
+            "function `f` expects return type `int`, got `[]`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
