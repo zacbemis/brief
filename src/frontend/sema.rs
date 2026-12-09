@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::common::{CompileError, FuncId, LocalId, Span, TypeId, TypeTable};
 use crate::frontend::ast::{
-    AssignOp, BinaryOp, Block, Expr, ExprKind, Program, Stmt, TypeName, UnaryOp,
+    AssignOp, BinaryOp, Block, Expr, ExprKind, ForKind, Program, Stmt, TypeName, UnaryOp,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,9 +37,34 @@ pub struct TypedBlock {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TypedForKind {
+    Infinite,
+    Cond(TypedExpr),
+    Range {
+        var: LocalId,
+        start: TypedExpr,
+        end: TypedExpr,
+        inclusive: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypedStmt {
-    Init { local: LocalId, value: TypedExpr },
-    Assign { local: LocalId, value: TypedExpr },
+    Init {
+        local: LocalId,
+        value: TypedExpr,
+    },
+    Assign {
+        local: LocalId,
+        value: TypedExpr,
+    },
+    For {
+        kind: TypedForKind,
+        body: TypedBlock,
+    },
+    Break,
+    Cont,
+    Ret(Option<TypedExpr>),
     Expr(TypedExpr),
 }
 
@@ -124,13 +149,19 @@ enum CheckState {
 struct FunctionScope {
     locals: Vec<TypedLocal>,
     scopes: Vec<HashMap<String, LocalId>>,
+    expected_return: Option<TypeId>,
+    inferred_return: Option<TypeId>,
+    loop_breaks: Vec<bool>,
 }
 
 impl FunctionScope {
-    fn new() -> Self {
+    fn new(expected_return: Option<TypeId>) -> Self {
         Self {
             locals: Vec::new(),
             scopes: Vec::new(),
+            expected_return,
+            inferred_return: None,
+            loop_breaks: Vec::new(),
         }
     }
 
@@ -325,7 +356,7 @@ impl<'a> Checker<'a> {
         self.states[idx] = CheckState::InProgress;
 
         let func = &self.program.functions[idx];
-        let mut fn_scope = FunctionScope::new();
+        let mut fn_scope = FunctionScope::new(self.signatures[idx].annotated_return);
         fn_scope.push_scope();
 
         let param_count = self.signatures[idx].params.len();
@@ -340,7 +371,7 @@ impl<'a> Checker<'a> {
 
         let return_type = match self.signatures[idx].annotated_return {
             Some(expected) => {
-                if body.ty != expected {
+                if body.ty != expected && body.ty != TypeId::NEVER {
                     return Err(CompileError::new(
                         format!(
                             "function `{}` expects return type `{}`, got `{}`",
@@ -353,7 +384,15 @@ impl<'a> Checker<'a> {
                 }
                 expected
             }
-            None => body.ty,
+            None => match (fn_scope.inferred_return, body.ty) {
+                (Some(inferred), TypeId::NEVER) => inferred,
+                (Some(inferred), body_ty) => {
+                    self.expect_type(body_ty, inferred, func.body.span)?;
+                    inferred
+                }
+                (None, TypeId::NEVER) => TypeId::UNIT,
+                (None, body_ty) => body_ty,
+            },
         };
 
         let mut all_locals = fn_scope.locals;
@@ -416,16 +455,28 @@ impl<'a> Checker<'a> {
         block: &Block,
     ) -> Result<TypedBlock, CompileError> {
         let mut stmts = Vec::with_capacity(block.stmts.len());
+        let mut diverged = false;
         for stmt in &block.stmts {
-            stmts.push(self.check_stmt(fn_scope, stmt)?);
+            let (typed_stmt, stmt_diverges) = self.check_stmt(fn_scope, stmt)?;
+            if stmt_diverges {
+                diverged = true;
+            }
+            stmts.push(typed_stmt);
         }
         let (tail, ty) = match &block.tail {
             Some(expr) => {
                 let typed = self.check_expr(fn_scope, expr)?;
-                let ty = typed.ty;
+                let ty = if diverged { TypeId::NEVER } else { typed.ty };
                 (Some(Box::new(typed)), ty)
             }
-            None => (None, TypeId::UNIT),
+            None => (
+                None,
+                if diverged {
+                    TypeId::NEVER
+                } else {
+                    TypeId::UNIT
+                },
+            ),
         };
         Ok(TypedBlock { stmts, tail, ty })
     }
@@ -434,7 +485,7 @@ impl<'a> Checker<'a> {
         &mut self,
         fn_scope: &mut FunctionScope,
         stmt: &Stmt,
-    ) -> Result<TypedStmt, CompileError> {
+    ) -> Result<(TypedStmt, bool), CompileError> {
         match stmt {
             Stmt::Let {
                 name,
@@ -448,11 +499,15 @@ impl<'a> Checker<'a> {
                 // resolves against outer scopes (or errors if undefined).
                 let typed_value = self.check_expr(fn_scope, value)?;
                 self.expect_type(typed_value.ty, declared_ty, value.span)?;
+                let diverges = typed_value.ty == TypeId::NEVER;
                 let local = fn_scope.define_local(name, declared_ty, *name_span)?;
-                Ok(TypedStmt::Init {
-                    local,
-                    value: typed_value,
-                })
+                Ok((
+                    TypedStmt::Init {
+                        local,
+                        value: typed_value,
+                    },
+                    diverges,
+                ))
             }
             Stmt::Assign {
                 name,
@@ -463,6 +518,7 @@ impl<'a> Checker<'a> {
             } => {
                 let (local, local_ty) = fn_scope.resolve_local(name, *name_span)?;
                 let typed_value = self.check_expr(fn_scope, value)?;
+                let diverges = typed_value.ty == TypeId::NEVER;
                 let final_value = match op {
                     AssignOp::Assign => {
                         self.expect_type(typed_value.ty, local_ty, value.span)?;
@@ -496,12 +552,120 @@ impl<'a> Checker<'a> {
                         }
                     }
                 };
-                Ok(TypedStmt::Assign {
-                    local,
-                    value: final_value,
-                })
+                Ok((
+                    TypedStmt::Assign {
+                        local,
+                        value: final_value,
+                    },
+                    diverges,
+                ))
             }
-            Stmt::Expr(expr) => Ok(TypedStmt::Expr(self.check_expr(fn_scope, expr)?)),
+            Stmt::For { kind, body, .. } => match kind {
+                ForKind::Infinite => {
+                    fn_scope.loop_breaks.push(false);
+                    let typed_body = self.check_block(fn_scope, body)?;
+                    let broke = fn_scope.loop_breaks.pop().expect("loop break frame");
+                    Ok((
+                        TypedStmt::For {
+                            kind: TypedForKind::Infinite,
+                            body: typed_body,
+                        },
+                        !broke,
+                    ))
+                }
+                ForKind::Cond(cond) => {
+                    let typed_cond = self.check_expr(fn_scope, cond)?;
+                    self.expect_type(typed_cond.ty, TypeId::BOOL, cond.span)?;
+                    let cond_diverges = typed_cond.ty == TypeId::NEVER;
+                    fn_scope.loop_breaks.push(false);
+                    let typed_body = self.check_block(fn_scope, body)?;
+                    let _ = fn_scope.loop_breaks.pop();
+                    Ok((
+                        TypedStmt::For {
+                            kind: TypedForKind::Cond(typed_cond),
+                            body: typed_body,
+                        },
+                        cond_diverges,
+                    ))
+                }
+                ForKind::Range {
+                    var,
+                    var_span,
+                    ty,
+                    start,
+                    end,
+                    inclusive,
+                } => {
+                    let declared_ty = self.resolve_type(ty)?;
+                    self.expect_type(declared_ty, TypeId::INT, ty.span)?;
+                    // Check range bounds in the outer scope before binding the loop variable.
+                    let typed_start = self.check_expr(fn_scope, start)?;
+                    self.expect_type(typed_start.ty, TypeId::INT, start.span)?;
+                    let typed_end = self.check_expr(fn_scope, end)?;
+                    self.expect_type(typed_end.ty, TypeId::INT, end.span)?;
+                    let bounds_diverge =
+                        typed_start.ty == TypeId::NEVER || typed_end.ty == TypeId::NEVER;
+
+                    fn_scope.push_scope();
+                    let var_local = fn_scope.define_local(var, declared_ty, *var_span)?;
+                    fn_scope.loop_breaks.push(false);
+                    let body_result = self.check_block_body(fn_scope, body);
+                    let _ = fn_scope.loop_breaks.pop();
+                    fn_scope.pop_scope();
+                    let typed_body = body_result?;
+
+                    Ok((
+                        TypedStmt::For {
+                            kind: TypedForKind::Range {
+                                var: var_local,
+                                start: typed_start,
+                                end: typed_end,
+                                inclusive: *inclusive,
+                            },
+                            body: typed_body,
+                        },
+                        bounds_diverge,
+                    ))
+                }
+            },
+            Stmt::Break { span } => {
+                let Some(broke) = fn_scope.loop_breaks.last_mut() else {
+                    return Err(CompileError::new("`break` outside of a loop", *span));
+                };
+                *broke = true;
+                Ok((TypedStmt::Break, true))
+            }
+            Stmt::Cont { span } => {
+                if fn_scope.loop_breaks.is_empty() {
+                    return Err(CompileError::new("`cont` outside of a loop", *span));
+                }
+                Ok((TypedStmt::Cont, true))
+            }
+            Stmt::Ret { value, span } => {
+                let (typed_value, ret_ty, ret_span) = match value {
+                    Some(expr) => {
+                        let typed = self.check_expr(fn_scope, expr)?;
+                        let ty = typed.ty;
+                        (Some(typed), ty, expr.span)
+                    }
+                    None => (None, TypeId::UNIT, *span),
+                };
+
+                if let Some(expected) = fn_scope.expected_return {
+                    self.expect_type(ret_ty, expected, ret_span)?;
+                } else if let Some(inferred) = fn_scope.inferred_return {
+                    self.expect_type(ret_ty, inferred, ret_span)?;
+                } else if ret_ty != TypeId::NEVER {
+                    fn_scope.inferred_return = Some(ret_ty);
+                }
+
+                Ok((TypedStmt::Ret(typed_value), true))
+            }
+            Stmt::Expr(expr) => {
+                let typed = self.check_expr(fn_scope, expr)?;
+                let diverges = typed.ty == TypeId::NEVER;
+                Ok((TypedStmt::Expr(typed), diverges))
+            }
         }
     }
 
@@ -662,13 +826,20 @@ impl<'a> Checker<'a> {
                         })
                     }
                     BinaryOp::Eq | BinaryOp::Ne => {
-                        if typed_lhs.ty == TypeId::UNIT {
+                        if typed_lhs.ty == TypeId::UNIT || typed_rhs.ty == TypeId::UNIT {
+                            let span = if typed_lhs.ty == TypeId::UNIT {
+                                lhs.span
+                            } else {
+                                rhs.span
+                            };
                             return Err(CompileError::new(
                                 "cannot compare values of type `[]`",
-                                lhs.span,
+                                span,
                             ));
                         }
-                        self.expect_type(typed_rhs.ty, typed_lhs.ty, rhs.span)?;
+                        if typed_lhs.ty != TypeId::NEVER {
+                            self.expect_type(typed_rhs.ty, typed_lhs.ty, rhs.span)?;
+                        }
                         let typed_op = match op {
                             BinaryOp::Eq => TypedBinaryOp::Eq,
                             BinaryOp::Ne => TypedBinaryOp::Ne,
@@ -722,8 +893,14 @@ impl<'a> Checker<'a> {
                 match else_branch {
                     Some(else_expr) => {
                         let typed_else = self.check_expr(fn_scope, else_expr)?;
-                        self.expect_type(typed_else.ty, typed_then.ty, else_expr.span)?;
-                        let ty = typed_then.ty;
+                        let ty = if typed_then.ty == TypeId::NEVER {
+                            typed_else.ty
+                        } else if typed_else.ty == TypeId::NEVER {
+                            typed_then.ty
+                        } else {
+                            self.expect_type(typed_else.ty, typed_then.ty, else_expr.span)?;
+                            typed_then.ty
+                        };
                         Ok(TypedExpr {
                             kind: TypedExprKind::If {
                                 condition: Box::new(typed_cond),
@@ -734,7 +911,7 @@ impl<'a> Checker<'a> {
                         })
                     }
                     None => {
-                        if typed_then.ty != TypeId::UNIT {
+                        if typed_then.ty != TypeId::UNIT && typed_then.ty != TypeId::NEVER {
                             return Err(CompileError::new(
                                 format!(
                                     "`if` without `else` must evaluate to `[]`, found `{}`",
@@ -771,7 +948,7 @@ impl<'a> Checker<'a> {
     }
 
     fn expect_type(&self, found: TypeId, expected: TypeId, span: Span) -> Result<(), CompileError> {
-        if found == expected {
+        if found == expected || found == TypeId::NEVER {
             Ok(())
         } else {
             Err(CompileError::new(

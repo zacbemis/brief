@@ -1,6 +1,7 @@
 use crate::common::{CompileError, Span};
 use crate::frontend::ast::{
-    AssignOp, BinaryOp, Block, Expr, ExprKind, Function, Param, Program, Stmt, TypeName, UnaryOp,
+    AssignOp, BinaryOp, Block, Expr, ExprKind, ForKind, Function, Param, Program, Stmt, TypeName,
+    UnaryOp,
 };
 use crate::frontend::lexer::{Token, TokenKind};
 
@@ -109,6 +110,25 @@ impl Parser {
                     self.expect_stmt_boundary()?;
                     stmts.push(stmt);
                 }
+                TokenKind::For => {
+                    let stmt = self.parse_for_stmt()?;
+                    self.expect_stmt_boundary()?;
+                    stmts.push(stmt);
+                }
+                TokenKind::Break => {
+                    let span = self.expect(&TokenKind::Break, "`break`")?;
+                    self.expect_stmt_boundary()?;
+                    stmts.push(Stmt::Break { span });
+                }
+                TokenKind::Cont => {
+                    let span = self.expect(&TokenKind::Cont, "`cont`")?;
+                    self.expect_stmt_boundary()?;
+                    stmts.push(Stmt::Cont { span });
+                }
+                TokenKind::Ret => {
+                    let stmt = self.parse_ret_stmt()?;
+                    stmts.push(stmt);
+                }
                 TokenKind::Ident(_)
                     if !self.peek_at(1).newline_before
                         && assign_op(&self.peek_at(1).kind).is_some() =>
@@ -177,6 +197,77 @@ impl Parser {
             value,
             span,
         })
+    }
+
+    fn parse_for_stmt(&mut self) -> Result<Stmt, CompileError> {
+        let for_span = self.expect(&TokenKind::For, "`for`")?;
+
+        let kind = if self.peek().kind == TokenKind::LBrace {
+            ForKind::Infinite
+        } else if matches!(self.peek().kind, TokenKind::Ident(_))
+            && matches!(self.peek_at(1).kind, TokenKind::Colon | TokenKind::In)
+        {
+            let (var, var_span) = self.expect_ident("loop variable name")?;
+            self.expect(&TokenKind::Colon, "`:`")?;
+            let ty = self.parse_type_name("loop variable type")?;
+            self.expect(&TokenKind::In, "`in`")?;
+            let start = self.parse_expr()?;
+            let inclusive = match self.peek().kind {
+                TokenKind::DotDot => {
+                    self.pos += 1;
+                    false
+                }
+                TokenKind::DotDotEq => {
+                    self.pos += 1;
+                    true
+                }
+                _ => {
+                    let token = self.peek();
+                    return Err(CompileError::new(
+                        format!(
+                            "expected `..` or `..=`, found {}",
+                            describe_token(&token.kind)
+                        ),
+                        token.span,
+                    ));
+                }
+            };
+            let end = self.parse_expr()?;
+            ForKind::Range {
+                var,
+                var_span,
+                ty,
+                start,
+                end,
+                inclusive,
+            }
+        } else {
+            let cond = self.parse_expr()?;
+            ForKind::Cond(cond)
+        };
+
+        let body = self.parse_block()?;
+        let span = for_span.merge(body.span);
+        Ok(Stmt::For { kind, body, span })
+    }
+
+    fn parse_ret_stmt(&mut self) -> Result<Stmt, CompileError> {
+        let ret_span = self.expect(&TokenKind::Ret, "`ret`")?;
+        let next = self.peek();
+        if next.kind == TokenKind::RBrace || next.kind == TokenKind::Eof || next.newline_before {
+            Ok(Stmt::Ret {
+                value: None,
+                span: ret_span,
+            })
+        } else {
+            let value = self.parse_expr()?;
+            self.expect_stmt_boundary()?;
+            let span = ret_span.merge(value.span);
+            Ok(Stmt::Ret {
+                value: Some(value),
+                span,
+            })
+        }
     }
 
     fn expect_stmt_boundary(&self) -> Result<(), CompileError> {
@@ -478,6 +569,11 @@ fn describe_token(kind: &TokenKind) -> String {
         TokenKind::Let => "`let`".to_string(),
         TokenKind::If => "`if`".to_string(),
         TokenKind::Else => "`else`".to_string(),
+        TokenKind::For => "`for`".to_string(),
+        TokenKind::In => "`in`".to_string(),
+        TokenKind::Break => "`break`".to_string(),
+        TokenKind::Cont => "`cont`".to_string(),
+        TokenKind::Ret => "`ret`".to_string(),
         TokenKind::True => "`true`".to_string(),
         TokenKind::False => "`false`".to_string(),
         TokenKind::Ident(name) => format!("identifier `{name}`"),
@@ -485,6 +581,8 @@ fn describe_token(kind: &TokenKind) -> String {
         TokenKind::Colon => "`:`".to_string(),
         TokenKind::Comma => "`,`".to_string(),
         TokenKind::Eq => "`=`".to_string(),
+        TokenKind::DotDot => "`..`".to_string(),
+        TokenKind::DotDotEq => "`..=`".to_string(),
         TokenKind::LBrace => "`{`".to_string(),
         TokenKind::RBrace => "`}`".to_string(),
         TokenKind::LParen => "`(`".to_string(),

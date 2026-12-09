@@ -202,7 +202,7 @@ fn emit_value(out: &mut String, value: IrValue) {
 fn qbe_base_type(types: &TypeTable, id: TypeId) -> &'static str {
     match types.get(id) {
         Type::Int | Type::Bool => "w",
-        Type::Unit => unreachable!("unit has no QBE base type"),
+        Type::Unit | Type::Never => unreachable!("zero-sized type has no QBE base type"),
     }
 }
 
@@ -210,7 +210,7 @@ fn qbe_abi_type(types: &TypeTable, id: TypeId) -> &'static str {
     match types.get(id) {
         Type::Int => "w",
         Type::Bool => "ub",
-        Type::Unit => unreachable!("unit has no QBE ABI type"),
+        Type::Unit | Type::Never => unreachable!("zero-sized type has no QBE ABI type"),
     }
 }
 
@@ -218,7 +218,7 @@ fn qbe_load_op(types: &TypeTable, id: TypeId) -> &'static str {
     match types.get(id) {
         Type::Int => "loadw",
         Type::Bool => "loadub",
-        Type::Unit => unreachable!("unit cannot be loaded"),
+        Type::Unit | Type::Never => unreachable!("zero-sized type cannot be loaded"),
     }
 }
 
@@ -226,7 +226,7 @@ fn qbe_store_op(types: &TypeTable, id: TypeId) -> &'static str {
     match types.get(id) {
         Type::Int => "storew",
         Type::Bool => "storeb",
-        Type::Unit => unreachable!("unit cannot be stored"),
+        Type::Unit | Type::Never => unreachable!("zero-sized type cannot be stored"),
     }
 }
 

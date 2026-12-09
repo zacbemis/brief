@@ -46,6 +46,20 @@ pub enum AssignOp {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForKind {
+    Infinite,
+    Cond(Expr),
+    Range {
+        var: String,
+        var_span: Span,
+        ty: TypeName,
+        start: Expr,
+        end: Expr,
+        inclusive: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stmt {
     Let {
         name: String,
@@ -59,6 +73,21 @@ pub enum Stmt {
         name_span: Span,
         op: AssignOp,
         value: Expr,
+        span: Span,
+    },
+    For {
+        kind: ForKind,
+        body: Block,
+        span: Span,
+    },
+    Break {
+        span: Span,
+    },
+    Cont {
+        span: Span,
+    },
+    Ret {
+        value: Option<Expr>,
         span: Span,
     },
     Expr(Expr),

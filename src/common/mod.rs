@@ -26,6 +26,7 @@ impl TypeId {
     pub const INT: Self = Self(0);
     pub const BOOL: Self = Self(1);
     pub const UNIT: Self = Self(2);
+    pub const NEVER: Self = Self(3);
 
     pub fn index(self) -> usize {
         self.0 as usize
@@ -67,6 +68,7 @@ pub enum Type {
     Int,
     Bool,
     Unit,
+    Never,
 }
 
 impl Type {
@@ -74,14 +76,14 @@ impl Type {
         match self {
             Type::Int => 4,
             Type::Bool => 1,
-            Type::Unit => 0,
+            Type::Unit | Type::Never => 0,
         }
     }
 
     pub fn align(self) -> u32 {
         match self {
             Type::Int => 4,
-            Type::Bool | Type::Unit => 1,
+            Type::Bool | Type::Unit | Type::Never => 1,
         }
     }
 }
@@ -92,6 +94,7 @@ impl fmt::Display for Type {
             Type::Int => f.write_str("int"),
             Type::Bool => f.write_str("bool"),
             Type::Unit => f.write_str("[]"),
+            Type::Never => f.write_str("never"),
         }
     }
 }
@@ -103,9 +106,9 @@ pub struct TypeTable {
 
 impl TypeTable {
     pub fn new() -> Self {
-        // Order must match TypeId constants (INT == 0, BOOL == 1, UNIT == 2).
+        // Order must match TypeId constants (INT == 0, BOOL == 1, UNIT == 2, NEVER == 3).
         Self {
-            types: vec![Type::Int, Type::Bool, Type::Unit],
+            types: vec![Type::Int, Type::Bool, Type::Unit, Type::Never],
         }
     }
 

@@ -6,6 +6,11 @@ pub enum TokenKind {
     Let,
     If,
     Else,
+    For,
+    In,
+    Break,
+    Cont,
+    Ret,
     True,
     False,
     Ident(String),
@@ -13,6 +18,8 @@ pub enum TokenKind {
     Colon,
     Comma,
     Eq,
+    DotDot,
+    DotDotEq,
     LBrace,
     RBrace,
     LParen,
@@ -62,6 +69,27 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 saw_newline = true;
             }
             pos += 1;
+            continue;
+        }
+
+        if ch == b'.' && bytes.get(pos + 1) == Some(&b'.') {
+            if bytes.get(pos + 2) == Some(&b'=') {
+                tokens.push(Token {
+                    kind: TokenKind::DotDotEq,
+                    span: Span::new(pos, pos + 3),
+                    newline_before: saw_newline,
+                });
+                saw_newline = false;
+                pos += 3;
+            } else {
+                tokens.push(Token {
+                    kind: TokenKind::DotDot,
+                    span: Span::new(pos, pos + 2),
+                    newline_before: saw_newline,
+                });
+                saw_newline = false;
+                pos += 2;
+            }
             continue;
         }
 
@@ -138,6 +166,11 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                     "let" => TokenKind::Let,
                     "if" => TokenKind::If,
                     "else" => TokenKind::Else,
+                    "for" => TokenKind::For,
+                    "in" => TokenKind::In,
+                    "break" => TokenKind::Break,
+                    "cont" => TokenKind::Cont,
+                    "ret" => TokenKind::Ret,
                     "true" => TokenKind::True,
                     "false" => TokenKind::False,
                     _ => TokenKind::Ident(text.to_string()),
