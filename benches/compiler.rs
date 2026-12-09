@@ -5,6 +5,8 @@ use std::time::Instant;
 
 const LITERAL_SOURCE: &str = "fn main(): int {\n    1\n}\n";
 const ARITHMETIC_SOURCE: &str = "fn main(): int {\n    (10 + 2) * 3 - 4 / 2\n}\n";
+const VARS_SOURCE: &str =
+    "fn main(): int {\n    let x: int = 10\n    let y: int = 10\n    x + y\n}\n";
 const WARMUP_ITERS: u32 = 1_000;
 const BENCH_ITERS: u32 = 50_000;
 
@@ -12,6 +14,7 @@ fn main() {
     let filter = env::args().skip(1).find(|arg| !arg.starts_with('-'));
     let literal_path = Path::new("base.brf");
     let arith_path = Path::new("arithmetic.brf");
+    let vars_path = Path::new("vars.brf");
 
     run_bench("lex_literal", filter.as_deref(), || {
         let tokens = brief::frontend::lexer::lex(black_box(LITERAL_SOURCE)).unwrap();
@@ -32,6 +35,11 @@ fn main() {
     run_bench("compile_to_qbe_arith", filter.as_deref(), || {
         let qbe =
             brief::compile_to_qbe(black_box(arith_path), black_box(ARITHMETIC_SOURCE)).unwrap();
+        black_box(qbe);
+    });
+
+    run_bench("compile_to_qbe_vars", filter.as_deref(), || {
+        let qbe = brief::compile_to_qbe(black_box(vars_path), black_box(VARS_SOURCE)).unwrap();
         black_box(qbe);
     });
 }
