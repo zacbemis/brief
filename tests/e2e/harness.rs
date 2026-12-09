@@ -1,7 +1,8 @@
 use std::fs;
+use std::io::Write as _;
 #[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Command, ExitStatus};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static TEST_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -91,4 +92,83 @@ pub fn compile_source_expect_err(name: &str, source: &str) -> String {
     );
 
     String::from_utf8_lossy(&compile.stderr).into_owned()
+}
+
+pub fn compile_with_c_helper_and_run(name: &str, brief_source: &str, c_source: &str) -> i32 {
+    let temp_dir = std::env::temp_dir();
+    let stem = unique_temp_stem("brief_e2e_ffi", name);
+    let brf_path = temp_dir.join(format!("{stem}.brf"));
+    let c_path = temp_dir.join(format!("{stem}.c"));
+    let obj_path = temp_dir.join(format!("{stem}.o"));
+    let asm_path = temp_dir.join(format!("{stem}.s"));
+    let bin_path = temp_dir.join(&stem);
+
+    fs::write(&brf_path, brief_source).expect("write temp .brf");
+    fs::write(&c_path, c_source).expect("write temp .c");
+
+    let cc_obj = Command::new("cc")
+        .args(["-O2", "-std=c99", "-c"])
+        .arg(&c_path)
+        .arg("-o")
+        .arg(&obj_path)
+        .output()
+        .expect("compile C helper");
+    let _ = fs::remove_file(&c_path);
+    assert!(
+        cc_obj.status.success(),
+        "C helper `{name}` failed to compile:\n{}",
+        String::from_utf8_lossy(&cc_obj.stderr)
+    );
+
+    let emit = Command::new(env!("CARGO_BIN_EXE_brief"))
+        .arg(&brf_path)
+        .arg("--emit-qbe")
+        .output()
+        .expect("run brief --emit-qbe");
+    let _ = fs::remove_file(&brf_path);
+    assert!(
+        emit.status.success(),
+        "brief `{name}` failed to compile:\n{}",
+        String::from_utf8_lossy(&emit.stderr)
+    );
+
+    let mut qbe = Command::new("qbe")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn qbe");
+    qbe.stdin
+        .take()
+        .unwrap()
+        .write_all(&emit.stdout)
+        .expect("write qbe stdin");
+    let qbe_out = qbe.wait_with_output().expect("wait qbe");
+    assert!(
+        qbe_out.status.success(),
+        "qbe `{name}` failed:\n{}",
+        String::from_utf8_lossy(&qbe_out.stderr)
+    );
+    fs::write(&asm_path, &qbe_out.stdout).expect("write temp .s");
+
+    let link = Command::new("cc")
+        .arg(&asm_path)
+        .arg(&obj_path)
+        .arg("-o")
+        .arg(&bin_path)
+        .output()
+        .expect("link brief + C helper");
+    let _ = fs::remove_file(&asm_path);
+    let _ = fs::remove_file(&obj_path);
+    assert!(
+        link.status.success(),
+        "link `{name}` failed:\n{}",
+        String::from_utf8_lossy(&link.stderr)
+    );
+
+    let run = Command::new(&bin_path).output().expect("run linked binary");
+    let _ = fs::remove_file(&bin_path);
+    run.status
+        .code()
+        .expect("linked binary terminated by signal")
 }

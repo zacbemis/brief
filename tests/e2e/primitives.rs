@@ -1,6 +1,6 @@
+use crate::harness::compile_source_and_run;
 #[cfg(unix)]
 use crate::harness::compile_source_expect_signal;
-use crate::harness::{compile_source_and_run, compile_source_expect_err};
 
 #[test]
 fn integer_widths_boundaries_wrapping_and_signedness() {
@@ -489,48 +489,6 @@ fn checked_conversions_and_unsigned_div_zero_trap_at_runtime() {
     for (name, src) in cases {
         let sig = compile_source_expect_signal(name, src);
         assert!(sig > 0, "case `{name}` did not trap with a positive signal");
-    }
-}
-
-#[test]
-fn primitive_type_compile_errors_e2e() {
-    for (name, src, expected) in [
-        (
-            "bool_type_removed",
-            "fn main(): int { let b: bool = true\n 0 }",
-            "unknown type `bool`",
-        ),
-        (
-            "no_implicit_int_lng",
-            "fn main(): int { let a: lng = 1\n let b: int = a\n b }",
-            "expected `int`, found `lng`",
-        ),
-        (
-            "no_implicit_flt_dbl",
-            "fn main(): int { let a: dbl = 1.0\n let b: flt = a\n 0 }",
-            "expected `flt`, found `dbl`",
-        ),
-        (
-            "no_float_rem",
-            "fn main(): int { let a: dbl = 5.0\n a % 2.0\n 0 }",
-            "operator `%` requires integer type",
-        ),
-        (
-            "no_str_order",
-            "fn main(): int { \"a\" < \"b\"\n 0 }",
-            "cannot order values of type `str`",
-        ),
-        (
-            "no_fn_named_prim",
-            "fn flt(): int { 0 }\nfn main(): int { 0 }",
-            "cannot define function with primitive type name `flt`",
-        ),
-    ] {
-        let err = compile_source_expect_err(name, src);
-        assert!(
-            err.contains(expected),
-            "case `{name}`: expected `{expected}`, got: {err}"
-        );
     }
 }
 

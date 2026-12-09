@@ -1,14 +1,8 @@
-mod arithmetic;
-mod assignments;
-mod booleans;
-mod combinations;
+mod basics;
+mod cli;
 mod control_flow;
-mod errors;
 mod functions;
 mod harness;
-mod loops;
 mod pointers;
 mod primitives;
-mod recursion;
 mod structs;
-mod variables;

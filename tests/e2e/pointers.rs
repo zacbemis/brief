@@ -611,8 +611,8 @@ fn bump(ref n: int) {
     n += 1
 }
 
-// Unannotated return of a `ref` parameter auto-derefs to an independent `int` copy.
-fn read_copy(ref x: int) { x }
+// Returning a `ref` parameter by value auto-derefs to an independent `int` copy.
+fn read_copy(ref x: int): int { x }
 
 fn early_unit() {
     ret // bare unit return followed by unreachable expression on next line
