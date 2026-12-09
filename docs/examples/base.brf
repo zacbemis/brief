@@ -42,3 +42,11 @@ fn main() {
     let y: int = 10
     add(x, y)
 }
+
+fn multiply(x: int, y: int): int {
+    x * y
+}
+
+fn main(): int {
+    multiply(add(2, 3), add(4, 5))
+}
