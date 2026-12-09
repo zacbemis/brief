@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use crate::common::{CompileError, FuncId, LocalId, Span, TypeId, TypeTable};
-use crate::frontend::ast::{BinaryOp, Block, Expr, ExprKind, Program, Stmt, TypeName, UnaryOp};
+use crate::frontend::ast::{
+    AssignOp, BinaryOp, Block, Expr, ExprKind, Program, Stmt, TypeName, UnaryOp,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedProgram {
@@ -270,15 +272,48 @@ impl<'a> FunctionChecker<'a> {
             Stmt::Assign {
                 name,
                 name_span,
+                op,
                 value,
                 ..
             } => {
                 let (local, local_ty) = self.resolve_local(name, *name_span)?;
                 let typed_value = self.check_expr(value)?;
-                self.expect_type(typed_value.ty, local_ty, value.span)?;
+                let final_value = match op {
+                    AssignOp::Assign => {
+                        self.expect_type(typed_value.ty, local_ty, value.span)?;
+                        typed_value
+                    }
+                    AssignOp::Add
+                    | AssignOp::Sub
+                    | AssignOp::Mul
+                    | AssignOp::Div
+                    | AssignOp::Rem => {
+                        self.expect_type(local_ty, TypeId::INT, *name_span)?;
+                        self.expect_type(typed_value.ty, TypeId::INT, value.span)?;
+                        let bin_op = match op {
+                            AssignOp::Add => TypedBinaryOp::Add,
+                            AssignOp::Sub => TypedBinaryOp::Sub,
+                            AssignOp::Mul => TypedBinaryOp::Mul,
+                            AssignOp::Div => TypedBinaryOp::Div,
+                            AssignOp::Rem => TypedBinaryOp::Rem,
+                            AssignOp::Assign => unreachable!(),
+                        };
+                        TypedExpr {
+                            kind: TypedExprKind::Binary {
+                                op: bin_op,
+                                lhs: Box::new(TypedExpr {
+                                    kind: TypedExprKind::Local(local),
+                                    ty: local_ty,
+                                }),
+                                rhs: Box::new(typed_value),
+                            },
+                            ty: TypeId::INT,
+                        }
+                    }
+                };
                 Ok(TypedStmt::Assign {
                     local,
-                    value: typed_value,
+                    value: final_value,
                 })
             }
             Stmt::Expr(expr) => Ok(TypedStmt::Expr(self.check_expr(expr)?)),

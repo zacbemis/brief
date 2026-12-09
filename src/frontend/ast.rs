@@ -26,6 +26,16 @@ pub struct Block {
     pub span: Span,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssignOp {
+    Assign,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stmt {
     Let {
@@ -38,6 +48,7 @@ pub enum Stmt {
     Assign {
         name: String,
         name_span: Span,
+        op: AssignOp,
         value: Expr,
         span: Span,
     },

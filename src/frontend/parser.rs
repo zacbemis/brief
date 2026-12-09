@@ -1,6 +1,6 @@
 use crate::common::{CompileError, Span};
 use crate::frontend::ast::{
-    BinaryOp, Block, Expr, ExprKind, Function, Program, Stmt, TypeName, UnaryOp,
+    AssignOp, BinaryOp, Block, Expr, ExprKind, Function, Program, Stmt, TypeName, UnaryOp,
 };
 use crate::frontend::lexer::{Token, TokenKind};
 
@@ -70,7 +70,10 @@ impl Parser {
                     self.expect_stmt_boundary()?;
                     stmts.push(stmt);
                 }
-                TokenKind::Ident(_) if self.peek_at(1).kind == TokenKind::Eq => {
+                TokenKind::Ident(_)
+                    if !self.peek_at(1).newline_before
+                        && assign_op(&self.peek_at(1).kind).is_some() =>
+                {
                     let stmt = self.parse_assign_stmt()?;
                     self.expect_stmt_boundary()?;
                     stmts.push(stmt);
@@ -117,13 +120,24 @@ impl Parser {
 
     fn parse_assign_stmt(&mut self) -> Result<Stmt, CompileError> {
         let (name, name_span) = self.expect_ident("variable name")?;
-        self.expect(&TokenKind::Eq, "`=`")?;
+        let op_token = self.peek().clone();
+        let op = assign_op(&op_token.kind).ok_or_else(|| {
+            CompileError::new(
+                format!(
+                    "expected assignment operator, found {}",
+                    describe_token(&op_token.kind)
+                ),
+                op_token.span,
+            )
+        })?;
+        self.pos += 1;
         let value = self.parse_expr()?;
         let span = name_span.merge(value.span);
 
         Ok(Stmt::Assign {
             name,
             name_span,
+            op,
             value,
             span,
         })
@@ -283,6 +297,18 @@ impl Parser {
     }
 }
 
+fn assign_op(kind: &TokenKind) -> Option<AssignOp> {
+    match kind {
+        TokenKind::Eq => Some(AssignOp::Assign),
+        TokenKind::PlusEq => Some(AssignOp::Add),
+        TokenKind::MinusEq => Some(AssignOp::Sub),
+        TokenKind::StarEq => Some(AssignOp::Mul),
+        TokenKind::SlashEq => Some(AssignOp::Div),
+        TokenKind::PercentEq => Some(AssignOp::Rem),
+        _ => None,
+    }
+}
+
 fn infix_binding_power(kind: &TokenKind) -> Option<(BinaryOp, u8, u8)> {
     match kind {
         TokenKind::Plus => Some((BinaryOp::Add, 1, 2)),
@@ -311,6 +337,11 @@ fn describe_token(kind: &TokenKind) -> String {
         TokenKind::Star => "`*`".to_string(),
         TokenKind::Slash => "`/`".to_string(),
         TokenKind::Percent => "`%`".to_string(),
+        TokenKind::PlusEq => "`+=`".to_string(),
+        TokenKind::MinusEq => "`-=`".to_string(),
+        TokenKind::StarEq => "`*=`".to_string(),
+        TokenKind::SlashEq => "`/=`".to_string(),
+        TokenKind::PercentEq => "`%=`".to_string(),
         TokenKind::Eof => "end of file".to_string(),
     }
 }

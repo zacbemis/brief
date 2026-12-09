@@ -17,6 +17,11 @@ pub enum TokenKind {
     Star,
     Slash,
     Percent,
+    PlusEq,
+    MinusEq,
+    StarEq,
+    SlashEq,
+    PercentEq,
     Eof,
 }
 
@@ -41,6 +46,27 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 saw_newline = true;
             }
             pos += 1;
+            continue;
+        }
+
+        let next = bytes.get(pos + 1).copied();
+        let compound = match (ch, next) {
+            (b'+', Some(b'=')) => Some(TokenKind::PlusEq),
+            (b'-', Some(b'=')) => Some(TokenKind::MinusEq),
+            (b'*', Some(b'=')) => Some(TokenKind::StarEq),
+            (b'/', Some(b'=')) => Some(TokenKind::SlashEq),
+            (b'%', Some(b'=')) => Some(TokenKind::PercentEq),
+            _ => None,
+        };
+
+        if let Some(kind) = compound {
+            tokens.push(Token {
+                kind,
+                span: Span::new(pos, pos + 2),
+                newline_before: saw_newline,
+            });
+            saw_newline = false;
+            pos += 2;
             continue;
         }
 
