@@ -25,12 +25,12 @@ fn main() {
     let loops_path = Path::new("loops.brf");
 
     run_bench("lex_literal", filter.as_deref(), || {
-        let tokens = brief::frontend::lexer::lex(black_box(LITERAL_SOURCE)).unwrap();
+        let tokens = brief::syntax::lexer::lex(black_box(LITERAL_SOURCE)).unwrap();
         black_box(tokens);
     });
 
     run_bench("frontend_literal", filter.as_deref(), || {
-        let typed = brief::frontend::compile(black_box(LITERAL_SOURCE)).unwrap();
+        let typed = brief::check_source(black_box(LITERAL_SOURCE)).unwrap();
         black_box(typed);
     });
 

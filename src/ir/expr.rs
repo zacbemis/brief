@@ -1,0 +1,418 @@
+use crate::ir::builder::{FunctionLowerer, dummy_value};
+use crate::ir::inst::{IrBinOp, IrInst, IrTerminator, IrValue};
+use crate::sema::{
+    TypedBinaryOp, TypedExpr, TypedExprKind, TypedLogicalOp, TypedPtrOp, TypedUnaryOp,
+};
+use crate::types::TypeId;
+
+impl FunctionLowerer<'_> {
+    /// Lowers an expression when no subsequent evaluation can mutate an aggregate local
+    /// before the returned value is consumed (e.g. `ret x`, rhs of `==`, direct store, field base).
+    pub(super) fn lower_expr_no_alias(&mut self, expr: &TypedExpr) -> IrValue {
+        if self.is_terminated() {
+            return dummy_value(expr.ty);
+        }
+        match &expr.kind {
+            TypedExprKind::Local(local) if self.types.is_aggregate(expr.ty) => {
+                IrValue::LocalAddr(*local)
+            }
+            TypedExprKind::FieldAccess { .. } => self.lower_field_access(expr, false),
+            TypedExprKind::Deref(ptr_expr) => self.lower_deref(ptr_expr, expr.ty, false),
+            TypedExprKind::CastPtr(inner) => self.lower_expr_no_alias(inner),
+            _ => self.lower_expr(expr),
+        }
+    }
+
+    pub(super) fn lower_expr(&mut self, expr: &TypedExpr) -> IrValue {
+        if self.is_terminated() {
+            return dummy_value(expr.ty);
+        }
+        match &expr.kind {
+            TypedExprKind::IntLit(v) => IrValue::ConstInt(*v),
+            TypedExprKind::FloatLit(bits) => match expr.ty {
+                TypeId::FLT => IrValue::ConstFlt(*bits as u32),
+                TypeId::DBL => IrValue::ConstDbl(*bits),
+                _ => unreachable!("float literal with non-float type"),
+            },
+            TypedExprKind::BoolLit(v) => IrValue::ConstBool(*v),
+            TypedExprKind::CharLit(v) => IrValue::ConstChar(*v),
+            TypedExprKind::StrLit(s) => {
+                let string_id = self.intern_string(s);
+                let slot = self.alloc_local(TypeId::STR);
+                self.push_inst(IrInst::InitStr {
+                    addr: IrValue::LocalAddr(slot),
+                    string_id,
+                    len: s.len() as u64,
+                });
+                IrValue::LocalAddr(slot)
+            }
+            TypedExprKind::UnitLit => IrValue::Unit,
+            TypedExprKind::NullLit => IrValue::ConstInt(0),
+            TypedExprKind::Local(local) => {
+                if self.types.is_zero_sized(expr.ty) {
+                    return IrValue::Unit;
+                }
+                if self.types.is_aggregate(expr.ty) {
+                    // Copy the aggregate into a fresh slot so later mutations
+                    // to the source local cannot alias this expression's value.
+                    let copy_slot = self.alloc_local(expr.ty);
+                    self.push_inst(IrInst::Store {
+                        ty: expr.ty,
+                        value: IrValue::LocalAddr(*local),
+                        local: copy_slot,
+                    });
+                    return IrValue::LocalAddr(copy_slot);
+                }
+                let dst = self.alloc_temp();
+                self.push_inst(IrInst::Load {
+                    dst,
+                    ty: expr.ty,
+                    local: *local,
+                });
+                IrValue::Temp(dst)
+            }
+            TypedExprKind::Call { callee, args } => {
+                let mut lowered_args = Vec::new();
+                for (idx, arg) in args.iter().enumerate() {
+                    let value = if idx + 1 == args.len() {
+                        self.lower_expr_no_alias(arg)
+                    } else {
+                        self.lower_expr(arg)
+                    };
+                    if self.is_terminated() {
+                        return dummy_value(expr.ty);
+                    }
+                    if !self.types.is_zero_sized(arg.ty) {
+                        lowered_args.push((arg.ty, value));
+                    }
+                }
+                if self.types.is_zero_sized(expr.ty) {
+                    self.push_inst(IrInst::Call {
+                        dst: None,
+                        ty: expr.ty,
+                        callee: *callee,
+                        args: lowered_args,
+                    });
+                    IrValue::Unit
+                } else {
+                    let dst = self.alloc_temp();
+                    self.push_inst(IrInst::Call {
+                        dst: Some(dst),
+                        ty: expr.ty,
+                        callee: *callee,
+                        args: lowered_args,
+                    });
+                    IrValue::Temp(dst)
+                }
+            }
+            TypedExprKind::StructLit { ty, fields } => {
+                if self.types.is_zero_sized(*ty) {
+                    for field_expr in fields {
+                        let _ = self.lower_expr(field_expr);
+                        if self.is_terminated() {
+                            return dummy_value(expr.ty);
+                        }
+                    }
+                    return IrValue::Unit;
+                }
+                let slot = self.alloc_local(*ty);
+                self.lower_struct_lit_into_addr(*ty, fields, IrValue::LocalAddr(slot));
+                if self.is_terminated() {
+                    return dummy_value(expr.ty);
+                }
+                IrValue::LocalAddr(slot)
+            }
+            TypedExprKind::FieldAccess { .. } => self.lower_field_access(expr, true),
+            TypedExprKind::AddrOf(place) => self.lower_place_addr(place),
+            TypedExprKind::Deref(ptr_expr) => self.lower_deref(ptr_expr, expr.ty, true),
+            TypedExprKind::CastPtr(inner) => self.lower_expr(inner),
+            TypedExprKind::PtrArith {
+                op,
+                base,
+                offset,
+                elem_size,
+            } => {
+                let base_val = self.lower_expr(base);
+                if self.is_terminated() {
+                    return dummy_value(expr.ty);
+                }
+                let offset_val = self.lower_expr(offset);
+                if self.is_terminated() {
+                    return dummy_value(expr.ty);
+                }
+                self.lower_ptr_arith(
+                    *op == TypedPtrOp::Sub,
+                    base_val,
+                    offset_val,
+                    offset.ty,
+                    *elem_size,
+                    expr.ty,
+                )
+            }
+            TypedExprKind::Cast {
+                expr: inner,
+                target,
+            } => {
+                let value = self.lower_expr(inner);
+                if self.is_terminated() {
+                    return dummy_value(expr.ty);
+                }
+                self.lower_cast(value, inner.ty, *target)
+            }
+            TypedExprKind::Unary { op, operand } => {
+                let value = self.lower_expr(operand);
+                if self.is_terminated() {
+                    return dummy_value(expr.ty);
+                }
+                let dst = self.alloc_temp();
+                match op {
+                    TypedUnaryOp::Neg => {
+                        self.push_inst(IrInst::Neg {
+                            dst,
+                            ty: expr.ty,
+                            operand: value,
+                        });
+                        self.normalize_subword(IrValue::Temp(dst), expr.ty)
+                    }
+                    TypedUnaryOp::Not => {
+                        self.push_inst(IrInst::Not {
+                            dst,
+                            ty: expr.ty,
+                            operand: value,
+                        });
+                        IrValue::Temp(dst)
+                    }
+                }
+            }
+            TypedExprKind::Binary { op, lhs, rhs } => {
+                if lhs.ty == TypeId::STR {
+                    let lhs_val = if is_pure_str_operand(rhs) {
+                        self.lower_expr_no_alias(lhs)
+                    } else {
+                        self.lower_expr(lhs)
+                    };
+                    if self.is_terminated() {
+                        return dummy_value(expr.ty);
+                    }
+                    let rhs_val = self.lower_expr_no_alias(rhs);
+                    if self.is_terminated() {
+                        return dummy_value(expr.ty);
+                    }
+                    let negate = match op {
+                        TypedBinaryOp::Eq => false,
+                        TypedBinaryOp::Ne => true,
+                        _ => unreachable!("unsupported binary op on `str`"),
+                    };
+                    *self.uses_str = true;
+                    *self.uses_str_eq = true;
+                    let dst = self.alloc_temp();
+                    self.push_inst(IrInst::StrEq {
+                        dst,
+                        lhs: lhs_val,
+                        rhs: rhs_val,
+                        negate,
+                    });
+                    return IrValue::Temp(dst);
+                }
+
+                let lhs_val = self.lower_expr(lhs);
+                if self.is_terminated() {
+                    return dummy_value(expr.ty);
+                }
+                let rhs_val = self.lower_expr(rhs);
+                if self.is_terminated() {
+                    return dummy_value(expr.ty);
+                }
+                let ir_op = match op {
+                    TypedBinaryOp::Add => IrBinOp::Add,
+                    TypedBinaryOp::Sub => IrBinOp::Sub,
+                    TypedBinaryOp::Mul => IrBinOp::Mul,
+                    TypedBinaryOp::Div => IrBinOp::Div,
+                    TypedBinaryOp::Rem => IrBinOp::Rem,
+                    TypedBinaryOp::Eq => IrBinOp::Eq,
+                    TypedBinaryOp::Ne => IrBinOp::Ne,
+                    TypedBinaryOp::Lt => IrBinOp::Lt,
+                    TypedBinaryOp::Le => IrBinOp::Le,
+                    TypedBinaryOp::Gt => IrBinOp::Gt,
+                    TypedBinaryOp::Ge => IrBinOp::Ge,
+                };
+                let dst = self.alloc_temp();
+                self.push_inst(IrInst::Binary {
+                    dst,
+                    ty: expr.ty,
+                    operand_ty: lhs.ty,
+                    op: ir_op,
+                    lhs: lhs_val,
+                    rhs: rhs_val,
+                });
+                let is_arith = matches!(
+                    op,
+                    TypedBinaryOp::Add
+                        | TypedBinaryOp::Sub
+                        | TypedBinaryOp::Mul
+                        | TypedBinaryOp::Div
+                        | TypedBinaryOp::Rem
+                );
+                if is_arith {
+                    self.normalize_subword(IrValue::Temp(dst), expr.ty)
+                } else {
+                    IrValue::Temp(dst)
+                }
+            }
+            TypedExprKind::Logical { op, lhs, rhs } => {
+                let lhs_val = self.lower_expr(lhs);
+                if self.is_terminated() {
+                    return dummy_value(expr.ty);
+                }
+
+                let result_slot = self.alloc_local(TypeId::BLN);
+                let rhs_id = self.alloc_block();
+                let end_id = self.alloc_block();
+
+                self.push_inst(IrInst::Store {
+                    ty: TypeId::BLN,
+                    value: lhs_val,
+                    local: result_slot,
+                });
+
+                let branch = match op {
+                    TypedLogicalOp::And => IrTerminator::Jnz {
+                        cond: lhs_val,
+                        then_block: rhs_id,
+                        else_block: end_id,
+                    },
+                    TypedLogicalOp::Or => IrTerminator::Jnz {
+                        cond: lhs_val,
+                        then_block: end_id,
+                        else_block: rhs_id,
+                    },
+                };
+                self.seal_block(branch);
+
+                self.switch_block(rhs_id);
+                let rhs_val = self.lower_expr(rhs);
+                if !self.is_terminated() {
+                    self.push_inst(IrInst::Store {
+                        ty: TypeId::BLN,
+                        value: rhs_val,
+                        local: result_slot,
+                    });
+                    self.seal_block(IrTerminator::Jmp(end_id));
+                }
+
+                self.switch_block(end_id);
+                let dst = self.alloc_temp();
+                self.push_inst(IrInst::Load {
+                    dst,
+                    ty: TypeId::BLN,
+                    local: result_slot,
+                });
+                IrValue::Temp(dst)
+            }
+            TypedExprKind::Block(block) => self.lower_block(block),
+            TypedExprKind::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                let cond_val = self.lower_expr(condition);
+                if self.is_terminated() {
+                    return dummy_value(expr.ty);
+                }
+
+                let needs_slot = !self.types.is_zero_sized(expr.ty);
+                let result_slot = needs_slot.then(|| self.alloc_local(expr.ty));
+                let then_id = self.alloc_block();
+
+                match else_branch {
+                    Some(else_expr) => {
+                        let else_id = self.alloc_block();
+                        let end_id = self.alloc_block();
+                        self.seal_block(IrTerminator::Jnz {
+                            cond: cond_val,
+                            then_block: then_id,
+                            else_block: else_id,
+                        });
+
+                        let mut end_reachable = false;
+
+                        self.switch_block(then_id);
+                        let then_val = self.lower_block(then_branch);
+                        if !self.is_terminated() {
+                            if let Some(slot) = result_slot {
+                                self.push_inst(IrInst::Store {
+                                    ty: expr.ty,
+                                    value: then_val,
+                                    local: slot,
+                                });
+                            }
+                            self.seal_block(IrTerminator::Jmp(end_id));
+                            end_reachable = true;
+                        }
+
+                        self.switch_block(else_id);
+                        let else_val = self.lower_expr(else_expr);
+                        if !self.is_terminated() {
+                            if let Some(slot) = result_slot {
+                                self.push_inst(IrInst::Store {
+                                    ty: expr.ty,
+                                    value: else_val,
+                                    local: slot,
+                                });
+                            }
+                            self.seal_block(IrTerminator::Jmp(end_id));
+                            end_reachable = true;
+                        }
+
+                        if !end_reachable {
+                            return dummy_value(expr.ty);
+                        }
+
+                        self.switch_block(end_id);
+                        if let Some(slot) = result_slot {
+                            if self.types.is_aggregate(expr.ty) {
+                                IrValue::LocalAddr(slot)
+                            } else {
+                                let dst = self.alloc_temp();
+                                self.push_inst(IrInst::Load {
+                                    dst,
+                                    ty: expr.ty,
+                                    local: slot,
+                                });
+                                IrValue::Temp(dst)
+                            }
+                        } else {
+                            IrValue::Unit
+                        }
+                    }
+                    None => {
+                        let end_id = self.alloc_block();
+                        self.seal_block(IrTerminator::Jnz {
+                            cond: cond_val,
+                            then_block: then_id,
+                            else_block: end_id,
+                        });
+
+                        self.switch_block(then_id);
+                        let _ = self.lower_block(then_branch);
+                        if !self.is_terminated() {
+                            self.seal_block(IrTerminator::Jmp(end_id));
+                        }
+
+                        self.switch_block(end_id);
+                        IrValue::Unit
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn is_pure_str_operand(expr: &TypedExpr) -> bool {
+    match &expr.kind {
+        TypedExprKind::StrLit(_) | TypedExprKind::Local(_) => true,
+        TypedExprKind::FieldAccess { target, .. } => is_pure_str_operand(target),
+        TypedExprKind::Deref(inner) | TypedExprKind::CastPtr(inner) => is_pure_str_operand(inner),
+        _ => false,
+    }
+}

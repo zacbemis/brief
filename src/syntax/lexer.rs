@@ -1,9 +1,12 @@
-use crate::common::{CompileError, Span};
+use crate::diag::{CompileError, Span};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenKind {
     Fn,
+    Type,
     Let,
+    Ref,
+    Null,
     If,
     Else,
     For,
@@ -20,6 +23,7 @@ pub enum TokenKind {
     StrLit(String),
     Colon,
     Comma,
+    Dot,
     Eq,
     DotDot,
     DotDotEq,
@@ -75,6 +79,14 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
             continue;
         }
 
+        if ch == b'/' && bytes.get(pos + 1) == Some(&b'/') {
+            pos += 2;
+            while pos < bytes.len() && bytes[pos] != b'\n' {
+                pos += 1;
+            }
+            continue;
+        }
+
         if ch == b'.' && bytes.get(pos + 1) == Some(&b'.') {
             if bytes.get(pos + 2) == Some(&b'=') {
                 tokens.push(Token {
@@ -126,6 +138,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
         let single = match ch {
             b':' => Some(TokenKind::Colon),
             b',' => Some(TokenKind::Comma),
+            b'.' => Some(TokenKind::Dot),
             b'=' => Some(TokenKind::Eq),
             b'{' => Some(TokenKind::LBrace),
             b'}' => Some(TokenKind::RBrace),
@@ -166,7 +179,10 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 let text = &source[start..pos];
                 let kind = match text {
                     "fn" => TokenKind::Fn,
+                    "type" => TokenKind::Type,
                     "let" => TokenKind::Let,
+                    "ref" => TokenKind::Ref,
+                    "null" => TokenKind::Null,
                     "if" => TokenKind::If,
                     "else" => TokenKind::Else,
                     "for" => TokenKind::For,

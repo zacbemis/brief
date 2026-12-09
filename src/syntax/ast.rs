@@ -1,14 +1,40 @@
-use crate::common::Span;
+use crate::diag::Span;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
+    pub types: Vec<TypeDecl>,
     pub functions: Vec<Function>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Param {
+pub struct TypeDecl {
     pub name: String,
     pub name_span: Span,
+    pub fields: Vec<FieldDecl>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldDecl {
+    pub is_ref: bool,
+    pub name: String,
+    pub name_span: Span,
+    pub ty: TypeName,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Param {
+    pub is_ref: bool,
+    pub name: String,
+    pub name_span: Span,
+    pub ty: TypeName,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReturnType {
+    pub is_ref: bool,
     pub ty: TypeName,
     pub span: Span,
 }
@@ -18,7 +44,7 @@ pub struct Function {
     pub name: String,
     pub name_span: Span,
     pub params: Vec<Param>,
-    pub return_type: Option<TypeName>,
+    pub return_type: Option<ReturnType>,
     pub body: Block,
 }
 
@@ -60,8 +86,27 @@ pub enum ForKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AssignBase {
+    Ident(String, Span),
+    Call {
+        callee: String,
+        callee_span: Span,
+        args: Vec<Expr>,
+        span: Span,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssignTarget {
+    pub base: AssignBase,
+    pub fields: Vec<(String, Span)>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stmt {
     Let {
+        is_ref: bool,
         name: String,
         name_span: Span,
         ty: TypeName,
@@ -69,8 +114,7 @@ pub enum Stmt {
         span: Span,
     },
     Assign {
-        name: String,
-        name_span: Span,
+        target: AssignTarget,
         op: AssignOp,
         value: Expr,
         span: Span,
@@ -131,11 +175,22 @@ pub enum ExprKind {
     StrLit(String),
     BoolLit(bool),
     UnitLit,
+    NullLit,
     Ident(String),
     Call {
         callee: String,
         callee_span: Span,
         args: Vec<Expr>,
+    },
+    StructLit {
+        name: String,
+        name_span: Span,
+        args: Vec<Expr>,
+    },
+    FieldAccess {
+        target: Box<Expr>,
+        field: String,
+        field_span: Span,
     },
     Unary {
         op: UnaryOp,
