@@ -1,0 +1,252 @@
+use brief::check_source as compile;
+use brief::sema::TypedExprKind;
+use brief::types::TypeId;
+
+use super::check_err;
+
+#[test]
+fn accepts_integer_boundaries() {
+    let min = compile("fn main(): int { -2147483648 }").unwrap();
+    assert_eq!(
+        min.functions[0].body.tail.as_deref().unwrap().kind,
+        TypedExprKind::IntLit(i128::from(i32::MIN))
+    );
+
+    let max = compile("fn main(): int { 2147483647 }").unwrap();
+    assert_eq!(
+        max.functions[0].body.tail.as_deref().unwrap().kind,
+        TypedExprKind::IntLit(i128::from(i32::MAX))
+    );
+
+    let zero = compile("fn main(): int { 0000 }").unwrap();
+    assert_eq!(
+        zero.functions[0].body.tail.as_deref().unwrap().kind,
+        TypedExprKind::IntLit(0)
+    );
+
+    let leading_zero = compile("fn main(): int { 0042 }").unwrap();
+    assert_eq!(
+        leading_zero.functions[0].body.tail.as_deref().unwrap().kind,
+        TypedExprKind::IntLit(42)
+    );
+}
+
+#[test]
+fn rejects_unknown_return_type() {
+    let err = check_err("fn main(): foo { 1 }");
+    assert!(err.contains("unknown type `foo`"), "got: {err}");
+}
+
+#[test]
+fn rejects_missing_main() {
+    let err = check_err("fn other(): int { 1 }");
+    assert!(err.contains("missing `main` function"), "got: {err}");
+
+    let empty_err = check_err("");
+    assert!(
+        empty_err.contains("missing `main` function"),
+        "got: {empty_err}"
+    );
+}
+
+#[test]
+fn rejects_duplicate_function() {
+    let err = check_err("fn main(): int { 1 }\nfn main(): int { 2 }");
+    assert!(err.contains("duplicate function `main`"), "got: {err}");
+}
+
+#[test]
+fn rejects_int_literal_out_of_range() {
+    let huge = check_err("fn main(): int { 999999999999 }");
+    assert!(huge.contains("out of range for `int`"), "got: {huge}");
+
+    let pos_boundary = check_err("fn main(): int { 2147483648 }");
+    assert!(
+        pos_boundary.contains("out of range for `int`"),
+        "got: {pos_boundary}"
+    );
+
+    let neg_boundary = check_err("fn main(): int { -2147483649 }");
+    assert!(
+        neg_boundary.contains("out of range for `int`"),
+        "got: {neg_boundary}"
+    );
+
+    let paren_min = check_err("fn main(): int { -(2147483648) }");
+    assert!(
+        paren_min.contains("out of range for `int`"),
+        "got: {paren_min}"
+    );
+
+    let two_pow_32 = check_err("fn main(): int { 4294967296 }");
+    assert!(
+        two_pow_32.contains("out of range for `int`"),
+        "got: {two_pow_32}"
+    );
+}
+
+#[test]
+fn checks_variable_scoping_and_errors() {
+    let typed = compile(
+        "fn main(): int {\n    let x: int = 10\n    let y: int = {\n        let x: int = x + 5\n        x\n    }\n    x + y\n}\n",
+    )
+    .unwrap();
+    // Outer `x`, `y`, and shadowed inner `x` each receive a distinct LocalId.
+    assert_eq!(typed.functions[0].locals.len(), 3);
+
+    let undef_read = check_err("fn main(): int { x }");
+    assert!(
+        undef_read.contains("undefined variable `x`"),
+        "got: {undef_read}"
+    );
+
+    let undef_assign = check_err("fn main(): int {\n    x = 1\n    1\n}");
+    assert!(
+        undef_assign.contains("undefined variable `x`"),
+        "got: {undef_assign}"
+    );
+
+    let self_init = check_err("fn main(): int {\n    let x: int = x + 1\n    x\n}");
+    assert!(
+        self_init.contains("undefined variable `x`"),
+        "got: {self_init}"
+    );
+
+    let duplicate = check_err("fn main(): int {\n    let x: int = 1\n    let x: int = 2\n    x\n}");
+    assert!(
+        duplicate.contains("duplicate variable `x` in the same scope"),
+        "got: {duplicate}"
+    );
+
+    let out_of_scope = check_err(
+        "fn main(): int {\n    {\n        let inner: int = 1\n        inner\n    }\n    inner\n}",
+    );
+    assert!(
+        out_of_scope.contains("undefined variable `inner`"),
+        "got: {out_of_scope}"
+    );
+
+    let bad_var_type = check_err("fn main(): int {\n    let x: nope = 1\n    1\n}");
+    assert!(
+        bad_var_type.contains("unknown type `nope`"),
+        "got: {bad_var_type}"
+    );
+}
+
+#[test]
+fn checks_functions_calls_and_return_inference() {
+    // Forward call with inferred return type succeeds.
+    let typed =
+        compile("fn main() {\n    add(10, 20)\n}\nfn add(x: int, y: int) {\n    x + y\n}\n")
+            .unwrap();
+    assert_eq!(typed.functions.len(), 2);
+    assert_eq!(typed.functions[1].params.len(), 2);
+
+    // Explicit return type allows recursive calls to type-check.
+    assert!(
+        compile("fn loop_fn(x: int): int {\n    loop_fn(x)\n}\nfn main() {\n    1\n}\n").is_ok()
+    );
+
+    for (name, src, expected) in [
+        (
+            "dup_param",
+            "fn add(x: int, x: int) { x }\nfn main() { 1 }",
+            "duplicate parameter `x` in function `add`",
+        ),
+        (
+            "unknown_param_type",
+            "fn add(x: nope) { 1 }\nfn main() { 1 }",
+            "unknown type `nope`",
+        ),
+        (
+            "main_with_params",
+            "fn main(x: int) { x }",
+            "`main` function cannot take parameters",
+        ),
+        (
+            "shadow_param_same_scope",
+            "fn f(x: int) {\n    let x: int = 1\n    x\n}\nfn main() { f(2) }",
+            "duplicate variable `x` in the same scope",
+        ),
+        (
+            "undef_fn",
+            "fn main() { missing(1) }",
+            "undefined function `missing`",
+        ),
+        (
+            "too_few_args",
+            "fn add(x: int, y: int) { x + y }\nfn main() { add(1) }",
+            "function `add` expects 2 argument(s), got 1",
+        ),
+        (
+            "too_many_args",
+            "fn add(x: int, y: int) { x + y }\nfn main() { add(1, 2, 3) }",
+            "function `add` expects 2 argument(s), got 3",
+        ),
+        (
+            "call_local_var",
+            "fn add(x: int) { x }\nfn main() {\n    let add: int = 5\n    add(1)\n}",
+            "cannot call local variable `add` as a function",
+        ),
+        (
+            "unannotated_recursion",
+            "fn f(x: int) { f(x) }\nfn main() { 1 }",
+            "cannot infer return type of recursive function `f`",
+        ),
+        (
+            "unannotated_mutual_recursion",
+            "fn a(x: int) { b(x) }\nfn b(x: int) { a(x) }\nfn main() { 1 }",
+            "cannot infer return type of recursive function `a`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn checks_inference_graphs_and_dead_function_errors() {
+    // Diamond DAG and 3-cycle with one explicit return type both check cleanly.
+    let typed = compile(
+        "\
+fn main() { a(1) + b(2) }
+fn a(x: int) { leaf(x) + 1 }
+fn b(x: int) { leaf(x) + 2 }
+fn leaf(x: int) { x }
+fn c1(x: int) { c2(x) }
+fn c2(x: int): int { c3(x) }
+fn c3(x: int) { c1(x) }
+",
+    )
+    .unwrap();
+    assert_eq!(typed.functions.len(), 7);
+    assert!(typed.functions.iter().all(|f| f.return_type == TypeId::INT));
+
+    // Uncalled functions with errors and unannotated 3-cycles still fail semantic analysis.
+    for (name, src, expected) in [
+        (
+            "three_cycle_unannotated",
+            "fn a(x: int) { b(x) }\nfn b(x: int) { c(x) }\nfn c(x: int) { a(x) }\nfn main() { 0 }",
+            "cannot infer return type of recursive function",
+        ),
+        (
+            "dead_fn_undef_var",
+            "fn dead() { nope }\nfn main() { 0 }",
+            "undefined variable `nope`",
+        ),
+        (
+            "param_shadows_self_fn_call",
+            "fn f(f: int): int { f(1) }\nfn main() { 0 }",
+            "cannot call local variable `f` as a function",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}

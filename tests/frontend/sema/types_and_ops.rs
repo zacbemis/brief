@@ -1,0 +1,524 @@
+use brief::check_source as compile;
+use brief::sema::TypedExprKind;
+use brief::types::TypeId;
+
+use super::check_err;
+
+#[test]
+fn checks_bool_types_inference_and_mismatches() {
+    let typed = compile(
+        "\
+fn is_valid(): bln {
+    true
+}
+
+fn inferred_flag() {
+    false
+}
+
+fn main(): int {
+    let valid: bln = is_valid()
+    let other: bln = inferred_flag()
+    valid = other
+    0
+}
+",
+    )
+    .unwrap();
+    assert_eq!(typed.functions[0].return_type, TypeId::BLN);
+    assert_eq!(typed.functions[1].return_type, TypeId::BLN);
+    assert_eq!(typed.functions[2].return_type, TypeId::INT);
+    assert_eq!(
+        typed.functions[0].body.tail.as_deref().unwrap().kind,
+        TypedExprKind::BoolLit(true)
+    );
+    assert_eq!(
+        typed.functions[1].body.tail.as_deref().unwrap().kind,
+        TypedExprKind::BoolLit(false)
+    );
+
+    for (name, src, expected) in [
+        (
+            "main_explicit_bool",
+            "fn main(): bln { true }",
+            "`main` function must return `int`, got `bln`",
+        ),
+        (
+            "main_inferred_bool",
+            "fn main() { false }",
+            "`main` function must return `int`, got `bln`",
+        ),
+        (
+            "bool_fn_returns_int",
+            "fn is_valid(): bln { 1 }\nfn main(): int { 0 }",
+            "function `is_valid` expects return type `bln`, got `int`",
+        ),
+        (
+            "int_fn_returns_bool",
+            "fn f(): int { true }\nfn main(): int { 0 }",
+            "function `f` expects return type `int`, got `bln`",
+        ),
+        (
+            "let_int_from_bool",
+            "fn main(): int { let x: int = true\n x }",
+            "expected `int`, found `bln`",
+        ),
+        (
+            "let_bool_from_int",
+            "fn main(): int { let b: bln = 1\n 0 }",
+            "expected `bln`, found `int`",
+        ),
+        (
+            "assign_int_to_bool",
+            "fn main(): int { let b: bln = true\n b = 1\n 0 }",
+            "expected `bln`, found `int`",
+        ),
+        (
+            "assign_bool_to_int",
+            "fn main(): int { let x: int = 1\n x = false\n x }",
+            "expected `int`, found `bln`",
+        ),
+        (
+            "compound_on_bool",
+            "fn main(): int { let b: bln = true\n b += true\n 0 }",
+            "expected numeric type, found `bln`",
+        ),
+        (
+            "unary_neg_bool",
+            "fn main(): int { -true\n 0 }",
+            "expected signed numeric type, found `bln`",
+        ),
+        (
+            "unary_pos_bool",
+            "fn main(): int { +false\n 0 }",
+            "expected numeric type, found `bln`",
+        ),
+        (
+            "add_bools",
+            "fn main(): int { true + false\n 0 }",
+            "expected numeric type, found `bln`",
+        ),
+        (
+            "add_int_and_bool",
+            "fn main(): int { 1 + true }",
+            "expected `int`, found `bln`",
+        ),
+        (
+            "call_bool_param_with_int",
+            "fn f(b: bln) { b }\nfn main(): int { f(1)\n 0 }",
+            "expected `bln`, found `int`",
+        ),
+        (
+            "call_int_param_with_bool",
+            "fn f(x: int) { x }\nfn main(): int { f(true) }",
+            "expected `int`, found `bln`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn checks_comparison_and_logical_ops_and_errors() {
+    let typed = compile(
+        "\
+fn in_range(x: int, min: int, max: int): bln {
+    x >= min && x <= max
+}
+
+fn is_invalid(x: int): bln {
+    x < 0 || x > 100
+}
+
+fn invert(x: bln): bln {
+    !x
+}
+
+fn compare(x: int, y: int): bln {
+    x == y
+}
+
+fn inferred_eq_bool(a: bln, b: bln) {
+    a == b && a != !b
+}
+
+fn main(): int {
+    let ok: bln = in_range(5, 0, 10) && !is_invalid(5) && invert(false) && compare(3, 3)
+    inferred_eq_bool(ok, true)
+    0
+}
+",
+    )
+    .unwrap();
+    assert_eq!(typed.functions[0].return_type, TypeId::BLN);
+    assert_eq!(typed.functions[1].return_type, TypeId::BLN);
+    assert_eq!(typed.functions[2].return_type, TypeId::BLN);
+    assert_eq!(typed.functions[3].return_type, TypeId::BLN);
+    assert_eq!(typed.functions[4].return_type, TypeId::BLN);
+    assert_eq!(typed.functions[5].return_type, TypeId::INT);
+
+    for (name, src, expected) in [
+        (
+            "not_int",
+            "fn main(): int { !1\n 0 }",
+            "expected `bln`, found `int`",
+        ),
+        (
+            "and_ints",
+            "fn main(): int { 1 && 2\n 0 }",
+            "expected `bln`, found `int`",
+        ),
+        (
+            "and_bool_int",
+            "fn main(): int { true && 1\n 0 }",
+            "expected `bln`, found `int`",
+        ),
+        (
+            "or_bool_int",
+            "fn main(): int { false || 0\n 0 }",
+            "expected `bln`, found `int`",
+        ),
+        (
+            "lt_bools",
+            "fn main(): int { true < false\n 0 }",
+            "cannot order values of type `bln`",
+        ),
+        (
+            "ge_bool_int",
+            "fn main(): int { true >= 0\n 0 }",
+            "cannot order values of type `bln`",
+        ),
+        (
+            "eq_int_bool",
+            "fn main(): int { 1 == true\n 0 }",
+            "expected `int`, found `bln`",
+        ),
+        (
+            "ne_bool_int",
+            "fn main(): int { false != 0\n 0 }",
+            "expected `bln`, found `int`",
+        ),
+        (
+            "chained_lt_rejected",
+            "fn main(): int { 1 < 2 < 3\n 0 }",
+            "cannot order values of type `bln`",
+        ),
+        (
+            "chained_eq_int_rejected",
+            "fn main(): int { 1 == 2 == 3\n 0 }",
+            "expected `bln`, found `int`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn checks_all_primitive_types_literals_and_conversions() {
+    let typed = compile(
+        "\
+fn default_dbl() { 1.5 }
+fn default_chr() { 'A' }
+fn default_str() { \"hi\" }
+fn infer_from_rhs(x: lng) { 1 + x }
+fn infer_if_branch(c: bln, x: flt) { if c { 1.5 } else { x } }
+fn infer_else_if_chain(c1: bln, c2: bln, x: lng) { if c1 { 1 } else if c2 { 2 } else { x } }
+fn infer_tail_from_ret(c: bln) {
+    let x: ulng = 10
+    if c { ret x }
+    20
+}
+
+fn main(): int {
+    let a: byt = 255
+    let b: bln = true
+    let c: sht = -32768
+    let d: usht = 65535
+    let e: int = -2147483648
+    let f: uint = 4294967295
+    let g: lng = -9223372036854775808
+    let h: ulng = +18446744073709551615
+    let i: flt = --1.5
+    let i_sub: flt = 1e-45
+    let i_under: flt = 1e-46
+    let j: dbl = 2.718281828459045
+    let j_sub: dbl = 5e-324
+    let j_under: dbl = 1e-400
+    let k: chr = chr('🚀')
+    let l: str = str(\"hello\")
+    let b_id: bln = bln(b)
+    let d2: dbl = default_dbl()
+    let k2: chr = default_chr()
+    let l2: str = default_str()
+    let g2: lng = infer_from_rhs(lng(5000000000)) + infer_else_if_chain(b_id, false, lng(3))
+    let g3: lng = (1 + 2) + g2
+    let i2: flt = (1.0 + 0.5) * infer_if_branch(b, flt(2.5))
+    let h2: ulng = infer_tail_from_ret(b)
+    let u: uint = uint(k)
+    let k3: chr = chr(65)
+    let u2: ulng = ulng(18446744073709551615)
+    for idx: byt in 0..=10 { }
+    for idx2: ulng in 0..5 { }
+    int(a) + int(c) + int(d) + e + int(f) + int(g) + int(h) + int(h2) + int(i) + int(i_sub) + int(i_under) + int(j) + int(j_sub) + int(j_under) + int(d2) + int(g3) + int(i2) + int(u) + int(uint(k2)) + int(uint(k3)) + int(u2) + if l == l2 { 1 } else { 0 }
+}
+",
+    )
+    .unwrap();
+    assert_eq!(typed.functions[0].return_type, TypeId::DBL);
+    assert_eq!(typed.functions[1].return_type, TypeId::CHR);
+    assert_eq!(typed.functions[2].return_type, TypeId::STR);
+    assert_eq!(typed.functions[3].return_type, TypeId::LNG);
+    assert_eq!(typed.functions[4].return_type, TypeId::FLT);
+    assert_eq!(typed.functions[5].return_type, TypeId::LNG);
+    assert_eq!(typed.functions[6].return_type, TypeId::ULNG);
+}
+
+#[test]
+fn rejects_invalid_primitive_operations_literals_and_conversions() {
+    for (name, src, expected) in [
+        (
+            "byt_overflow",
+            "fn main(): int { let x: byt = 256\n 0 }",
+            "out of range for `byt`",
+        ),
+        (
+            "byt_neg",
+            "fn main(): int { let x: byt = -1\n 0 }",
+            "cannot apply unary `-` to unsigned type `byt`",
+        ),
+        (
+            "sht_max_overflow",
+            "fn main(): int { let x: sht = 32768\n 0 }",
+            "out of range for `sht`",
+        ),
+        (
+            "sht_min_overflow",
+            "fn main(): int { let x: sht = -32769\n 0 }",
+            "out of range for `sht`",
+        ),
+        (
+            "usht_overflow",
+            "fn main(): int { let x: usht = 65536\n 0 }",
+            "out of range for `usht`",
+        ),
+        (
+            "uint_overflow",
+            "fn main(): int { let x: uint = 4294967296\n 0 }",
+            "out of range for `uint`",
+        ),
+        (
+            "lng_max_overflow",
+            "fn main(): int { let x: lng = 9223372036854775808\n 0 }",
+            "out of range for `lng`",
+        ),
+        (
+            "flt_overflow",
+            "fn main(): int { let x: flt = 1e39\n 0 }",
+            "out of range for `flt`",
+        ),
+        (
+            "dbl_overflow",
+            "fn main(): int { let x: dbl = 1e309\n 0 }",
+            "out of range for `dbl`",
+        ),
+        (
+            "neg_unsigned_var",
+            "fn main(): int { let x: uint = 1\n -x\n 0 }",
+            "cannot apply unary `-` to unsigned type `uint`",
+        ),
+        (
+            "rem_on_flt",
+            "fn main(): int { let x: flt = 1.0\n x % 1.0\n 0 }",
+            "operator `%` requires integer type, found `flt`",
+        ),
+        (
+            "rem_assign_on_dbl",
+            "fn main(): int { let x: dbl = 1.0\n x %= 1.0\n 0 }",
+            "operator `%` requires integer type, found `dbl`",
+        ),
+        (
+            "mixed_int_lng",
+            "fn main(): int { let a: int = 1\n let b: lng = 2\n a + b\n 0 }",
+            "expected `int`, found `lng`",
+        ),
+        (
+            "mixed_flt_dbl",
+            "fn main(): int { let a: flt = 1.0\n let b: dbl = 2.0\n a + b\n 0 }",
+            "expected `flt`, found `dbl`",
+        ),
+        (
+            "mixed_int_dbl",
+            "fn main(): int { let a: dbl = 1.0\n 1 + a\n 0 }",
+            "expected `int`, found `dbl`",
+        ),
+        (
+            "order_str",
+            "fn main(): int { \"a\" < \"b\"\n 0 }",
+            "cannot order values of type `str`",
+        ),
+        (
+            "arith_chr",
+            "fn main(): int { 'a' + 'b'\n 0 }",
+            "expected numeric type, found `chr`",
+        ),
+        (
+            "arith_str",
+            "fn main(): int { \"a\" + \"b\"\n 0 }",
+            "expected numeric type, found `str`",
+        ),
+        (
+            "range_flt",
+            "fn main(): int { for x: flt in 0.0..1.0 { }\n 0 }",
+            "range loop variable must be an integer type, found `flt`",
+        ),
+        (
+            "range_chr",
+            "fn main(): int { for c: chr in 'a'..'z' { }\n 0 }",
+            "range loop variable must be an integer type, found `chr`",
+        ),
+        (
+            "fn_named_byt",
+            "fn byt(): int { 0 }\nfn main(): int { 0 }",
+            "cannot define function with primitive type name `byt`",
+        ),
+        (
+            "fn_named_str",
+            "fn str(): int { 0 }\nfn main(): int { 0 }",
+            "cannot define function with primitive type name `str`",
+        ),
+        (
+            "conv_bln_from_int",
+            "fn main(): int { bln(1)\n 0 }",
+            "cannot convert `int` to `bln`",
+        ),
+        (
+            "conv_int_from_bln",
+            "fn main(): int { int(true) }",
+            "cannot convert `bln` to `int`",
+        ),
+        (
+            "conv_str_from_int",
+            "fn main(): int { str(1)\n 0 }",
+            "cannot convert `int` to `str`",
+        ),
+        (
+            "conv_int_from_str",
+            "fn main(): int { int(\"1\") }",
+            "cannot convert `str` to `int`",
+        ),
+        (
+            "conv_chr_from_int",
+            "fn main(): int { let x: int = 65\n chr(x)\n 0 }",
+            "cannot convert `int` to `chr`",
+        ),
+        (
+            "conv_int_from_chr",
+            "fn main(): int { int('a') }",
+            "cannot convert `chr` to `int`",
+        ),
+        (
+            "conv_zero_args",
+            "fn main(): int { int() }",
+            "conversion to `int` expects 1 argument, got 0",
+        ),
+        (
+            "conv_two_args",
+            "fn main(): int { int(1, 2) }",
+            "conversion to `int` expects 1 argument, got 2",
+        ),
+        (
+            "byt_double_neg",
+            "fn main(): int { let x: byt = --1\n 0 }",
+            "cannot apply unary `-` to unsigned type `byt`",
+        ),
+        (
+            "sht_paren_min_overflow",
+            "fn main(): int { let x: sht = -(32768)\n 0 }",
+            "out of range for `sht`",
+        ),
+        (
+            "int_paren_min_overflow",
+            "fn main(): int { let x: int = -(2147483648)\n 0 }",
+            "out of range for `int`",
+        ),
+        (
+            "lng_min_minus_one",
+            "fn main(): int { let x: lng = -9223372036854775809\n 0 }",
+            "out of range for `lng`",
+        ),
+        (
+            "ulng_neg_zero",
+            "fn main(): int { let x: ulng = -0\n 0 }",
+            "cannot apply unary `-` to unsigned type `ulng`",
+        ),
+        (
+            "mixed_dbl_int",
+            "fn main(): int { let a: dbl = 1.0\n a + 1\n 0 }",
+            "expected `dbl`, found `int`",
+        ),
+        (
+            "local_shadows_prim_conv",
+            "fn main(): int { let byt: int = 5\n byt(1) }",
+            "cannot call local variable `byt` as a function",
+        ),
+        (
+            "conv_chr_from_byt",
+            "fn main(): int { let x: byt = 65\n chr(x)\n 0 }",
+            "cannot convert `byt` to `chr`",
+        ),
+        (
+            "conv_chr_from_neg_lit",
+            "fn main(): int { chr(-1)\n 0 }",
+            "cannot apply unary `-` to unsigned type `uint`",
+        ),
+        (
+            "main_returns_lng",
+            "fn main(): lng { 0 }",
+            "`main` function must return `int`, got `lng`",
+        ),
+        (
+            "main_returns_uint",
+            "fn main(): uint { 0 }",
+            "`main` function must return `int`, got `uint`",
+        ),
+        (
+            "main_inferred_dbl",
+            "fn main() { 1.5 }",
+            "`main` function must return `int`, got `dbl`",
+        ),
+        (
+            "main_inferred_chr",
+            "fn main() { 'a' }",
+            "`main` function must return `int`, got `chr`",
+        ),
+        (
+            "main_inferred_str",
+            "fn main() { \"a\" }",
+            "`main` function must return `int`, got `str`",
+        ),
+        (
+            "utf8_char_col_accuracy",
+            "fn main(): int { let c: chr = '🚀'\n let x: int = \"café 🚀\" + 1\n x }",
+            "test.brf:2:15: error: expected numeric type, found `str`",
+        ),
+        (
+            "utf8_after_multibyte_col_accuracy",
+            "fn main(): int { let s: str = \"café 🚀\"\n let x: int = '🚀' == 1\n x }",
+            "test.brf:2:22: error: expected `chr`, found `int`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}

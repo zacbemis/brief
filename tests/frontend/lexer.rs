@@ -1,4 +1,4 @@
-use brief::frontend::lexer::{TokenKind, lex};
+use brief::syntax::lexer::{TokenKind, lex};
 
 #[test]
 fn lexes_function_and_arithmetic_tokens() {
@@ -426,11 +426,36 @@ fn lexes_loop_keywords_and_range_operators() {
         ]
     );
 
-    let single_dot = lex("a.b").unwrap_err();
-    assert!(
-        single_dot.message.contains("unexpected character `.`"),
-        "got: {}",
-        single_dot.message
+    let dot_tokens: Vec<TokenKind> = lex("type Point a.b p.x..p.y p.x..=p.y typedef")
+        .unwrap()
+        .into_iter()
+        .map(|t| t.kind)
+        .collect();
+    assert_eq!(
+        dot_tokens,
+        vec![
+            TokenKind::Type,
+            TokenKind::Ident("Point".to_string()),
+            TokenKind::Ident("a".to_string()),
+            TokenKind::Dot,
+            TokenKind::Ident("b".to_string()),
+            TokenKind::Ident("p".to_string()),
+            TokenKind::Dot,
+            TokenKind::Ident("x".to_string()),
+            TokenKind::DotDot,
+            TokenKind::Ident("p".to_string()),
+            TokenKind::Dot,
+            TokenKind::Ident("y".to_string()),
+            TokenKind::Ident("p".to_string()),
+            TokenKind::Dot,
+            TokenKind::Ident("x".to_string()),
+            TokenKind::DotDotEq,
+            TokenKind::Ident("p".to_string()),
+            TokenKind::Dot,
+            TokenKind::Ident("y".to_string()),
+            TokenKind::Ident("typedef".to_string()),
+            TokenKind::Eof,
+        ]
     );
 }
 
@@ -503,9 +528,6 @@ fn lexes_float_char_and_string_literals() {
 #[test]
 fn rejects_malformed_float_char_and_string_literals() {
     for (name, src, expected) in [
-        ("trailing_dot_float", "1.", "unexpected character `.`"),
-        ("leading_dot_float", ".5", "unexpected character `.`"),
-        ("dot_after_exponent", "1e2.3", "unexpected character `.`"),
         ("missing_exp_digits", "1e", "invalid float literal"),
         ("missing_exp_digits_sign", "1.5e+", "invalid float literal"),
         ("u64_max_plus_one", "18446744073709551616", "out of range"),
@@ -570,4 +592,112 @@ fn rejects_malformed_float_char_and_string_literals() {
             err.message
         );
     }
+}
+
+#[test]
+fn lexes_line_comments_ref_and_null() {
+    let tokens = lex(
+        "// leading comment\nref a: int = null // trailing\r\n// middle\nlet reference: int = 1 // eof comment",
+    )
+    .unwrap();
+    let kinds: Vec<TokenKind> = tokens.iter().map(|t| t.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::Ref,
+            TokenKind::Ident("a".to_string()),
+            TokenKind::Colon,
+            TokenKind::Ident("int".to_string()),
+            TokenKind::Eq,
+            TokenKind::Null,
+            TokenKind::Let,
+            TokenKind::Ident("reference".to_string()),
+            TokenKind::Colon,
+            TokenKind::Ident("int".to_string()),
+            TokenKind::Eq,
+            TokenKind::IntLit(1),
+            TokenKind::Eof,
+        ]
+    );
+    // Comment before `ref` and between `null` and `let` preserve newline_before.
+    assert!(tokens[0].newline_before);
+    assert!(tokens[6].newline_before);
+    assert!(!tokens[1].newline_before);
+
+    // `//` does not break `/` or `/=`.
+    let div_tokens: Vec<TokenKind> = lex("a / b\na /= 2\nnullable adr")
+        .unwrap()
+        .into_iter()
+        .map(|t| t.kind)
+        .collect();
+    assert_eq!(
+        div_tokens,
+        vec![
+            TokenKind::Ident("a".to_string()),
+            TokenKind::Slash,
+            TokenKind::Ident("b".to_string()),
+            TokenKind::Ident("a".to_string()),
+            TokenKind::SlashEq,
+            TokenKind::IntLit(2),
+            TokenKind::Ident("nullable".to_string()),
+            TokenKind::Ident("adr".to_string()),
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
+fn lexes_line_comment_edge_cases() {
+    // `//` inside string literals must not start a comment; quotes, escapes, unicode,
+    // and `/*` inside comments must be ignored cleanly.
+    let src = "\
+let url: str = \"http://example.com//path\" // \" ' \\ 🚀 /* */
+/// doc-style
+//// quadruple
+//
+let x: int = 1 // trailing comment\r\n+ 2 // eof no newline";
+    let tokens = lex(src).unwrap();
+    let kinds: Vec<TokenKind> = tokens.iter().map(|t| t.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::Let,
+            TokenKind::Ident("url".to_string()),
+            TokenKind::Colon,
+            TokenKind::Ident("str".to_string()),
+            TokenKind::Eq,
+            TokenKind::StrLit("http://example.com//path".to_string()),
+            TokenKind::Let,
+            TokenKind::Ident("x".to_string()),
+            TokenKind::Colon,
+            TokenKind::Ident("int".to_string()),
+            TokenKind::Eq,
+            TokenKind::IntLit(1),
+            TokenKind::Plus,
+            TokenKind::IntLit(2),
+            TokenKind::Eof,
+        ]
+    );
+    // Comment + CRLF before `+` preserves `newline_before` for statement boundaries.
+    assert!(tokens[6].newline_before);
+    assert!(tokens[12].newline_before);
+
+    // Newline-sensitive constructs keep `newline_before` across comments.
+    let nl_tokens =
+        lex("ret // bare ret\n5\nPoint[\n1 // x\n-2 // y\n]\na // comment\n= 5").unwrap();
+    let ret_val_idx = nl_tokens
+        .iter()
+        .position(|t| t.kind == TokenKind::IntLit(5))
+        .unwrap();
+    assert!(nl_tokens[ret_val_idx].newline_before);
+    let minus_idx = nl_tokens
+        .iter()
+        .position(|t| t.kind == TokenKind::Minus)
+        .unwrap();
+    assert!(nl_tokens[minus_idx].newline_before);
+    let eq_idx = nl_tokens
+        .iter()
+        .position(|t| t.kind == TokenKind::Eq)
+        .unwrap();
+    assert!(nl_tokens[eq_idx].newline_before);
 }

@@ -1,0 +1,13 @@
+mod basics;
+mod control_flow;
+mod pointers;
+mod structs;
+mod types_and_ops;
+
+use brief::check_source as compile;
+
+fn check_err(source: &str) -> String {
+    compile(source)
+        .unwrap_err()
+        .format_with_source("test.brf", source)
+}
