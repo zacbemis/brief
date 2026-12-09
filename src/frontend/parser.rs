@@ -26,6 +26,8 @@ impl Parser {
     fn parse_function(&mut self) -> Result<Function, CompileError> {
         self.expect(&TokenKind::Fn, "`fn`")?;
         let (name, name_span) = self.expect_ident("function name")?;
+        self.expect(&TokenKind::LParen, "`(`")?;
+        self.expect(&TokenKind::RParen, "`)`")?;
         self.expect(&TokenKind::Colon, "`:`")?;
         let (type_name, type_span) = self.expect_ident("return type")?;
         let body = self.parse_block()?;

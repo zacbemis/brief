@@ -3,8 +3,8 @@ use std::hint::black_box;
 use std::path::Path;
 use std::time::Instant;
 
-const LITERAL_SOURCE: &str = "fn main: int {\n    1\n}\n";
-const ARITHMETIC_SOURCE: &str = "fn main: int {\n    (1 + 2) * 3 - 4 / 2 + 17 % 5\n}\n";
+const LITERAL_SOURCE: &str = "fn main(): int {\n    1\n}\n";
+const ARITHMETIC_SOURCE: &str = "fn main(): int {\n    (10 + 2) * 3 - 4 / 2\n}\n";
 const WARMUP_ITERS: u32 = 1_000;
 const BENCH_ITERS: u32 = 50_000;
 
