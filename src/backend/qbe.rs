@@ -3,9 +3,12 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::common::Type;
-use crate::ir::{IrProgram, IrTerminator, IrValue};
+use crate::common::{Type, TypeId, TypeTable};
+use crate::ir::{IrBinOp, IrInst, IrProgram, IrTerminator, IrValue};
+
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub fn emit(program: &IrProgram) -> String {
     let mut out = String::new();
@@ -14,14 +17,19 @@ pub fn emit(program: &IrProgram) -> String {
         if idx > 0 {
             out.push('\n');
         }
-        let ret_ty = qbe_type(func.return_type);
-        let linkage = if func.name == "main" { "export " } else { "" };
+        let ret_ty = qbe_type(&program.types, func.return_type);
+        let linkage = if func.is_exported { "export " } else { "" };
         let _ = writeln!(out, "{linkage}function {ret_ty} ${}() {{", func.name);
         for block in &func.blocks {
             let _ = writeln!(out, "@{}", block.label);
+            for inst in &block.instructions {
+                emit_inst(&mut out, &program.types, inst);
+            }
             match block.terminator {
-                IrTerminator::Ret(IrValue::ConstInt(v)) => {
-                    let _ = writeln!(out, "    ret {v}");
+                IrTerminator::Ret(value) => {
+                    let _ = write!(out, "    ret ");
+                    emit_value(&mut out, value);
+                    out.push('\n');
                 }
             }
         }
@@ -31,17 +39,61 @@ pub fn emit(program: &IrProgram) -> String {
     out
 }
 
-fn qbe_type(ty: Type) -> &'static str {
-    match ty {
+fn emit_inst(out: &mut String, types: &TypeTable, inst: &IrInst) {
+    match inst {
+        IrInst::Binary {
+            dst,
+            ty,
+            op,
+            lhs,
+            rhs,
+        } => {
+            let qbe_ty = qbe_type(types, *ty);
+            let op_name = match op {
+                IrBinOp::Add => "add",
+                IrBinOp::Sub => "sub",
+                IrBinOp::Mul => "mul",
+                IrBinOp::Div => "div",
+                IrBinOp::Rem => "rem",
+            };
+            let _ = write!(out, "    %t{} ={qbe_ty} {op_name} ", dst.0);
+            emit_value(out, *lhs);
+            out.push_str(", ");
+            emit_value(out, *rhs);
+            out.push('\n');
+        }
+        IrInst::Neg { dst, ty, operand } => {
+            let qbe_ty = qbe_type(types, *ty);
+            let _ = write!(out, "    %t{} ={qbe_ty} neg ", dst.0);
+            emit_value(out, *operand);
+            out.push('\n');
+        }
+    }
+}
+
+fn emit_value(out: &mut String, value: IrValue) {
+    match value {
+        IrValue::ConstInt(v) => {
+            let _ = write!(out, "{v}");
+        }
+        IrValue::Temp(id) => {
+            let _ = write!(out, "%t{}", id.0);
+        }
+    }
+}
+
+fn qbe_type(types: &TypeTable, id: TypeId) -> &'static str {
+    match types.get(id) {
         Type::Int => "w",
     }
 }
 
 pub fn compile_to_executable(qbe_ir: &str, output: &Path) -> Result<(), String> {
     let pid = std::process::id();
+    let seq = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
     let temp_dir = std::env::temp_dir();
-    let ssa_path = temp_dir.join(format!("brief_{pid}.ssa"));
-    let asm_path = temp_dir.join(format!("brief_{pid}.s"));
+    let ssa_path = temp_dir.join(format!("brief_{pid}_{seq}.ssa"));
+    let asm_path = temp_dir.join(format!("brief_{pid}_{seq}.s"));
 
     fs::write(&ssa_path, qbe_ir)
         .map_err(|err| format!("failed to write temporary QBE IR: {err}"))?;

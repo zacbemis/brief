@@ -4,10 +4,17 @@ use crate::common::{CompileError, Span};
 pub enum TokenKind {
     Fn,
     Ident(String),
-    IntLit(i32),
+    IntLit(u64),
     Colon,
     LBrace,
     RBrace,
+    LParen,
+    RParen,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
     Eof,
 }
 
@@ -30,28 +37,30 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
             continue;
         }
 
+        let single = match ch {
+            b':' => Some(TokenKind::Colon),
+            b'{' => Some(TokenKind::LBrace),
+            b'}' => Some(TokenKind::RBrace),
+            b'(' => Some(TokenKind::LParen),
+            b')' => Some(TokenKind::RParen),
+            b'+' => Some(TokenKind::Plus),
+            b'-' => Some(TokenKind::Minus),
+            b'*' => Some(TokenKind::Star),
+            b'/' => Some(TokenKind::Slash),
+            b'%' => Some(TokenKind::Percent),
+            _ => None,
+        };
+
+        if let Some(kind) = single {
+            tokens.push(Token {
+                kind,
+                span: Span::new(pos, pos + 1),
+            });
+            pos += 1;
+            continue;
+        }
+
         match ch {
-            b':' => {
-                tokens.push(Token {
-                    kind: TokenKind::Colon,
-                    span: Span::new(pos, pos + 1),
-                });
-                pos += 1;
-            }
-            b'{' => {
-                tokens.push(Token {
-                    kind: TokenKind::LBrace,
-                    span: Span::new(pos, pos + 1),
-                });
-                pos += 1;
-            }
-            b'}' => {
-                tokens.push(Token {
-                    kind: TokenKind::RBrace,
-                    span: Span::new(pos, pos + 1),
-                });
-                pos += 1;
-            }
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
                 let start = pos;
                 while pos < bytes.len()
@@ -75,9 +84,9 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                     pos += 1;
                 }
                 let text = &source[start..pos];
-                let value = text.parse::<i32>().map_err(|_| {
+                let value = text.parse::<u64>().map_err(|_| {
                     CompileError::new(
-                        format!("integer literal `{text}` out of range for `int`"),
+                        format!("integer literal `{text}` out of range"),
                         Span::new(start, pos),
                     )
                 })?;
