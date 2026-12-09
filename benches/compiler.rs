@@ -8,6 +8,7 @@ const ARITHMETIC_SOURCE: &str = "fn main(): int {\n    (10 + 2) * 3 - 4 / 2\n}\n
 const VARS_SOURCE: &str =
     "fn main(): int {\n    let x: int = 10\n    let y: int = 10\n    x + y\n}\n";
 const CALLS_SOURCE: &str = "fn add(x: int, y: int) {\n    x + y\n}\n\nfn main() {\n    let x: int = 10\n    let y: int = 10\n    add(x, y)\n}\n";
+const BOOL_OPS_SOURCE: &str = "fn in_range(x: int, min: int, max: int): bool {\n    x >= min && x <= max\n}\n\nfn is_invalid(x: int): bool {\n    x < 0 || x > 100\n}\n\nfn invert(x: bool): bool {\n    !x\n}\n\nfn main(): int {\n    let ok: bool = in_range(50, 0, 100) && !is_invalid(50) && invert(false)\n    0\n}\n";
 const WARMUP_ITERS: u32 = 1_000;
 const BENCH_ITERS: u32 = 50_000;
 
@@ -17,6 +18,7 @@ fn main() {
     let arith_path = Path::new("arithmetic.brf");
     let vars_path = Path::new("vars.brf");
     let calls_path = Path::new("calls.brf");
+    let bool_ops_path = Path::new("bool_ops.brf");
 
     run_bench("lex_literal", filter.as_deref(), || {
         let tokens = brief::frontend::lexer::lex(black_box(LITERAL_SOURCE)).unwrap();
@@ -47,6 +49,12 @@ fn main() {
 
     run_bench("compile_to_qbe_calls", filter.as_deref(), || {
         let qbe = brief::compile_to_qbe(black_box(calls_path), black_box(CALLS_SOURCE)).unwrap();
+        black_box(qbe);
+    });
+
+    run_bench("compile_to_qbe_bool_ops", filter.as_deref(), || {
+        let qbe =
+            brief::compile_to_qbe(black_box(bool_ops_path), black_box(BOOL_OPS_SOURCE)).unwrap();
         black_box(qbe);
     });
 }
