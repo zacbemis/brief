@@ -12,22 +12,25 @@ fn check_err(source: &str) -> String {
 fn accepts_integer_boundaries() {
     let min = compile("fn main(): int { -2147483648 }").unwrap();
     assert_eq!(
-        min.functions[0].body.tail.kind,
+        min.functions[0].body.tail.as_deref().unwrap().kind,
         TypedExprKind::IntLit(i32::MIN)
     );
 
     let max = compile("fn main(): int { 2147483647 }").unwrap();
     assert_eq!(
-        max.functions[0].body.tail.kind,
+        max.functions[0].body.tail.as_deref().unwrap().kind,
         TypedExprKind::IntLit(i32::MAX)
     );
 
     let zero = compile("fn main(): int { 0000 }").unwrap();
-    assert_eq!(zero.functions[0].body.tail.kind, TypedExprKind::IntLit(0));
+    assert_eq!(
+        zero.functions[0].body.tail.as_deref().unwrap().kind,
+        TypedExprKind::IntLit(0)
+    );
 
     let leading_zero = compile("fn main(): int { 0042 }").unwrap();
     assert_eq!(
-        leading_zero.functions[0].body.tail.kind,
+        leading_zero.functions[0].body.tail.as_deref().unwrap().kind,
         TypedExprKind::IntLit(42)
     );
 }
@@ -277,11 +280,11 @@ fn main(): int {
     assert_eq!(typed.functions[1].return_type, TypeId::BOOL);
     assert_eq!(typed.functions[2].return_type, TypeId::INT);
     assert_eq!(
-        typed.functions[0].body.tail.kind,
+        typed.functions[0].body.tail.as_deref().unwrap().kind,
         TypedExprKind::BoolLit(true)
     );
     assert_eq!(
-        typed.functions[1].body.tail.kind,
+        typed.functions[1].body.tail.as_deref().unwrap().kind,
         TypedExprKind::BoolLit(false)
     );
 
@@ -481,8 +484,28 @@ fn negate_if(flag: bool) {
     if flag { false } else { true }
 }
 
+fn mutate_unit(x: int) {
+    if x > 0 {
+        x += 1
+    } else if x < 0 {
+        x -= 1
+    }
+}
+
+fn empty_unit() {}
+
 fn main(): int {
     let x: int = pick(negate_if(false))
+    if x > 0 {
+        x += 10
+    }
+    if x > 5 {
+        x += 1
+    } else {
+        x -= 1
+    }
+    mutate_unit(x)
+    empty_unit()
     x
 }
 ",
@@ -490,7 +513,9 @@ fn main(): int {
     .unwrap();
     assert_eq!(typed.functions[0].return_type, TypeId::INT);
     assert_eq!(typed.functions[1].return_type, TypeId::BOOL);
-    assert_eq!(typed.functions[2].return_type, TypeId::INT);
+    assert_eq!(typed.functions[2].return_type, TypeId::UNIT);
+    assert_eq!(typed.functions[3].return_type, TypeId::UNIT);
+    assert_eq!(typed.functions[4].return_type, TypeId::INT);
 
     for (name, src, expected) in [
         (
@@ -499,9 +524,34 @@ fn main(): int {
             "expected `bool`, found `int`",
         ),
         (
+            "unit_condition",
+            "fn main(): int { if {} { 2 } else { 3 } }",
+            "expected `bool`, found `()`",
+        ),
+        (
+            "if_without_else_non_unit",
+            "fn main(): int { if true { 1 }\n 0 }",
+            "`if` without `else` must evaluate to `()`, found `int`",
+        ),
+        (
+            "else_if_without_final_else_non_unit",
+            "fn main(): int { if true { 1 } else if false { 2 }\n 0 }",
+            "`if` without `else` must evaluate to `()`, found `int`",
+        ),
+        (
             "branch_mismatch_int_bool",
             "fn main(): int { if true { 1 } else { false } }",
             "expected `int`, found `bool`",
+        ),
+        (
+            "branch_mismatch_unit_int",
+            "fn main(): int { let x: int = 1\n if true { x += 1 } else { 2 }\n x }",
+            "expected `()`, found `int`",
+        ),
+        (
+            "branch_mismatch_int_unit",
+            "fn main(): int { let x: int = 1\n if true { 2 } else { x += 1 }\n x }",
+            "expected `int`, found `()`",
         ),
         (
             "branch_mismatch_bool_int",
@@ -512,6 +562,16 @@ fn main(): int {
             "else_if_branch_mismatch",
             "fn main(): int { if true { 1 } else if false { 2 } else { true } }",
             "expected `int`, found `bool`",
+        ),
+        (
+            "unit_eq_unit_rejected",
+            "fn main(): int { {} == {}\n 0 }",
+            "cannot compare values of type `()`",
+        ),
+        (
+            "unit_ne_unit_rejected",
+            "fn f() {}\nfn main(): int { f() != f()\n 0 }",
+            "cannot compare values of type `()`",
         ),
         (
             "then_local_leaks_to_else",

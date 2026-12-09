@@ -468,3 +468,85 @@ export function w $main() {
 "
     );
 }
+
+#[test]
+fn emits_standalone_if_and_unit_mutation_branches() {
+    let qbe = compile_to_qbe(
+        Path::new("unit_if.brf"),
+        "\
+fn noop(x: int) {
+    if x > 0 {
+        x += 1
+    }
+}
+
+fn main(): int {
+    let x: int = 10
+    if x > 5 {
+        x += 1
+    }
+    if x > 20 {
+        x += 2
+    } else {
+        x -= 3
+    }
+    noop(x)
+    x
+}
+",
+    )
+    .unwrap();
+    assert_eq!(
+        qbe,
+        "\
+function $noop(w %p0) {
+@start
+    %l0 =l alloc4 4
+    storew %p0, %l0
+    %t0 =w loadw %l0
+    %t1 =w csgtw %t0, 0
+    jnz %t1, @b1, @b2
+@b1
+    %t2 =w loadw %l0
+    %t3 =w add %t2, 1
+    storew %t3, %l0
+    jmp @b2
+@b2
+    ret
+}
+
+export function w $main() {
+@start
+    %l0 =l alloc4 4
+    storew 10, %l0
+    %t0 =w loadw %l0
+    %t1 =w csgtw %t0, 5
+    jnz %t1, @b1, @b2
+@b1
+    %t2 =w loadw %l0
+    %t3 =w add %t2, 1
+    storew %t3, %l0
+    jmp @b2
+@b2
+    %t4 =w loadw %l0
+    %t5 =w csgtw %t4, 20
+    jnz %t5, @b3, @b4
+@b3
+    %t6 =w loadw %l0
+    %t7 =w add %t6, 2
+    storew %t7, %l0
+    jmp @b5
+@b4
+    %t8 =w loadw %l0
+    %t9 =w sub %t8, 3
+    storew %t9, %l0
+    jmp @b5
+@b5
+    %t10 =w loadw %l0
+    call $noop(w %t10)
+    %t11 =w loadw %l0
+    ret %t11
+}
+"
+    );
+}

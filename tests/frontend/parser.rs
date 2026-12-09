@@ -10,7 +10,7 @@ fn parse_source(source: &str) -> Result<brief::frontend::ast::Program, String> {
 #[test]
 fn parses_precedence_and_left_associativity() {
     let program = parse_source("fn main(): int { 1 + 2 * 3 - 4 }").unwrap();
-    let tail = &program.functions[0].body.tail;
+    let tail = program.functions[0].body.tail.as_deref().unwrap();
 
     // Expect: ((1 + (2 * 3)) - 4)
     let ExprKind::Binary {
@@ -44,7 +44,7 @@ fn parses_precedence_and_left_associativity() {
 #[test]
 fn parses_unary_and_block_expressions() {
     let program = parse_source("fn main(): int { -{ 1 + 2 } }").unwrap();
-    let tail = &program.functions[0].body.tail;
+    let tail = program.functions[0].body.tail.as_deref().unwrap();
     let ExprKind::Unary {
         op: UnaryOp::Neg,
         operand,
@@ -58,7 +58,7 @@ fn parses_unary_and_block_expressions() {
 #[test]
 fn parses_unary_tighter_than_multiplication() {
     let program = parse_source("fn main(): int { -2 * 3 }").unwrap();
-    let tail = &program.functions[0].body.tail;
+    let tail = program.functions[0].body.tail.as_deref().unwrap();
 
     // Expect: (-2) * 3
     let ExprKind::Binary {
@@ -123,11 +123,9 @@ fn rejects_malformed_function_syntax() {
 
 #[test]
 fn rejects_malformed_expressions() {
-    let empty_body = parse_source("fn main(): int { }").unwrap_err();
-    assert!(
-        empty_body.contains("expected expression, found `}`"),
-        "got: {empty_body}"
-    );
+    let empty_body = parse_source("fn main(): int { }").unwrap();
+    assert!(empty_body.functions[0].body.stmts.is_empty());
+    assert!(empty_body.functions[0].body.tail.is_none());
 
     let missing_rhs = parse_source("fn main(): int { 1 + }").unwrap_err();
     assert!(
@@ -224,11 +222,6 @@ fn validates_paired_delimiters() {
             "expected expression, found `)`",
         ),
         (
-            "empty_nested_block",
-            "fn main(): int { {} }",
-            "expected expression, found `}`",
-        ),
-        (
             "param_missing_lparen",
             "fn main): int { 1 }",
             "expected `(`, found `)`",
@@ -268,13 +261,16 @@ fn parses_let_and_assign_statements() {
     assert!(matches!(&body.stmts[0], Stmt::Let { name, .. } if name == "x"));
     assert!(matches!(&body.stmts[1], Stmt::Let { name, .. } if name == "y"));
     assert!(matches!(&body.stmts[2], Stmt::Assign { name, .. } if name == "x"));
-    assert_eq!(body.tail.kind, ExprKind::Ident("x".to_string()));
+    assert_eq!(
+        body.tail.as_deref().unwrap().kind,
+        ExprKind::Ident("x".to_string())
+    );
 
     // Newline before unary `-` starts a new expression rather than binary subtraction.
     let neg_tail = parse_source("fn main(): int {\n    let x: int = 10\n    -x\n}\n").unwrap();
     assert_eq!(neg_tail.functions[0].body.stmts.len(), 1);
     assert!(matches!(
-        neg_tail.functions[0].body.tail.kind,
+        neg_tail.functions[0].body.tail.as_deref().unwrap().kind,
         ExprKind::Unary {
             op: UnaryOp::Neg,
             ..
@@ -298,16 +294,6 @@ fn rejects_malformed_variable_statements() {
         (
             "missing_init",
             "fn main(): int {\n    let x: int =\n}\n",
-            "expected expression, found `}`",
-        ),
-        (
-            "missing_tail_after_let",
-            "fn main(): int {\n    let x: int = 10\n}\n",
-            "expected expression, found `}`",
-        ),
-        (
-            "missing_tail_after_assign",
-            "fn main(): int {\n    let x: int = 10\n    x = 20\n}\n",
             "expected expression, found `}`",
         ),
         (
@@ -487,11 +473,6 @@ fn rejects_invalid_assignment_spacing_and_forms() {
             "expected newline or `}`, found identifier `x`",
         ),
         (
-            "missing_tail_after_compound",
-            "fn main(): int {\n    let x: int = 1\n    x += 2\n}",
-            "expected expression, found `}`",
-        ),
-        (
             "leading_compound_op",
             "fn main(): int { += 5 }",
             "expected expression, found `+=`",
@@ -532,7 +513,7 @@ fn main() {
     assert!(program.functions[0].return_type.is_none());
     assert!(program.functions[1].return_type.is_none());
     assert!(matches!(
-        &program.functions[1].body.tail.kind,
+        &program.functions[1].body.tail.as_deref().unwrap().kind,
         ExprKind::Call { callee, args, .. } if callee == "add" && args.len() == 2
     ));
 
@@ -541,7 +522,12 @@ fn main() {
         parse_source("fn main() {\n    let x: int = 10\n    let y: int = x\n    (y + 1)\n}\n")
             .unwrap();
     assert!(matches!(
-        newline_paren.functions[0].body.tail.kind,
+        newline_paren.functions[0]
+            .body
+            .tail
+            .as_deref()
+            .unwrap()
+            .kind,
         ExprKind::Grouping(_)
     ));
 }
@@ -632,7 +618,7 @@ fn main() {
     )
     .unwrap();
 
-    match &program.functions[0].body.tail.kind {
+    match &program.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::Call { callee, args, .. } => {
             assert_eq!(callee, "add");
             assert_eq!(args.len(), 2);
@@ -647,7 +633,7 @@ fn main() {
                         ExprKind::Block(block) => {
                             assert_eq!(block.stmts.len(), 1);
                             assert!(matches!(
-                                block.tail.kind,
+                                block.tail.as_deref().unwrap().kind,
                                 ExprKind::Unary {
                                     op: UnaryOp::Neg,
                                     ..
@@ -665,7 +651,13 @@ fn main() {
 
     // Inside parens, `f\n(1)` parses as a call; outside parens in a block, `x\n(1)` is two exprs.
     let call_in_parens = parse_source("fn main() { (f\n (1)) }").unwrap();
-    match &call_in_parens.functions[0].body.tail.kind {
+    match &call_in_parens.functions[0]
+        .body
+        .tail
+        .as_deref()
+        .unwrap()
+        .kind
+    {
         ExprKind::Grouping(inner) => {
             assert!(matches!(inner.kind, ExprKind::Call { ref callee, .. } if callee == "f"));
         }
@@ -675,7 +667,12 @@ fn main() {
     let not_call_in_block = parse_source("fn main() {\n    x\n    (1)\n}").unwrap();
     assert_eq!(not_call_in_block.functions[0].body.stmts.len(), 1);
     assert!(matches!(
-        not_call_in_block.functions[0].body.tail.kind,
+        not_call_in_block.functions[0]
+            .body
+            .tail
+            .as_deref()
+            .unwrap()
+            .kind,
         ExprKind::Grouping(_)
     ));
 }
@@ -702,7 +699,10 @@ fn main(): int {
         program.functions[0].return_type.as_ref().unwrap().name,
         "bool"
     );
-    assert_eq!(program.functions[0].body.tail.kind, ExprKind::BoolLit(true));
+    assert_eq!(
+        program.functions[0].body.tail.as_deref().unwrap().kind,
+        ExprKind::BoolLit(true)
+    );
     assert_eq!(program.functions[1].body.stmts.len(), 2);
     match &program.functions[1].body.stmts[1] {
         Stmt::Let {
@@ -744,7 +744,7 @@ fn main(): int {
 fn parses_c_precedence_for_comparisons_and_logical_ops() {
     // `a || b && c` => `a || (b && c)`
     let or_and = parse_source("fn f(a: bool, b: bool, c: bool): bool { a || b && c }").unwrap();
-    match &or_and.functions[0].body.tail.kind {
+    match &or_and.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::Binary {
             op: BinaryOp::Or,
             lhs,
@@ -766,7 +766,7 @@ fn parses_c_precedence_for_comparisons_and_logical_ops() {
     let range =
         parse_source("fn in_range(x: int, min: int, max: int): bool { x >= min && x <= max }")
             .unwrap();
-    match &range.functions[0].body.tail.kind {
+    match &range.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::Binary {
             op: BinaryOp::And,
             lhs,
@@ -792,7 +792,7 @@ fn parses_c_precedence_for_comparisons_and_logical_ops() {
 
     // `!a && b` => `(!a) && b`
     let not_and = parse_source("fn f(a: bool, b: bool): bool { !a && b }").unwrap();
-    match &not_and.functions[0].body.tail.kind {
+    match &not_and.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::Binary {
             op: BinaryOp::And,
             lhs,
@@ -812,7 +812,7 @@ fn parses_c_precedence_for_comparisons_and_logical_ops() {
 
     // `a + 1 == b * 2` => `(a + 1) == (b * 2)`
     let arith_eq = parse_source("fn f(a: int, b: int): bool { a + 1 == b * 2 }").unwrap();
-    match &arith_eq.functions[0].body.tail.kind {
+    match &arith_eq.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::Binary {
             op: BinaryOp::Eq,
             lhs,
@@ -838,7 +838,7 @@ fn parses_c_precedence_for_comparisons_and_logical_ops() {
 
     // `a < b == true` => `(a < b) == true` (relational tighter than equality)
     let rel_eq = parse_source("fn f(a: int, b: int): bool { a < b == true }").unwrap();
-    match &rel_eq.functions[0].body.tail.kind {
+    match &rel_eq.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::Binary {
             op: BinaryOp::Eq,
             lhs,
@@ -869,7 +869,7 @@ fn f(x: int): bool {
     .unwrap();
     assert_eq!(multiline.functions[0].body.stmts.len(), 1);
     assert!(matches!(
-        multiline.functions[0].body.tail.kind,
+        multiline.functions[0].body.tail.as_deref().unwrap().kind,
         ExprKind::Unary {
             op: UnaryOp::Not,
             ..
@@ -887,7 +887,7 @@ fn parses_full_operator_precedence_ladder_and_overrides() {
     )
     .unwrap();
 
-    match &full.functions[0].body.tail.kind {
+    match &full.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::Binary {
             op: BinaryOp::Or,
             lhs,
@@ -967,7 +967,7 @@ fn parses_full_operator_precedence_ladder_and_overrides() {
     // `false && true == false` => `false && (true == false)` (`==` tighter than `&&`)
     let and_eq = parse_source("fn f(): bool { false && true == false }").unwrap();
     assert!(matches!(
-        and_eq.functions[0].body.tail.kind,
+        and_eq.functions[0].body.tail.as_deref().unwrap().kind,
         ExprKind::Binary {
             op: BinaryOp::And,
             rhs: ref eq,
@@ -978,7 +978,7 @@ fn parses_full_operator_precedence_ladder_and_overrides() {
     // Parentheses override `||` vs `&&`: `(a || b) && c`
     let grouped = parse_source("fn f(a: bool, b: bool, c: bool): bool { (a || b) && c }").unwrap();
     assert!(matches!(
-        grouped.functions[0].body.tail.kind,
+        grouped.functions[0].body.tail.as_deref().unwrap().kind,
         ExprKind::Binary {
             op: BinaryOp::And,
             lhs: ref grp,
@@ -989,7 +989,7 @@ fn parses_full_operator_precedence_ladder_and_overrides() {
     // Left-associativity of `&&`, `||`, `==`/`!=`.
     let left_or = parse_source("fn f(a: bool, b: bool, c: bool): bool { a || b || c }").unwrap();
     assert!(matches!(
-        left_or.functions[0].body.tail.kind,
+        left_or.functions[0].body.tail.as_deref().unwrap().kind,
         ExprKind::Binary {
             op: BinaryOp::Or,
             lhs: ref inner,
@@ -999,7 +999,7 @@ fn parses_full_operator_precedence_ladder_and_overrides() {
 
     let left_eq_ne = parse_source("fn f(a: int, b: int, c: bool): bool { a == b != c }").unwrap();
     assert!(matches!(
-        left_eq_ne.functions[0].body.tail.kind,
+        left_eq_ne.functions[0].body.tail.as_deref().unwrap().kind,
         ExprKind::Binary {
             op: BinaryOp::Ne,
             lhs: ref inner,
@@ -1022,7 +1022,7 @@ fn main(): int {
 ",
     )
     .unwrap();
-    match &base.functions[0].body.tail.kind {
+    match &base.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::If {
             condition,
             then_branch,
@@ -1035,10 +1035,13 @@ fn main(): int {
                     ..
                 }
             ));
-            assert_eq!(then_branch.tail.kind, ExprKind::IntLit(20));
+            assert_eq!(
+                then_branch.tail.as_deref().unwrap().kind,
+                ExprKind::IntLit(20)
+            );
             assert!(matches!(
-                else_branch.kind,
-                ExprKind::Block(ref b) if b.tail.kind == ExprKind::IntLit(30)
+                else_branch.as_deref().unwrap().kind,
+                ExprKind::Block(ref b) if b.tail.as_deref().unwrap().kind == ExprKind::IntLit(30)
             ));
         }
         other => panic!("expected If expr, got {other:?}"),
@@ -1058,19 +1061,72 @@ fn f(x: int): int {
 ",
     )
     .unwrap();
-    match &chain.functions[0].body.tail.kind {
+    match &chain.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::If { else_branch, .. } => {
-            assert!(matches!(else_branch.kind, ExprKind::If { .. }));
+            assert!(matches!(
+                else_branch.as_deref().unwrap().kind,
+                ExprKind::If { .. }
+            ));
         }
         other => panic!("expected If chain, got {other:?}"),
     }
 
+    // Standalone `if` and `if / else if` without trailing `else` parse cleanly.
+    let standalone = parse_source(
+        "\
+fn f(x: int): int {
+    if x > 0 {
+        x += 1
+    }
+    if x > 10 {
+        x += 2
+    } else if x > 5 {
+        x += 3
+    }
+    if x == 0 {}
+    x
+}
+",
+    )
+    .unwrap();
+    assert_eq!(standalone.functions[0].body.stmts.len(), 3);
+    assert!(matches!(
+        &standalone.functions[0].body.stmts[0],
+        Stmt::Expr(expr)
+            if matches!(
+                &expr.kind,
+                ExprKind::If {
+                    then_branch,
+                    else_branch: None,
+                    ..
+                } if then_branch.tail.is_none() && then_branch.stmts.len() == 1
+            )
+    ));
+    assert!(matches!(
+        &standalone.functions[0].body.stmts[1],
+        Stmt::Expr(expr)
+            if matches!(
+                &expr.kind,
+                ExprKind::If {
+                    else_branch: Some(inner),
+                    ..
+                } if matches!(inner.kind, ExprKind::If { else_branch: None, .. })
+            )
+    ));
+    assert!(matches!(
+        &standalone.functions[0].body.stmts[2],
+        Stmt::Expr(expr)
+            if matches!(
+                &expr.kind,
+                ExprKind::If {
+                    then_branch,
+                    else_branch: None,
+                    ..
+                } if then_branch.stmts.is_empty() && then_branch.tail.is_none()
+            )
+    ));
+
     for (name, src, expected) in [
-        (
-            "if_missing_else",
-            "fn main(): int { if true { 1 } }",
-            "expected `else`, found `}`",
-        ),
         (
             "if_missing_cond",
             "fn main(): int { if { 1 } else { 2 } }",
@@ -1085,6 +1141,11 @@ fn f(x: int): int {
             "if_missing_else_brace",
             "fn main(): int { if true { 1 } else 2 }",
             "expected `{`, found integer `2`",
+        ),
+        (
+            "if_double_else",
+            "fn main(): int { if true { 1 } else { 2 } else { 3 } }",
+            "expected `}`, found `else`",
         ),
         (
             "stray_else",
