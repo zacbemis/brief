@@ -114,5 +114,100 @@ mod tests {
         let err =
             compile_to_qbe(Path::new("test.brf"), "fn main: int { 999999999999 }").unwrap_err();
         assert!(err.contains("out of range"), "got: {err}");
+
+        let pos_boundary =
+            compile_to_qbe(Path::new("test.brf"), "fn main: int { 2147483648 }").unwrap_err();
+        assert!(
+            pos_boundary.contains("out of range for `int`"),
+            "got: {pos_boundary}"
+        );
+
+        let neg_boundary =
+            compile_to_qbe(Path::new("test.brf"), "fn main: int { -2147483649 }").unwrap_err();
+        assert!(
+            neg_boundary.contains("out of range for `int`"),
+            "got: {neg_boundary}"
+        );
+
+        let huge = compile_to_qbe(
+            Path::new("test.brf"),
+            "fn main: int { 999999999999999999999999 }",
+        )
+        .unwrap_err();
+        assert!(huge.contains("out of range"), "got: {huge}");
+    }
+
+    #[test]
+    fn rejects_unexpected_character() {
+        let err = compile_to_qbe(Path::new("test.brf"), "fn main: int { 1 @ 2 }").unwrap_err();
+        assert!(err.contains("test.brf:1:18:"), "got: {err}");
+        assert!(err.contains("unexpected character `@`"), "got: {err}");
+    }
+
+    #[test]
+    fn rejects_malformed_function_syntax() {
+        let missing_fn = compile_to_qbe(Path::new("test.brf"), "main: int { 1 }").unwrap_err();
+        assert!(missing_fn.contains("expected `fn`"), "got: {missing_fn}");
+
+        let keyword_name = compile_to_qbe(Path::new("test.brf"), "fn fn: int { 1 }").unwrap_err();
+        assert!(
+            keyword_name.contains("expected function name, found `fn`"),
+            "got: {keyword_name}"
+        );
+
+        let missing_colon = compile_to_qbe(Path::new("test.brf"), "fn main { 1 }").unwrap_err();
+        assert!(
+            missing_colon.contains("expected `:`"),
+            "got: {missing_colon}"
+        );
+
+        let empty_file = compile_to_qbe(Path::new("test.brf"), "").unwrap_err();
+        assert!(
+            empty_file.contains("missing `main` function"),
+            "got: {empty_file}"
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_expressions() {
+        let empty_body = compile_to_qbe(Path::new("test.brf"), "fn main: int { }").unwrap_err();
+        assert!(
+            empty_body.contains("expected expression, found `}`"),
+            "got: {empty_body}"
+        );
+
+        let missing_rhs =
+            compile_to_qbe(Path::new("test.brf"), "fn main: int { 1 + }").unwrap_err();
+        assert!(
+            missing_rhs.contains("expected expression, found `}`"),
+            "got: {missing_rhs}"
+        );
+
+        let leading_mul =
+            compile_to_qbe(Path::new("test.brf"), "fn main: int { * 2 }").unwrap_err();
+        assert!(
+            leading_mul.contains("expected expression, found `*`"),
+            "got: {leading_mul}"
+        );
+
+        let missing_op = compile_to_qbe(Path::new("test.brf"), "fn main: int { 1 2 }").unwrap_err();
+        assert!(
+            missing_op.contains("expected `}`, found integer `2`"),
+            "got: {missing_op}"
+        );
+
+        let unclosed_paren =
+            compile_to_qbe(Path::new("test.brf"), "fn main: int { (1 + 2 }").unwrap_err();
+        assert!(
+            unclosed_paren.contains("expected `)`, found `}`"),
+            "got: {unclosed_paren}"
+        );
+
+        let unclosed_brace =
+            compile_to_qbe(Path::new("test.brf"), "fn main: int { 1 + 2").unwrap_err();
+        assert!(
+            unclosed_brace.contains("expected `}`, found end of file"),
+            "got: {unclosed_brace}"
+        );
     }
 }
