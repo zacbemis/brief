@@ -1,4 +1,6 @@
 use crate::harness::compile_source_and_run;
+#[cfg(unix)]
+use crate::harness::compile_source_expect_signal;
 
 #[test]
 fn base_literal() {
@@ -257,5 +259,216 @@ fn nested_blocks_multiline_and_wide_tree() {
             "fn main(): int { (1 + 2) * (3 + 4) + (5 + 6) * (7 + 8) - (9 + 10) * (11 - 2) + (12 + 13) / 5 }"
         ),
         20
+    );
+}
+
+#[test]
+fn zero_and_algebraic_identities() {
+    assert_eq!(
+        compile_source_and_run("zero_add_lhs", "fn main(): int { 0 + 7 }"),
+        7
+    );
+    assert_eq!(
+        compile_source_and_run("zero_add_rhs", "fn main(): int { 7 + 0 }"),
+        7
+    );
+    assert_eq!(
+        compile_source_and_run("self_sub", "fn main(): int { 7 - 7 }"),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run("zero_mul_rhs", "fn main(): int { 7 * 0 }"),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run("zero_mul_lhs", "fn main(): int { 0 * 7 }"),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run("zero_div", "fn main(): int { 0 / 7 }"),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run("zero_rem", "fn main(): int { 0 % 7 }"),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run("neg_zero", "fn main(): int { -0 }"),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run("pos_zero", "fn main(): int { +0 }"),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run("smaller_div", "fn main(): int { 3 / 5 }"),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run("smaller_rem", "fn main(): int { 3 % 5 }"),
+        3
+    );
+    assert_eq!(
+        compile_source_and_run("exact_rem", "fn main(): int { 10 % 5 }"),
+        0
+    );
+    // Division/remainder identity: (a / b) * b + (a % b) == a
+    assert_eq!(
+        compile_source_and_run(
+            "div_rem_identity_neg_pos",
+            "fn main(): int { (-17 / 5) * 5 + (-17 % 5) - -17 }"
+        ),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "div_rem_identity_pos_neg",
+            "fn main(): int { (17 / -5) * -5 + (17 % -5) - 17 }"
+        ),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "div_rem_identity_neg_neg",
+            "fn main(): int { (-17 / -5) * -5 + (-17 % -5) - -17 }"
+        ),
+        0
+    );
+}
+
+#[test]
+fn negative_numbers() {
+    // Process exit codes are masked to the low 8 bits on Unix (val & 0xff).
+    assert_eq!(
+        compile_source_and_run("ret_neg_one", "fn main(): int { -1 }"),
+        255
+    );
+    assert_eq!(
+        compile_source_and_run("ret_neg_42", "fn main(): int { -42 }"),
+        214
+    );
+    assert_eq!(
+        compile_source_and_run("ret_neg_128", "fn main(): int { -128 }"),
+        128
+    );
+    assert_eq!(
+        compile_source_and_run("neg_sum", "fn main(): int { -5 + -3 + 20 }"),
+        12
+    );
+    assert_eq!(
+        compile_source_and_run("neg_product", "fn main(): int { -6 * -7 }"),
+        42
+    );
+    assert_eq!(
+        compile_source_and_run("neg_diff", "fn main(): int { -100 - -125 }"),
+        25
+    );
+    assert_eq!(
+        compile_source_and_run("neg_paren_expr", "fn main(): int { -(10 - 3) + 10 }"),
+        3
+    );
+}
+
+#[test]
+fn varied_whitespace() {
+    assert_eq!(
+        compile_source_and_run("no_whitespace", "fn main():int{1+2*3-4/2}"),
+        5
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "tabs_and_crlf",
+            "\r\n\tfn\tmain()\t:\tint\t{\r\n\t(\t10\t+\t2\t)\t*\t3\t-\t4\t/\t2\r\n}\r\n"
+        ),
+        34
+    );
+    assert_eq!(
+        compile_source_and_run("form_feed", "fn\x0Cmain():\x0Cint\x0C{\x0C1\x0C+\x0C2\x0C}"),
+        3
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "spaced_unary",
+            "fn main(): int { - 5 + + 12 + - ( 3 - 8 ) }"
+        ),
+        12
+    );
+}
+
+#[test]
+fn integer_edge_cases_and_wrapping() {
+    assert_eq!(
+        compile_source_and_run("leading_zeros", "fn main(): int { 0007 + 0000 }"),
+        7
+    );
+    assert_eq!(
+        compile_source_and_run("zero_minus_zero", "fn main(): int { 0 - 0 }"),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "i32_max_div_self",
+            "fn main(): int { 2147483647 / 2147483647 }"
+        ),
+        1
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "i32_min_div_max",
+            "fn main(): int { (-2147483648 / 2147483647) + 10 }"
+        ),
+        9
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "i32_min_from_sub",
+            "fn main(): int { (-2147483647 - 1) - -2147483648 }"
+        ),
+        0
+    );
+    // Two's-complement 32-bit wrapping in QBE `w` arithmetic.
+    assert_eq!(
+        compile_source_and_run(
+            "wrap_max_plus_one",
+            "fn main(): int { (2147483647 + 1) - -2147483648 }"
+        ),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "wrap_min_minus_one",
+            "fn main(): int { (-2147483648 - 1) - 2147483647 }"
+        ),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "wrap_neg_min",
+            "fn main(): int { -(-2147483648) - -2147483648 }"
+        ),
+        0
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn runtime_arithmetic_traps() {
+    const SIGFPE: i32 = 8;
+
+    assert_eq!(
+        compile_source_expect_signal("div_by_zero", "fn main(): int { 1 / 0 }"),
+        SIGFPE
+    );
+    assert_eq!(
+        compile_source_expect_signal("rem_by_zero", "fn main(): int { 1 % 0 }"),
+        SIGFPE
+    );
+    assert_eq!(
+        compile_source_expect_signal("i32_min_div_neg_one", "fn main(): int { -2147483648 / -1 }"),
+        SIGFPE
+    );
+    assert_eq!(
+        compile_source_expect_signal("i32_min_rem_neg_one", "fn main(): int { -2147483648 % -1 }"),
+        SIGFPE
     );
 }

@@ -55,6 +55,113 @@ fn syntax_errors() {
 }
 
 #[test]
+fn invalid_operations() {
+    for (name, src, expected) in [
+        (
+            "add_mul",
+            "fn main(): int { 1 + * 2 }",
+            "expected expression, found `*`",
+        ),
+        (
+            "div_rem",
+            "fn main(): int { 1 / % 2 }",
+            "expected expression, found `%`",
+        ),
+        (
+            "double_star",
+            "fn main(): int { 1 ** 2 }",
+            "expected expression, found `*`",
+        ),
+        (
+            "trailing_sub",
+            "fn main(): int { 1 - }",
+            "expected expression, found `}`",
+        ),
+        (
+            "trailing_mul",
+            "fn main(): int { 1 * }",
+            "expected expression, found `}`",
+        ),
+        (
+            "trailing_div",
+            "fn main(): int { 1 / }",
+            "expected expression, found `}`",
+        ),
+        (
+            "trailing_rem",
+            "fn main(): int { 1 % }",
+            "expected expression, found `}`",
+        ),
+        (
+            "bare_minus",
+            "fn main(): int { - }",
+            "expected expression, found `}`",
+        ),
+        (
+            "bare_plus",
+            "fn main(): int { + }",
+            "expected expression, found `}`",
+        ),
+        (
+            "leading_div",
+            "fn main(): int { / 2 }",
+            "expected expression, found `/`",
+        ),
+        (
+            "leading_rem",
+            "fn main(): int { % 2 }",
+            "expected expression, found `%`",
+        ),
+        (
+            "paren_trailing_op",
+            "fn main(): int { (1 +) }",
+            "expected expression, found `)`",
+        ),
+        (
+            "paren_leading_mul",
+            "fn main(): int { (* 2) }",
+            "expected expression, found `*`",
+        ),
+        (
+            "unsupported_xor",
+            "fn main(): int { 1 ^ 2 }",
+            "unexpected character `^`",
+        ),
+        (
+            "unsupported_and",
+            "fn main(): int { 1 & 2 }",
+            "unexpected character `&`",
+        ),
+        (
+            "unsupported_or",
+            "fn main(): int { 1 | 2 }",
+            "unexpected character `|`",
+        ),
+        (
+            "unsupported_eq",
+            "fn main(): int { 1 == 2 }",
+            "unexpected character `=`",
+        ),
+        (
+            "trailing_top_level_op",
+            "fn main(): int { 1 } + 2",
+            "expected `fn`, found `+`",
+        ),
+        (
+            "paren_i32_overflow",
+            "fn main(): int { -(2147483648) }",
+            "out of range for `int`",
+        ),
+    ] {
+        let err = compile_source_expect_err(name, src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
 fn semantic_errors() {
     let bad_type = compile_source_expect_err("bad_type", "fn main(): nope { 1 }\n");
     assert!(bad_type.contains("unknown type `nope`"), "got: {bad_type}");

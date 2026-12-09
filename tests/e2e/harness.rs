@@ -1,7 +1,9 @@
 use std::fs;
-use std::process::Command;
+#[cfg(unix)]
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Command, ExitStatus};
 
-pub fn compile_source_and_run(name: &str, source: &str) -> i32 {
+fn compile_and_run_status(name: &str, source: &str) -> ExitStatus {
     let temp_dir = std::env::temp_dir();
     let pid = std::process::id();
     let source_path = temp_dir.join(format!("brief_e2e_{name}_{pid}.brf"));
@@ -32,8 +34,23 @@ pub fn compile_source_and_run(name: &str, source: &str) -> i32 {
     let _ = fs::remove_file(&output_bin);
 
     run.status
+}
+
+pub fn compile_source_and_run(name: &str, source: &str) -> i32 {
+    compile_and_run_status(name, source)
         .code()
         .expect("compiled binary terminated by signal")
+}
+
+#[cfg(unix)]
+pub fn compile_source_expect_signal(name: &str, source: &str) -> i32 {
+    let status = compile_and_run_status(name, source);
+    status.signal().unwrap_or_else(|| {
+        panic!(
+            "expected `{name}` to terminate with a signal, exited with {:?}",
+            status.code()
+        )
+    })
 }
 
 pub fn compile_source_expect_err(name: &str, source: &str) -> String {
