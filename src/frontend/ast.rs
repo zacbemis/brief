@@ -126,6 +126,9 @@ pub struct Expr {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
     IntLit(u64),
+    FloatLit(String),
+    CharLit(char),
+    StrLit(String),
     BoolLit(bool),
     UnitLit,
     Ident(String),

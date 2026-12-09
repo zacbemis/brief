@@ -6,12 +6,14 @@ use crate::frontend::ast::{
 use crate::frontend::lexer::{Token, TokenKind};
 
 const PREFIX_BP: u8 = 13;
+const MAX_NESTING_DEPTH: usize = 128;
 
 pub fn parse(tokens: Vec<Token>) -> Result<Program, CompileError> {
     let mut parser = Parser {
         tokens,
         pos: 0,
         paren_depth: 0,
+        depth: 0,
     };
     parser.parse_program()
 }
@@ -20,6 +22,7 @@ struct Parser {
     tokens: Vec<Token>,
     pos: usize,
     paren_depth: usize,
+    depth: usize,
 }
 
 impl Parser {
@@ -83,11 +86,13 @@ impl Parser {
 
     fn parse_block(&mut self) -> Result<Block, CompileError> {
         let open = self.expect(&TokenKind::LBrace, "`{`")?;
+        self.enter_depth(open)?;
         let saved_paren_depth = self.paren_depth;
         self.paren_depth = 0;
 
         let result = self.parse_block_contents(open);
         self.paren_depth = saved_paren_depth;
+        self.depth -= 1;
         result
     }
 
@@ -176,17 +181,22 @@ impl Parser {
 
     fn parse_assign_stmt(&mut self) -> Result<Stmt, CompileError> {
         let (name, name_span) = self.expect_ident("variable name")?;
-        let op_token = self.peek().clone();
-        let op = assign_op(&op_token.kind).ok_or_else(|| {
-            CompileError::new(
-                format!(
-                    "expected assignment operator, found {}",
-                    describe_token(&op_token.kind)
-                ),
-                op_token.span,
-            )
-        })?;
-        self.pos += 1;
+        let op = match assign_op(&self.peek().kind) {
+            Some(op) => {
+                self.pos += 1;
+                op
+            }
+            None => {
+                let tok = self.peek();
+                return Err(CompileError::new(
+                    format!(
+                        "expected assignment operator, found {}",
+                        describe_token(&tok.kind)
+                    ),
+                    tok.span,
+                ));
+            }
+        };
         let value = self.parse_expr()?;
         let span = name_span.merge(value.span);
 
@@ -290,6 +300,14 @@ impl Parser {
     }
 
     fn parse_expr_bp(&mut self, min_bp: u8) -> Result<Expr, CompileError> {
+        let start_span = self.peek().span;
+        self.enter_depth(start_span)?;
+        let result = self.parse_expr_bp_inner(min_bp);
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_expr_bp_inner(&mut self, min_bp: u8) -> Result<Expr, CompileError> {
         let mut lhs = self.parse_prefix()?;
 
         loop {
@@ -324,31 +342,66 @@ impl Parser {
     }
 
     fn parse_prefix(&mut self) -> Result<Expr, CompileError> {
-        let token = self.peek().clone();
-        match token.kind {
+        match &self.peek().kind {
             TokenKind::IntLit(value) => {
+                let value = *value;
+                let span = self.peek().span;
                 self.pos += 1;
                 Ok(Expr {
                     kind: ExprKind::IntLit(value),
+                    span,
+                })
+            }
+            TokenKind::FloatLit(_) => {
+                let token = self.take_token();
+                let TokenKind::FloatLit(value) = token.kind else {
+                    unreachable!();
+                };
+                Ok(Expr {
+                    kind: ExprKind::FloatLit(value),
+                    span: token.span,
+                })
+            }
+            TokenKind::CharLit(value) => {
+                let value = *value;
+                let span = self.peek().span;
+                self.pos += 1;
+                Ok(Expr {
+                    kind: ExprKind::CharLit(value),
+                    span,
+                })
+            }
+            TokenKind::StrLit(_) => {
+                let token = self.take_token();
+                let TokenKind::StrLit(value) = token.kind else {
+                    unreachable!();
+                };
+                Ok(Expr {
+                    kind: ExprKind::StrLit(value),
                     span: token.span,
                 })
             }
             TokenKind::True => {
+                let span = self.peek().span;
                 self.pos += 1;
                 Ok(Expr {
                     kind: ExprKind::BoolLit(true),
-                    span: token.span,
+                    span,
                 })
             }
             TokenKind::False => {
+                let span = self.peek().span;
                 self.pos += 1;
                 Ok(Expr {
                     kind: ExprKind::BoolLit(false),
-                    span: token.span,
+                    span,
                 })
             }
-            TokenKind::Ident(name) => {
-                self.pos += 1;
+            TokenKind::Ident(_) => {
+                let token = self.take_token();
+                let TokenKind::Ident(name) = token.kind else {
+                    unreachable!();
+                };
                 // Only treat `(` as a call when on the same line (or inside parens),
                 // so `let y: int = x\n (y + 1)` does not parse as `x(y + 1)`.
                 if self.peek().kind == TokenKind::LParen
@@ -371,15 +424,16 @@ impl Parser {
                 }
             }
             TokenKind::Minus | TokenKind::Plus | TokenKind::Bang => {
-                self.pos += 1;
-                let op = match token.kind {
+                let op = match self.peek().kind {
                     TokenKind::Minus => UnaryOp::Neg,
                     TokenKind::Plus => UnaryOp::Pos,
                     TokenKind::Bang => UnaryOp::Not,
                     _ => unreachable!(),
                 };
+                let op_span = self.peek().span;
+                self.pos += 1;
                 let operand = self.parse_expr_bp(PREFIX_BP)?;
-                let span = token.span.merge(operand.span);
+                let span = op_span.merge(operand.span);
                 Ok(Expr {
                     kind: ExprKind::Unary {
                         op,
@@ -389,6 +443,7 @@ impl Parser {
                 })
             }
             TokenKind::LParen => {
+                let open_span = self.peek().span;
                 self.pos += 1;
                 self.paren_depth += 1;
                 let inner = self.parse_expr()?;
@@ -396,15 +451,16 @@ impl Parser {
                 self.paren_depth -= 1;
                 Ok(Expr {
                     kind: ExprKind::Grouping(Box::new(inner)),
-                    span: token.span.merge(close),
+                    span: open_span.merge(close),
                 })
             }
             TokenKind::LBracket => {
+                let open_span = self.peek().span;
                 self.pos += 1;
                 let close = self.expect(&TokenKind::RBracket, "`]`")?;
                 Ok(Expr {
                     kind: ExprKind::UnitLit,
-                    span: token.span.merge(close),
+                    span: open_span.merge(close),
                 })
             }
             TokenKind::LBrace => {
@@ -416,15 +472,25 @@ impl Parser {
                 })
             }
             TokenKind::If => self.parse_if_expr(),
-            _ => Err(CompileError::new(
-                format!("expected expression, found {}", describe_token(&token.kind)),
-                token.span,
-            )),
+            _ => {
+                let token = self.peek();
+                Err(CompileError::new(
+                    format!("expected expression, found {}", describe_token(&token.kind)),
+                    token.span,
+                ))
+            }
         }
     }
 
     fn parse_if_expr(&mut self) -> Result<Expr, CompileError> {
         let if_span = self.expect(&TokenKind::If, "`if`")?;
+        self.enter_depth(if_span)?;
+        let result = self.parse_if_expr_inner(if_span);
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_if_expr_inner(&mut self, if_span: Span) -> Result<Expr, CompileError> {
         let condition = self.parse_expr()?;
         let then_branch = self.parse_block()?;
 
@@ -491,12 +557,37 @@ impl Parser {
         Ok((args, close))
     }
 
+    fn enter_depth(&mut self, span: Span) -> Result<(), CompileError> {
+        self.depth += 1;
+        if self.depth > MAX_NESTING_DEPTH {
+            return Err(CompileError::new(
+                "expression or block nesting exceeds maximum depth",
+                span,
+            ));
+        }
+        Ok(())
+    }
+
+    fn take_token(&mut self) -> Token {
+        let token = &mut self.tokens[self.pos];
+        let kind = std::mem::replace(&mut token.kind, TokenKind::Eof);
+        let span = token.span;
+        let newline_before = token.newline_before;
+        self.pos += 1;
+        Token {
+            kind,
+            span,
+            newline_before,
+        }
+    }
+
     fn expect(&mut self, expected: &TokenKind, label: &str) -> Result<Span, CompileError> {
-        let token = self.peek().clone();
-        if &token.kind == expected {
+        if &self.peek().kind == expected {
+            let span = self.peek().span;
             self.pos += 1;
-            Ok(token.span)
+            Ok(span)
         } else {
+            let token = self.peek();
             Err(CompileError::new(
                 format!("expected {label}, found {}", describe_token(&token.kind)),
                 token.span,
@@ -505,16 +596,18 @@ impl Parser {
     }
 
     fn expect_ident(&mut self, label: &str) -> Result<(String, Span), CompileError> {
-        let token = self.peek().clone();
-        match token.kind {
-            TokenKind::Ident(name) => {
-                self.pos += 1;
-                Ok((name, token.span))
-            }
-            _ => Err(CompileError::new(
+        if matches!(self.peek().kind, TokenKind::Ident(_)) {
+            let token = self.take_token();
+            let TokenKind::Ident(name) = token.kind else {
+                unreachable!();
+            };
+            Ok((name, token.span))
+        } else {
+            let token = self.peek();
+            Err(CompileError::new(
                 format!("expected {label}, found {}", describe_token(&token.kind)),
                 token.span,
-            )),
+            ))
         }
     }
 
@@ -578,6 +671,9 @@ fn describe_token(kind: &TokenKind) -> String {
         TokenKind::False => "`false`".to_string(),
         TokenKind::Ident(name) => format!("identifier `{name}`"),
         TokenKind::IntLit(value) => format!("integer `{value}`"),
+        TokenKind::FloatLit(value) => format!("float `{value}`"),
+        TokenKind::CharLit(value) => format!("character `{value:?}`"),
+        TokenKind::StrLit(value) => format!("string `{value:?}`"),
         TokenKind::Colon => "`:`".to_string(),
         TokenKind::Comma => "`,`".to_string(),
         TokenKind::Eq => "`=`".to_string(),

@@ -15,6 +15,9 @@ pub enum TokenKind {
     False,
     Ident(String),
     IntLit(u64),
+    FloatLit(String),
+    CharLit(char),
+    StrLit(String),
     Colon,
     Comma,
     Eq,
@@ -187,15 +190,124 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 while pos < bytes.len() && bytes[pos].is_ascii_digit() {
                     pos += 1;
                 }
+                let mut is_float = false;
+                if bytes.get(pos) == Some(&b'.')
+                    && bytes.get(pos + 1).is_some_and(u8::is_ascii_digit)
+                {
+                    is_float = true;
+                    pos += 1;
+                    while pos < bytes.len() && bytes[pos].is_ascii_digit() {
+                        pos += 1;
+                    }
+                }
+                if matches!(bytes.get(pos), Some(b'e' | b'E')) {
+                    is_float = true;
+                    pos += 1;
+                    if matches!(bytes.get(pos), Some(b'+' | b'-')) {
+                        pos += 1;
+                    }
+                    let exp_start = pos;
+                    while pos < bytes.len() && bytes[pos].is_ascii_digit() {
+                        pos += 1;
+                    }
+                    if pos == exp_start {
+                        return Err(CompileError::new(
+                            format!("invalid float literal `{}`", &source[start..pos]),
+                            Span::new(start, pos),
+                        ));
+                    }
+                }
+
                 let text = &source[start..pos];
-                let value = text.parse::<u64>().map_err(|_| {
-                    CompileError::new(
-                        format!("integer literal `{text}` out of range"),
-                        Span::new(start, pos),
-                    )
-                })?;
+                let kind = if is_float {
+                    TokenKind::FloatLit(text.to_string())
+                } else {
+                    let value = text.parse::<u64>().map_err(|_| {
+                        CompileError::new(
+                            format!("integer literal `{text}` out of range"),
+                            Span::new(start, pos),
+                        )
+                    })?;
+                    TokenKind::IntLit(value)
+                };
                 tokens.push(Token {
-                    kind: TokenKind::IntLit(value),
+                    kind,
+                    span: Span::new(start, pos),
+                    newline_before: saw_newline,
+                });
+                saw_newline = false;
+            }
+            b'\'' => {
+                let start = pos;
+                pos += 1;
+                if pos >= bytes.len() || bytes[pos] == b'\n' || bytes[pos] == b'\r' {
+                    return Err(CompileError::new(
+                        "unterminated character literal",
+                        Span::new(start, pos),
+                    ));
+                }
+                if bytes[pos] == b'\'' {
+                    return Err(CompileError::new(
+                        "empty character literal",
+                        Span::new(start, pos + 1),
+                    ));
+                }
+                let ch_val = if bytes[pos] == b'\\' {
+                    lex_escape(source, &mut pos, start)?
+                } else {
+                    let c = source[pos..].chars().next().unwrap();
+                    pos += c.len_utf8();
+                    c
+                };
+                if bytes.get(pos) != Some(&b'\'') {
+                    return Err(CompileError::new(
+                        "unterminated character literal",
+                        Span::new(start, pos.min(bytes.len())),
+                    ));
+                }
+                pos += 1;
+                tokens.push(Token {
+                    kind: TokenKind::CharLit(ch_val),
+                    span: Span::new(start, pos),
+                    newline_before: saw_newline,
+                });
+                saw_newline = false;
+            }
+            b'"' => {
+                let start = pos;
+                pos += 1;
+                let mut value = String::new();
+                let mut closed = false;
+                while pos < bytes.len() {
+                    let b = bytes[pos];
+                    if b == b'"' {
+                        pos += 1;
+                        closed = true;
+                        break;
+                    }
+                    if b == b'\n' || b == b'\r' {
+                        return Err(CompileError::new(
+                            "unterminated string literal",
+                            Span::new(start, pos),
+                        ));
+                    }
+                    if b == b'\\' {
+                        let escaped = lex_escape(source, &mut pos, start)?;
+                        value.push(escaped);
+                    } else {
+                        let c = source[pos..].chars().next().unwrap();
+                        pos += c.len_utf8();
+                        value.push(c);
+                    }
+                }
+                if !closed {
+                    return Err(CompileError::new(
+                        "unterminated string literal",
+                        Span::new(start, pos),
+                    ));
+                }
+                tokens.push(Token {
+                    kind: TokenKind::StrLit(value),
                     span: Span::new(start, pos),
                     newline_before: saw_newline,
                 });
@@ -219,4 +331,103 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
     });
 
     Ok(tokens)
+}
+
+fn lex_escape(source: &str, pos: &mut usize, lit_start: usize) -> Result<char, CompileError> {
+    let bytes = source.as_bytes();
+    let esc_start = *pos;
+    *pos += 1; // consume '\'
+    let Some(&esc) = bytes.get(*pos) else {
+        return Err(CompileError::new(
+            "unterminated escape sequence",
+            Span::new(lit_start, *pos),
+        ));
+    };
+    *pos += 1;
+    match esc {
+        b'n' => Ok('\n'),
+        b'r' => Ok('\r'),
+        b't' => Ok('\t'),
+        b'\\' => Ok('\\'),
+        b'\'' => Ok('\''),
+        b'"' => Ok('"'),
+        b'0' => Ok('\0'),
+        b'x' => {
+            if *pos + 2 > bytes.len() {
+                return Err(CompileError::new(
+                    "incomplete hex escape sequence",
+                    Span::new(esc_start, bytes.len()),
+                ));
+            }
+            if !bytes[*pos].is_ascii_hexdigit() || !bytes[*pos + 1].is_ascii_hexdigit() {
+                let mut end = *pos;
+                for _ in 0..2 {
+                    if let Some(c) = source[end..].chars().next() {
+                        end += c.len_utf8();
+                    }
+                }
+                return Err(CompileError::new(
+                    format!("invalid hex escape `\\x{}`", &source[*pos..end]),
+                    Span::new(esc_start, end),
+                ));
+            }
+            let hex = &source[*pos..*pos + 2];
+            let val = u8::from_str_radix(hex, 16).expect("validated ASCII hex digits");
+            if val > 0x7F {
+                return Err(CompileError::new(
+                    format!("hex escape `\\x{hex}` out of ASCII range (0x00..=0x7F)"),
+                    Span::new(esc_start, *pos + 2),
+                ));
+            }
+            *pos += 2;
+            Ok(char::from(val))
+        }
+        b'u' => {
+            if bytes.get(*pos) != Some(&b'{') {
+                return Err(CompileError::new(
+                    "expected `{` after `\\u`",
+                    Span::new(esc_start, (*pos + 1).min(bytes.len())),
+                ));
+            }
+            *pos += 1;
+            let hex_start = *pos;
+            while *pos < bytes.len() && bytes[*pos] != b'}' {
+                *pos += 1;
+            }
+            if bytes.get(*pos) != Some(&b'}') {
+                return Err(CompileError::new(
+                    "unterminated unicode escape sequence",
+                    Span::new(esc_start, *pos),
+                ));
+            }
+            let hex = &source[hex_start..*pos];
+            *pos += 1; // consume '}'
+            if hex.is_empty() || hex.len() > 6 {
+                return Err(CompileError::new(
+                    format!("invalid unicode escape `\\u{{{hex}}}`"),
+                    Span::new(esc_start, *pos),
+                ));
+            }
+            let code = u32::from_str_radix(hex, 16).map_err(|_| {
+                CompileError::new(
+                    format!("invalid unicode escape `\\u{{{hex}}}`"),
+                    Span::new(esc_start, *pos),
+                )
+            })?;
+            char::from_u32(code).ok_or_else(|| {
+                CompileError::new(
+                    format!("invalid unicode scalar value `\\u{{{hex}}}`"),
+                    Span::new(esc_start, *pos),
+                )
+            })
+        }
+        _ => {
+            let bad = source[esc_start + 1..].chars().next().unwrap();
+            let end = esc_start + 1 + bad.len_utf8();
+            Err(CompileError::new(
+                format!("unknown escape sequence `\\{bad}`"),
+                Span::new(esc_start, end),
+            ))
+        }
+    }
 }
