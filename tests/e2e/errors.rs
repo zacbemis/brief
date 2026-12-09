@@ -552,6 +552,26 @@ fn function_errors() {
             "fn a(x: int) { b(x) }\nfn b(x: int) { a(x) }\nfn main() { 0 }\n",
             "cannot infer return type of recursive function",
         ),
+        (
+            "nested_call_inner_wrong_arity",
+            "fn add(x: int, y: int) { x + y }\nfn multiply(x: int, y: int): int { x * y }\nfn main(): int { multiply(add(2), add(4, 5)) }\n",
+            "function `add` expects 2 argument(s), got 1",
+        ),
+        (
+            "nested_call_inner_undef_fn",
+            "fn multiply(x: int, y: int): int { x * y }\nfn main(): int { multiply(missing(2, 3), 4) }\n",
+            "undefined function `missing`",
+        ),
+        (
+            "nested_call_inner_calls_local",
+            "fn multiply(x: int, y: int): int { x * y }\nfn main(): int {\n    let x: int = 2\n    multiply(x(1), 3)\n}\n",
+            "cannot call local variable `x` as a function",
+        ),
+        (
+            "nested_call_unclosed_inner_paren",
+            "fn add(x: int, y: int) { x + y }\nfn multiply(x: int, y: int): int { x * y }\nfn main(): int { multiply(add(2, 3, add(4, 5)) }\n",
+            "expected `)`, found `}`",
+        ),
     ] {
         let err = compile_source_expect_err(name, src);
         assert!(

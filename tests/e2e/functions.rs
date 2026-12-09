@@ -32,6 +32,26 @@ fn main() {
         ),
         20
     );
+
+    assert_eq!(
+        compile_source_and_run(
+            "base_nested_multiply_add",
+            "\
+fn add(x: int, y: int) {
+    x + y
+}
+
+fn multiply(x: int, y: int): int {
+    x * y
+}
+
+fn main(): int {
+    multiply(add(2, 3), add(4, 5))
+}
+"
+        ),
+        45
+    );
 }
 
 #[test]
@@ -381,6 +401,150 @@ fn main() {
 "
         ),
         27
+    );
+}
+
+#[test]
+fn deep_and_complex_nested_calls() {
+    // Binary tree of self-nested calls.
+    assert_eq!(
+        compile_source_and_run(
+            "nested_call_binary_tree",
+            "\
+fn add(x: int, y: int) {
+    x + y
+}
+
+fn main() {
+    add(
+        add(add(1, 2), add(3, 4)),
+        add(add(5, 6), add(7, 8))
+    )
+}
+"
+        ),
+        36
+    );
+
+    // 6-level linear chain of nested calls.
+    assert_eq!(
+        compile_source_and_run(
+            "nested_call_deep_chain",
+            "\
+fn inc(x: int) { x + 1 }
+fn double(x: int) { x * 2 }
+
+fn main() {
+    inc(double(inc(double(inc(double(1))))))
+}
+"
+        ),
+        15 // (((((1*2)+1)*2)+1)*2)+1 = 15
+    );
+
+    // Mixed arities (0, 1, 2, 3 args), forward calls, explicit + inferred return types.
+    assert_eq!(
+        compile_source_and_run(
+            "nested_call_mixed_arities_and_forward",
+            "\
+fn main() {
+    combine(zero_val(), negate(add(2, 3)), multiply(add(1, 2), add(3, 4)))
+}
+
+fn combine(a: int, b: int, c: int): int {
+    a + b + c
+}
+
+fn zero_val() {
+    10
+}
+
+fn negate(x: int) {
+    -x
+}
+
+fn add(x: int, y: int) {
+    x + y
+}
+
+fn multiply(x: int, y: int): int {
+    x * y
+}
+"
+        ),
+        26 // 10 + (-5) + (3 * 7) = 26
+    );
+
+    // Inner callees mutating parameters do not affect sibling calls or caller variables.
+    assert_eq!(
+        compile_source_and_run(
+            "nested_call_param_mutation_isolation",
+            "\
+fn bump(x: int) {
+    x += 5
+    x
+}
+
+fn multiply(x: int, y: int): int {
+    x *= y
+    x
+}
+
+fn main() {
+    let x: int = 2
+    let r: int = multiply(bump(x), bump(bump(x)))
+    r + x
+}
+"
+        ),
+        86 // bump(2)=7, bump(bump(2))=12, 7*12=84, +2 = 86
+    );
+
+    // Compact zero-whitespace nested calls with arithmetic.
+    assert_eq!(
+        compile_source_and_run(
+            "nested_call_compact",
+            "fn add(x:int,y:int){x+y} fn multiply(x:int,y:int):int{x*y} fn main():int{multiply(add(2,3),add(4,5))}\n"
+        ),
+        45
+    );
+
+    // Left-to-right side-effect evaluation across multiple nesting levels.
+    assert_eq!(
+        compile_source_and_run(
+            "nested_call_multilevel_ltr_side_effects",
+            "\
+fn add(x: int, y: int) { x + y }
+fn pack(a: int, b: int) { a * 10 + b }
+
+fn main() {
+    let x: int = 1
+    pack(
+        add(
+            {
+                x += 1
+                x
+            },
+            {
+                x *= 2
+                x
+            }
+        ),
+        add(
+            {
+                x += 3
+                x
+            },
+            x
+        )
+    )
+}
+"
+        ),
+        // arg0: add(2, 4) = 6 (x is now 4)
+        // arg1: add(7, 7) = 14 (x is now 7)
+        // pack(6, 14) = 60 + 14 = 74
+        74
     );
 }
 

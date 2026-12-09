@@ -199,3 +199,60 @@ export function w $main() {
 "
     );
 }
+
+#[test]
+fn emits_nested_function_calls() {
+    let qbe = compile_to_qbe(
+        Path::new("nested.brf"),
+        "\
+fn add(x: int, y: int) {
+    x + y
+}
+
+fn multiply(x: int, y: int): int {
+    x * y
+}
+
+fn main(): int {
+    multiply(add(2, 3), add(4, 5))
+}
+",
+    )
+    .unwrap();
+    assert_eq!(
+        qbe,
+        "\
+function w $add(w %p0, w %p1) {
+@start
+    %l0 =l alloc4 4
+    %l1 =l alloc4 4
+    storew %p0, %l0
+    storew %p1, %l1
+    %t0 =w loadw %l0
+    %t1 =w loadw %l1
+    %t2 =w add %t0, %t1
+    ret %t2
+}
+
+function w $multiply(w %p0, w %p1) {
+@start
+    %l0 =l alloc4 4
+    %l1 =l alloc4 4
+    storew %p0, %l0
+    storew %p1, %l1
+    %t0 =w loadw %l0
+    %t1 =w loadw %l1
+    %t2 =w mul %t0, %t1
+    ret %t2
+}
+
+export function w $main() {
+@start
+    %t0 =w call $add(w 2, w 3)
+    %t1 =w call $add(w 4, w 5)
+    %t2 =w call $multiply(w %t0, w %t1)
+    ret %t2
+}
+"
+    );
+}
