@@ -59,3 +59,19 @@ fn main(): int {
     let valid: bool = is_valid()
     0
 }
+
+fn in_range(x: int, min: int, max: int): bool {
+    x >= min && x <= max
+}
+
+fn is_invalid(x: int): bool {
+    x < 0 || x > 100
+}
+
+fn invert(x: bool): bool {
+    !x
+}
+
+fn compare(x: int, y: int): bool {
+    x == y
+}
