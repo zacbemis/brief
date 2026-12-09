@@ -328,3 +328,106 @@ export function w $main() {
 "
     );
 }
+
+#[test]
+fn emits_comparisons_not_and_short_circuit_logical() {
+    let qbe = compile_to_qbe(
+        Path::new("bool_ops.brf"),
+        "\
+fn in_range(x: int, min: int, max: int): bool {
+    x >= min && x <= max
+}
+
+fn is_invalid(x: int): bool {
+    x < 0 || x > 100
+}
+
+fn invert(x: bool): bool {
+    !x
+}
+
+fn compare(x: int, y: int): bool {
+    x == y
+}
+
+fn main(): int {
+    0
+}
+",
+    )
+    .unwrap();
+    assert_eq!(
+        qbe,
+        "\
+function ub $in_range(w %p0, w %p1, w %p2) {
+@start
+    %l0 =l alloc4 4
+    %l1 =l alloc4 4
+    %l2 =l alloc4 4
+    %l3 =l alloc4 1
+    storew %p0, %l0
+    storew %p1, %l1
+    storew %p2, %l2
+    %t0 =w loadw %l0
+    %t1 =w loadw %l1
+    %t2 =w csgew %t0, %t1
+    storeb %t2, %l3
+    jnz %t2, @b1, @b2
+@b1
+    %t3 =w loadw %l0
+    %t4 =w loadw %l2
+    %t5 =w cslew %t3, %t4
+    storeb %t5, %l3
+    jmp @b2
+@b2
+    %t6 =w loadub %l3
+    ret %t6
+}
+
+function ub $is_invalid(w %p0) {
+@start
+    %l0 =l alloc4 4
+    %l1 =l alloc4 1
+    storew %p0, %l0
+    %t0 =w loadw %l0
+    %t1 =w csltw %t0, 0
+    storeb %t1, %l1
+    jnz %t1, @b2, @b1
+@b1
+    %t2 =w loadw %l0
+    %t3 =w csgtw %t2, 100
+    storeb %t3, %l1
+    jmp @b2
+@b2
+    %t4 =w loadub %l1
+    ret %t4
+}
+
+function ub $invert(ub %p0) {
+@start
+    %l0 =l alloc4 1
+    storeb %p0, %l0
+    %t0 =w loadub %l0
+    %t1 =w ceqw %t0, 0
+    ret %t1
+}
+
+function ub $compare(w %p0, w %p1) {
+@start
+    %l0 =l alloc4 4
+    %l1 =l alloc4 4
+    storew %p0, %l0
+    storew %p1, %l1
+    %t0 =w loadw %l0
+    %t1 =w loadw %l1
+    %t2 =w ceqw %t0, %t1
+    ret %t2
+}
+
+export function w $main() {
+@start
+    ret 0
+}
+"
+    );
+}

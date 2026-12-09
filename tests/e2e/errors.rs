@@ -138,9 +138,9 @@ fn invalid_operations() {
             "unexpected character `|`",
         ),
         (
-            "unsupported_eq",
+            "eq_return_type_mismatch",
             "fn main(): int { 1 == 2 }",
-            "expected `}`, found `=`",
+            "function `main` expects return type `int`, got `bool`",
         ),
         (
             "trailing_top_level_op",
@@ -806,6 +806,81 @@ fn bool_errors() {
             "bool_local_called_as_fn",
             "fn main(): int { let flag: bool = true\n flag()\n 0 }\n",
             "cannot call local variable `flag` as a function",
+        ),
+        (
+            "bool_not_on_int",
+            "fn main(): int { !1\n 0 }\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "bool_and_on_ints",
+            "fn main(): int { 1 && 2\n 0 }\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "bool_or_on_bool_and_int",
+            "fn main(): int { false || 0\n 0 }\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "bool_relational_on_bools",
+            "fn main(): int { true < false\n 0 }\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "bool_eq_int_and_bool",
+            "fn main(): int { 1 == true\n 0 }\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "bool_chained_relational",
+            "fn main(): int { 1 < 2 < 3\n 0 }\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "bool_single_ampersand",
+            "fn main(): int { true & false\n 0 }\n",
+            "unexpected character `&`",
+        ),
+        (
+            "bool_single_pipe",
+            "fn main(): int { true | false\n 0 }\n",
+            "unexpected character `|`",
+        ),
+        (
+            "bool_triple_equals",
+            "fn main(): int { 1 === 1\n 0 }\n",
+            "expected expression, found `=`",
+        ),
+        (
+            "bool_split_eq_eq",
+            "fn main(): int { 1 = = 1\n 0 }\n",
+            "expected `}`, found `=`",
+        ),
+        (
+            "bool_split_bang_eq",
+            "fn main(): int { 1 ! = 1\n 0 }\n",
+            "expected `}`, found `!`",
+        ),
+        (
+            "bool_split_lt_eq",
+            "fn main(): int { 1 < = 1\n 0 }\n",
+            "expected expression, found `=`",
+        ),
+        (
+            "bool_dangling_bang",
+            "fn main(): int { !\n 0 }\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "bool_missing_and_rhs",
+            "fn main(): int { true && }\n",
+            "expected expression, found `}`",
+        ),
+        (
+            "bool_leading_or",
+            "fn main(): int { || false }\n",
+            "expected expression, found `||`",
         ),
     ] {
         let err = compile_source_expect_err(name, src);

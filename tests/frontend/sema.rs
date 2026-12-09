@@ -369,3 +369,102 @@ fn main(): int {
         );
     }
 }
+
+#[test]
+fn checks_comparison_and_logical_ops_and_errors() {
+    let typed = compile(
+        "\
+fn in_range(x: int, min: int, max: int): bool {
+    x >= min && x <= max
+}
+
+fn is_invalid(x: int): bool {
+    x < 0 || x > 100
+}
+
+fn invert(x: bool): bool {
+    !x
+}
+
+fn compare(x: int, y: int): bool {
+    x == y
+}
+
+fn inferred_eq_bool(a: bool, b: bool) {
+    a == b && a != !b
+}
+
+fn main(): int {
+    let ok: bool = in_range(5, 0, 10) && !is_invalid(5) && invert(false) && compare(3, 3)
+    inferred_eq_bool(ok, true)
+    0
+}
+",
+    )
+    .unwrap();
+    assert_eq!(typed.functions[0].return_type, TypeId::BOOL);
+    assert_eq!(typed.functions[1].return_type, TypeId::BOOL);
+    assert_eq!(typed.functions[2].return_type, TypeId::BOOL);
+    assert_eq!(typed.functions[3].return_type, TypeId::BOOL);
+    assert_eq!(typed.functions[4].return_type, TypeId::BOOL);
+    assert_eq!(typed.functions[5].return_type, TypeId::INT);
+
+    for (name, src, expected) in [
+        (
+            "not_int",
+            "fn main(): int { !1\n 0 }",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "and_ints",
+            "fn main(): int { 1 && 2\n 0 }",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "and_bool_int",
+            "fn main(): int { true && 1\n 0 }",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "or_bool_int",
+            "fn main(): int { false || 0\n 0 }",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "lt_bools",
+            "fn main(): int { true < false\n 0 }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "ge_bool_int",
+            "fn main(): int { true >= 0\n 0 }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "eq_int_bool",
+            "fn main(): int { 1 == true\n 0 }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "ne_bool_int",
+            "fn main(): int { false != 0\n 0 }",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "chained_lt_rejected",
+            "fn main(): int { 1 < 2 < 3\n 0 }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "chained_eq_int_rejected",
+            "fn main(): int { 1 == 2 == 3\n 0 }",
+            "expected `bool`, found `int`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}

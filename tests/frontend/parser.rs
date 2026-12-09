@@ -739,3 +739,140 @@ fn main(): int {
         );
     }
 }
+
+#[test]
+fn parses_c_precedence_for_comparisons_and_logical_ops() {
+    // `a || b && c` => `a || (b && c)`
+    let or_and = parse_source("fn f(a: bool, b: bool, c: bool): bool { a || b && c }").unwrap();
+    match &or_and.functions[0].body.tail.kind {
+        ExprKind::Binary {
+            op: BinaryOp::Or,
+            lhs,
+            rhs,
+        } => {
+            assert!(matches!(lhs.kind, ExprKind::Ident(ref s) if s == "a"));
+            assert!(matches!(
+                rhs.kind,
+                ExprKind::Binary {
+                    op: BinaryOp::And,
+                    ..
+                }
+            ));
+        }
+        other => panic!("expected Or(a, And(b, c)), got {other:?}"),
+    }
+
+    // `x >= min && x <= max` => `(x >= min) && (x <= max)`
+    let range =
+        parse_source("fn in_range(x: int, min: int, max: int): bool { x >= min && x <= max }")
+            .unwrap();
+    match &range.functions[0].body.tail.kind {
+        ExprKind::Binary {
+            op: BinaryOp::And,
+            lhs,
+            rhs,
+        } => {
+            assert!(matches!(
+                lhs.kind,
+                ExprKind::Binary {
+                    op: BinaryOp::Ge,
+                    ..
+                }
+            ));
+            assert!(matches!(
+                rhs.kind,
+                ExprKind::Binary {
+                    op: BinaryOp::Le,
+                    ..
+                }
+            ));
+        }
+        other => panic!("expected And(Ge, Le), got {other:?}"),
+    }
+
+    // `!a && b` => `(!a) && b`
+    let not_and = parse_source("fn f(a: bool, b: bool): bool { !a && b }").unwrap();
+    match &not_and.functions[0].body.tail.kind {
+        ExprKind::Binary {
+            op: BinaryOp::And,
+            lhs,
+            rhs,
+        } => {
+            assert!(matches!(
+                lhs.kind,
+                ExprKind::Unary {
+                    op: UnaryOp::Not,
+                    ..
+                }
+            ));
+            assert!(matches!(rhs.kind, ExprKind::Ident(ref s) if s == "b"));
+        }
+        other => panic!("expected And(Not(a), b), got {other:?}"),
+    }
+
+    // `a + 1 == b * 2` => `(a + 1) == (b * 2)`
+    let arith_eq = parse_source("fn f(a: int, b: int): bool { a + 1 == b * 2 }").unwrap();
+    match &arith_eq.functions[0].body.tail.kind {
+        ExprKind::Binary {
+            op: BinaryOp::Eq,
+            lhs,
+            rhs,
+        } => {
+            assert!(matches!(
+                lhs.kind,
+                ExprKind::Binary {
+                    op: BinaryOp::Add,
+                    ..
+                }
+            ));
+            assert!(matches!(
+                rhs.kind,
+                ExprKind::Binary {
+                    op: BinaryOp::Mul,
+                    ..
+                }
+            ));
+        }
+        other => panic!("expected Eq(Add, Mul), got {other:?}"),
+    }
+
+    // `a < b == true` => `(a < b) == true` (relational tighter than equality)
+    let rel_eq = parse_source("fn f(a: int, b: int): bool { a < b == true }").unwrap();
+    match &rel_eq.functions[0].body.tail.kind {
+        ExprKind::Binary {
+            op: BinaryOp::Eq,
+            lhs,
+            rhs,
+        } => {
+            assert!(matches!(
+                lhs.kind,
+                ExprKind::Binary {
+                    op: BinaryOp::Lt,
+                    ..
+                }
+            ));
+            assert_eq!(rhs.kind, ExprKind::BoolLit(true));
+        }
+        other => panic!("expected Eq(Lt, true), got {other:?}"),
+    }
+
+    // Newline `!b` starts a new tail expression after `let`, while newline `&&` continues.
+    let multiline = parse_source(
+        "\
+fn f(x: int): bool {
+    let b: bool = x >= 0
+        && x <= 10
+    !b
+}
+",
+    )
+    .unwrap();
+    assert_eq!(multiline.functions[0].body.stmts.len(), 1);
+    assert!(matches!(
+        multiline.functions[0].body.tail.kind,
+        ExprKind::Unary {
+            op: UnaryOp::Not,
+            ..
+        }
+    ));
+}

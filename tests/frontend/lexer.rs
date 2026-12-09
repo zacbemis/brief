@@ -232,7 +232,7 @@ fn rejects_unexpected_character() {
         "got: {formatted}"
     );
 
-    for bad in ['^', '&', '|', '<', '>', '!', '~', ';'] {
+    for bad in ['^', '&', '|', '~', ';'] {
         let src = format!("fn main(): int {{ 1 {bad} 2 }}");
         let err = lex(&src).unwrap_err();
         assert!(
@@ -297,6 +297,61 @@ fn lexes_bool_literals_and_adjacent_idents() {
             TokenKind::Ident("true_val".to_string()),
             TokenKind::Ident("false1".to_string()),
             TokenKind::RBrace,
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
+fn lexes_comparison_and_logical_operators() {
+    let tokens = lex("!x == y != z < a <= b > c >= d && e || f").unwrap();
+    let kinds: Vec<TokenKind> = tokens.into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::Bang,
+            TokenKind::Ident("x".to_string()),
+            TokenKind::EqEq,
+            TokenKind::Ident("y".to_string()),
+            TokenKind::BangEq,
+            TokenKind::Ident("z".to_string()),
+            TokenKind::Lt,
+            TokenKind::Ident("a".to_string()),
+            TokenKind::LtEq,
+            TokenKind::Ident("b".to_string()),
+            TokenKind::Gt,
+            TokenKind::Ident("c".to_string()),
+            TokenKind::GtEq,
+            TokenKind::Ident("d".to_string()),
+            TokenKind::AndAnd,
+            TokenKind::Ident("e".to_string()),
+            TokenKind::OrOr,
+            TokenKind::Ident("f".to_string()),
+            TokenKind::Eof,
+        ]
+    );
+
+    let compact = lex("!!a&&x!=-1||y>=0&&y<=100").unwrap();
+    let compact_kinds: Vec<TokenKind> = compact.into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        compact_kinds,
+        vec![
+            TokenKind::Bang,
+            TokenKind::Bang,
+            TokenKind::Ident("a".to_string()),
+            TokenKind::AndAnd,
+            TokenKind::Ident("x".to_string()),
+            TokenKind::BangEq,
+            TokenKind::Minus,
+            TokenKind::IntLit(1),
+            TokenKind::OrOr,
+            TokenKind::Ident("y".to_string()),
+            TokenKind::GtEq,
+            TokenKind::IntLit(0),
+            TokenKind::AndAnd,
+            TokenKind::Ident("y".to_string()),
+            TokenKind::LtEq,
+            TokenKind::IntLit(100),
             TokenKind::Eof,
         ]
     );
