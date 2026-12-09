@@ -4,6 +4,8 @@ use crate::common::{CompileError, Span};
 pub enum TokenKind {
     Fn,
     Let,
+    If,
+    Else,
     True,
     False,
     Ident(String),
@@ -130,6 +132,8 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 let kind = match text {
                     "fn" => TokenKind::Fn,
                     "let" => TokenKind::Let,
+                    "if" => TokenKind::If,
+                    "else" => TokenKind::Else,
                     "true" => TokenKind::True,
                     "false" => TokenKind::False,
                     _ => TokenKind::Ident(text.to_string()),

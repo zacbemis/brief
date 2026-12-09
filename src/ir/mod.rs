@@ -361,6 +361,50 @@ impl FunctionLowerer {
                 IrValue::Temp(dst)
             }
             TypedExprKind::Block(block) => self.lower_block(block),
+            TypedExprKind::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                let result_slot = self.alloc_local(expr.ty);
+                let (then_id, then_label) = self.alloc_block();
+                let (else_id, else_label) = self.alloc_block();
+                let (end_id, end_label) = self.alloc_block();
+
+                let cond_val = self.lower_expr(condition);
+                self.seal_block(IrTerminator::Jnz {
+                    cond: cond_val,
+                    then_block: then_id,
+                    else_block: else_id,
+                });
+
+                self.switch_block(then_id, then_label);
+                let then_val = self.lower_block(then_branch);
+                self.current_insts.push(IrInst::Store {
+                    ty: expr.ty,
+                    value: then_val,
+                    local: result_slot,
+                });
+                self.seal_block(IrTerminator::Jmp(end_id));
+
+                self.switch_block(else_id, else_label);
+                let else_val = self.lower_expr(else_branch);
+                self.current_insts.push(IrInst::Store {
+                    ty: expr.ty,
+                    value: else_val,
+                    local: result_slot,
+                });
+                self.seal_block(IrTerminator::Jmp(end_id));
+
+                self.switch_block(end_id, end_label);
+                let dst = self.alloc_temp();
+                self.current_insts.push(IrInst::Load {
+                    dst,
+                    ty: expr.ty,
+                    local: result_slot,
+                });
+                IrValue::Temp(dst)
+            }
         }
     }
 }

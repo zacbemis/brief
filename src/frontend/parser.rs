@@ -316,11 +316,40 @@ impl Parser {
                     span,
                 })
             }
+            TokenKind::If => self.parse_if_expr(),
             _ => Err(CompileError::new(
                 format!("expected expression, found {}", describe_token(&token.kind)),
                 token.span,
             )),
         }
+    }
+
+    fn parse_if_expr(&mut self) -> Result<Expr, CompileError> {
+        let if_span = self.expect(&TokenKind::If, "`if`")?;
+        let condition = self.parse_expr()?;
+        let then_branch = self.parse_block()?;
+        self.expect(&TokenKind::Else, "`else`")?;
+
+        let else_branch = if self.peek().kind == TokenKind::If {
+            self.parse_if_expr()?
+        } else {
+            let block = self.parse_block()?;
+            let span = block.span;
+            Expr {
+                kind: ExprKind::Block(block),
+                span,
+            }
+        };
+
+        let span = if_span.merge(else_branch.span);
+        Ok(Expr {
+            kind: ExprKind::If {
+                condition: Box::new(condition),
+                then_branch,
+                else_branch: Box::new(else_branch),
+            },
+            span,
+        })
     }
 
     fn parse_call_args(&mut self) -> Result<(Vec<Expr>, Span), CompileError> {
@@ -420,6 +449,8 @@ fn describe_token(kind: &TokenKind) -> String {
     match kind {
         TokenKind::Fn => "`fn`".to_string(),
         TokenKind::Let => "`let`".to_string(),
+        TokenKind::If => "`if`".to_string(),
+        TokenKind::Else => "`else`".to_string(),
         TokenKind::True => "`true`".to_string(),
         TokenKind::False => "`false`".to_string(),
         TokenKind::Ident(name) => format!("identifier `{name}`"),

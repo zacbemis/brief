@@ -100,6 +100,11 @@ pub enum TypedExprKind {
         rhs: Box<TypedExpr>,
     },
     Block(TypedBlock),
+    If {
+        condition: Box<TypedExpr>,
+        then_branch: TypedBlock,
+        else_branch: Box<TypedExpr>,
+    },
 }
 
 struct FuncSig {
@@ -690,6 +695,26 @@ impl<'a> Checker<'a> {
                 let ty = typed_block.ty;
                 Ok(TypedExpr {
                     kind: TypedExprKind::Block(typed_block),
+                    ty,
+                })
+            }
+            ExprKind::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                let typed_cond = self.check_expr(fn_scope, condition)?;
+                self.expect_type(typed_cond.ty, TypeId::BOOL, condition.span)?;
+                let typed_then = self.check_block(fn_scope, then_branch)?;
+                let typed_else = self.check_expr(fn_scope, else_branch)?;
+                self.expect_type(typed_else.ty, typed_then.ty, else_branch.span)?;
+                let ty = typed_then.ty;
+                Ok(TypedExpr {
+                    kind: TypedExprKind::If {
+                        condition: Box::new(typed_cond),
+                        then_branch: typed_then,
+                        else_branch: Box::new(typed_else),
+                    },
                     ty,
                 })
             }

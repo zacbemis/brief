@@ -115,4 +115,9 @@ pub enum ExprKind {
     },
     Grouping(Box<Expr>),
     Block(Block),
+    If {
+        condition: Box<Expr>,
+        then_branch: Block,
+        else_branch: Box<Expr>,
+    },
 }
