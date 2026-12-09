@@ -90,6 +90,7 @@ pub enum IrTerminator {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IrValue {
     ConstInt(i32),
+    ConstBool(bool),
     Temp(TempId),
 }
 
@@ -191,6 +192,7 @@ impl FunctionLowerer {
     fn lower_expr(&mut self, expr: &TypedExpr) -> IrValue {
         match &expr.kind {
             TypedExprKind::IntLit(v) => IrValue::ConstInt(*v),
+            TypedExprKind::BoolLit(v) => IrValue::ConstBool(*v),
             TypedExprKind::Local(local) => {
                 let dst = self.alloc_temp();
                 self.instructions.push(IrInst::Load {

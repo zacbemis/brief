@@ -17,14 +17,14 @@ pub fn emit(program: &IrProgram) -> String {
         if idx > 0 {
             out.push('\n');
         }
-        let ret_ty = qbe_type(&program.types, func.return_type);
+        let ret_ty = qbe_abi_type(&program.types, func.return_type);
         let linkage = if func.is_exported { "export " } else { "" };
         let _ = write!(out, "{linkage}function {ret_ty} ${}(", func.name);
         for (p_idx, param) in func.params.iter().enumerate() {
             if p_idx > 0 {
                 out.push_str(", ");
             }
-            let param_ty = qbe_type(&program.types, param.ty);
+            let param_ty = qbe_abi_type(&program.types, param.ty);
             let _ = write!(out, "{param_ty} %p{p_idx}");
         }
         out.push_str(") {\n");
@@ -64,7 +64,8 @@ pub fn emit(program: &IrProgram) -> String {
 
 fn emit_alloc(out: &mut String, types: &TypeTable, local: IrLocal) {
     let ty = *types.get(local.ty);
-    let align = ty.align();
+    // QBE only provides alloc4, alloc8, and alloc16.
+    let align = ty.align().max(4);
     let size = ty.size();
     let _ = writeln!(out, "    %l{} =l alloc{align} {size}", local.id.raw());
 }
@@ -72,7 +73,7 @@ fn emit_alloc(out: &mut String, types: &TypeTable, local: IrLocal) {
 fn emit_inst(out: &mut String, types: &TypeTable, functions: &[IrFunction], inst: &IrInst) {
     match inst {
         IrInst::Load { dst, ty, local } => {
-            let qbe_ty = qbe_type(types, *ty);
+            let qbe_ty = qbe_base_type(types, *ty);
             let load_op = qbe_load_op(types, *ty);
             let _ = writeln!(out, "    %t{} ={qbe_ty} {load_op} %l{}", dst.0, local.raw());
         }
@@ -88,14 +89,14 @@ fn emit_inst(out: &mut String, types: &TypeTable, functions: &[IrFunction], inst
             callee,
             args,
         } => {
-            let qbe_ty = qbe_type(types, *ty);
+            let qbe_ty = qbe_base_type(types, *ty);
             let callee_name = &functions[callee.index()].name;
             let _ = write!(out, "    %t{} ={qbe_ty} call ${callee_name}(", dst.0);
             for (idx, (arg_ty, arg_val)) in args.iter().enumerate() {
                 if idx > 0 {
                     out.push_str(", ");
                 }
-                let arg_qbe_ty = qbe_type(types, *arg_ty);
+                let arg_qbe_ty = qbe_abi_type(types, *arg_ty);
                 let _ = write!(out, "{arg_qbe_ty} ");
                 emit_value(out, *arg_val);
             }
@@ -108,7 +109,7 @@ fn emit_inst(out: &mut String, types: &TypeTable, functions: &[IrFunction], inst
             lhs,
             rhs,
         } => {
-            let qbe_ty = qbe_type(types, *ty);
+            let qbe_ty = qbe_base_type(types, *ty);
             let op_name = match op {
                 IrBinOp::Add => "add",
                 IrBinOp::Sub => "sub",
@@ -123,7 +124,7 @@ fn emit_inst(out: &mut String, types: &TypeTable, functions: &[IrFunction], inst
             out.push('\n');
         }
         IrInst::Neg { dst, ty, operand } => {
-            let qbe_ty = qbe_type(types, *ty);
+            let qbe_ty = qbe_base_type(types, *ty);
             let _ = write!(out, "    %t{} ={qbe_ty} neg ", dst.0);
             emit_value(out, *operand);
             out.push('\n');
@@ -136,27 +137,39 @@ fn emit_value(out: &mut String, value: IrValue) {
         IrValue::ConstInt(v) => {
             let _ = write!(out, "{v}");
         }
+        IrValue::ConstBool(v) => {
+            let _ = write!(out, "{}", u8::from(v));
+        }
         IrValue::Temp(id) => {
             let _ = write!(out, "%t{}", id.0);
         }
     }
 }
 
-fn qbe_type(types: &TypeTable, id: TypeId) -> &'static str {
+fn qbe_base_type(types: &TypeTable, id: TypeId) -> &'static str {
+    match types.get(id) {
+        Type::Int | Type::Bool => "w",
+    }
+}
+
+fn qbe_abi_type(types: &TypeTable, id: TypeId) -> &'static str {
     match types.get(id) {
         Type::Int => "w",
+        Type::Bool => "ub",
     }
 }
 
 fn qbe_load_op(types: &TypeTable, id: TypeId) -> &'static str {
     match types.get(id) {
         Type::Int => "loadw",
+        Type::Bool => "loadub",
     }
 }
 
 fn qbe_store_op(types: &TypeTable, id: TypeId) -> &'static str {
     match types.get(id) {
         Type::Int => "storew",
+        Type::Bool => "storeb",
     }
 }
 

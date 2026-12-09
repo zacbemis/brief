@@ -242,6 +242,20 @@ impl Parser {
                     span: token.span,
                 })
             }
+            TokenKind::True => {
+                self.pos += 1;
+                Ok(Expr {
+                    kind: ExprKind::BoolLit(true),
+                    span: token.span,
+                })
+            }
+            TokenKind::False => {
+                self.pos += 1;
+                Ok(Expr {
+                    kind: ExprKind::BoolLit(false),
+                    span: token.span,
+                })
+            }
             TokenKind::Ident(name) => {
                 self.pos += 1;
                 // Only treat `(` as a call when on the same line (or inside parens),
@@ -397,6 +411,8 @@ fn describe_token(kind: &TokenKind) -> String {
     match kind {
         TokenKind::Fn => "`fn`".to_string(),
         TokenKind::Let => "`let`".to_string(),
+        TokenKind::True => "`true`".to_string(),
+        TokenKind::False => "`false`".to_string(),
         TokenKind::Ident(name) => format!("identifier `{name}`"),
         TokenKind::IntLit(value) => format!("integer `{value}`"),
         TokenKind::Colon => "`:`".to_string(),

@@ -24,6 +24,7 @@ pub struct TypeId(u32);
 
 impl TypeId {
     pub const INT: Self = Self(0);
+    pub const BOOL: Self = Self(1);
 
     pub fn index(self) -> usize {
         self.0 as usize
@@ -63,18 +64,21 @@ impl LocalId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Type {
     Int,
+    Bool,
 }
 
 impl Type {
     pub fn size(self) -> u32 {
         match self {
             Type::Int => 4,
+            Type::Bool => 1,
         }
     }
 
     pub fn align(self) -> u32 {
         match self {
             Type::Int => 4,
+            Type::Bool => 1,
         }
     }
 }
@@ -83,6 +87,7 @@ impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Type::Int => f.write_str("int"),
+            Type::Bool => f.write_str("bool"),
         }
     }
 }
@@ -94,9 +99,9 @@ pub struct TypeTable {
 
 impl TypeTable {
     pub fn new() -> Self {
-        // Order must match TypeId constants (TypeId::INT == 0).
+        // Order must match TypeId constants (INT == 0, BOOL == 1).
         Self {
-            types: vec![Type::Int],
+            types: vec![Type::Int, Type::Bool],
         }
     }
 
@@ -107,6 +112,7 @@ impl TypeTable {
     pub fn lookup_primitive(&self, name: &str) -> Option<TypeId> {
         match name {
             "int" => Some(TypeId::INT),
+            "bool" => Some(TypeId::BOOL),
             _ => None,
         }
     }

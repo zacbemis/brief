@@ -66,6 +66,7 @@ pub enum TypedBinaryOp {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypedExprKind {
     IntLit(i32),
+    BoolLit(bool),
     Local(LocalId),
     Call {
         callee: FuncId,
@@ -244,6 +245,25 @@ impl<'a> Checker<'a> {
         for idx in 0..self.program.functions.len() {
             let id = FuncId::new(idx as u32);
             self.check_function(id)?;
+        }
+
+        let main_ret = self.typed_functions[main_id.index()]
+            .as_ref()
+            .expect("main checked")
+            .return_type;
+        if main_ret != TypeId::INT {
+            let main_fn = &self.program.functions[main_id.index()];
+            let span = main_fn
+                .return_type
+                .as_ref()
+                .map_or(main_fn.body.span, |ty| ty.span);
+            return Err(CompileError::new(
+                format!(
+                    "`main` function must return `int`, got `{}`",
+                    self.types.get(main_ret)
+                ),
+                span,
+            ));
         }
 
         let functions = self
@@ -466,6 +486,10 @@ impl<'a> Checker<'a> {
     ) -> Result<TypedExpr, CompileError> {
         match &expr.kind {
             ExprKind::IntLit(value) => self.check_int_literal(*value, expr.span),
+            ExprKind::BoolLit(value) => Ok(TypedExpr {
+                kind: TypedExprKind::BoolLit(*value),
+                ty: TypeId::BOOL,
+            }),
             ExprKind::Ident(name) => {
                 let (id, ty) = fn_scope.resolve_local(name, expr.span)?;
                 Ok(TypedExpr {

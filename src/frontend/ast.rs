@@ -88,6 +88,7 @@ pub struct Expr {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
     IntLit(u64),
+    BoolLit(bool),
     Ident(String),
     Call {
         callee: String,
