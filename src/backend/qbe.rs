@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::common::{Type, TypeId, TypeTable};
-use crate::ir::{IrBinOp, IrInst, IrLocal, IrProgram, IrTerminator, IrValue};
+use crate::ir::{IrBinOp, IrFunction, IrInst, IrLocal, IrProgram, IrTerminator, IrValue};
 
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -19,18 +19,34 @@ pub fn emit(program: &IrProgram) -> String {
         }
         let ret_ty = qbe_type(&program.types, func.return_type);
         let linkage = if func.is_exported { "export " } else { "" };
-        let _ = writeln!(out, "{linkage}function {ret_ty} ${}() {{", func.name);
+        let _ = write!(out, "{linkage}function {ret_ty} ${}(", func.name);
+        for (p_idx, param) in func.params.iter().enumerate() {
+            if p_idx > 0 {
+                out.push_str(", ");
+            }
+            let param_ty = qbe_type(&program.types, param.ty);
+            let _ = write!(out, "{param_ty} %p{p_idx}");
+        }
+        out.push_str(") {\n");
+
         for (block_idx, block) in func.blocks.iter().enumerate() {
             let _ = writeln!(out, "@{}", block.label);
             // QBE requires stack allocations that can be promoted to SSA registers
             // to live in the function's entry block.
             if block_idx == 0 {
+                for param in &func.params {
+                    emit_alloc(&mut out, &program.types, *param);
+                }
                 for local in &func.locals {
                     emit_alloc(&mut out, &program.types, *local);
                 }
+                for (p_idx, param) in func.params.iter().enumerate() {
+                    let store_op = qbe_store_op(&program.types, param.ty);
+                    let _ = writeln!(out, "    {store_op} %p{p_idx}, %l{}", param.id.raw());
+                }
             }
             for inst in &block.instructions {
-                emit_inst(&mut out, &program.types, inst);
+                emit_inst(&mut out, &program.types, &program.functions, inst);
             }
             match block.terminator {
                 IrTerminator::Ret(value) => {
@@ -53,7 +69,7 @@ fn emit_alloc(out: &mut String, types: &TypeTable, local: IrLocal) {
     let _ = writeln!(out, "    %l{} =l alloc{align} {size}", local.id.raw());
 }
 
-fn emit_inst(out: &mut String, types: &TypeTable, inst: &IrInst) {
+fn emit_inst(out: &mut String, types: &TypeTable, functions: &[IrFunction], inst: &IrInst) {
     match inst {
         IrInst::Load { dst, ty, local } => {
             let qbe_ty = qbe_type(types, *ty);
@@ -65,6 +81,25 @@ fn emit_inst(out: &mut String, types: &TypeTable, inst: &IrInst) {
             let _ = write!(out, "    {store_op} ");
             emit_value(out, *value);
             let _ = writeln!(out, ", %l{}", local.raw());
+        }
+        IrInst::Call {
+            dst,
+            ty,
+            callee,
+            args,
+        } => {
+            let qbe_ty = qbe_type(types, *ty);
+            let callee_name = &functions[callee.index()].name;
+            let _ = write!(out, "    %t{} ={qbe_ty} call ${callee_name}(", dst.0);
+            for (idx, (arg_ty, arg_val)) in args.iter().enumerate() {
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                let arg_qbe_ty = qbe_type(types, *arg_ty);
+                let _ = write!(out, "{arg_qbe_ty} ");
+                emit_value(out, *arg_val);
+            }
+            out.push_str(")\n");
         }
         IrInst::Binary {
             dst,

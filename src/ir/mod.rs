@@ -26,6 +26,7 @@ pub struct IrLocal {
 pub struct IrFunction {
     pub id: FuncId,
     pub name: String,
+    pub params: Vec<IrLocal>,
     pub return_type: TypeId,
     pub is_exported: bool,
     pub locals: Vec<IrLocal>,
@@ -60,6 +61,12 @@ pub enum IrInst {
         ty: TypeId,
         value: IrValue,
         local: LocalId,
+    },
+    Call {
+        dst: TempId,
+        ty: TypeId,
+        callee: FuncId,
+        args: Vec<(TypeId, IrValue)>,
     },
     Binary {
         dst: TempId,
@@ -101,6 +108,15 @@ pub fn lower(program: TypedProgram) -> IrProgram {
 }
 
 fn lower_function(func: &TypedFunction, is_exported: bool) -> IrFunction {
+    let params = func
+        .params
+        .iter()
+        .map(|param| IrLocal {
+            id: param.id,
+            ty: param.ty,
+        })
+        .collect();
+
     let locals = func
         .locals
         .iter()
@@ -122,6 +138,7 @@ fn lower_function(func: &TypedFunction, is_exported: bool) -> IrFunction {
     IrFunction {
         id: func.id,
         name: func.name.clone(),
+        params,
         return_type: func.return_type,
         is_exported,
         locals,
@@ -180,6 +197,20 @@ impl FunctionLowerer {
                     dst,
                     ty: expr.ty,
                     local: *local,
+                });
+                IrValue::Temp(dst)
+            }
+            TypedExprKind::Call { callee, args } => {
+                let lowered_args = args
+                    .iter()
+                    .map(|arg| (arg.ty, self.lower_expr(arg)))
+                    .collect();
+                let dst = self.alloc_temp();
+                self.instructions.push(IrInst::Call {
+                    dst,
+                    ty: expr.ty,
+                    callee: *callee,
+                    args: lowered_args,
                 });
                 IrValue::Temp(dst)
             }

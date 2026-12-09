@@ -1,6 +1,6 @@
 use crate::common::{CompileError, Span};
 use crate::frontend::ast::{
-    AssignOp, BinaryOp, Block, Expr, ExprKind, Function, Program, Stmt, TypeName, UnaryOp,
+    AssignOp, BinaryOp, Block, Expr, ExprKind, Function, Param, Program, Stmt, TypeName, UnaryOp,
 };
 use crate::frontend::lexer::{Token, TokenKind};
 
@@ -33,21 +33,57 @@ impl Parser {
     fn parse_function(&mut self) -> Result<Function, CompileError> {
         self.expect(&TokenKind::Fn, "`fn`")?;
         let (name, name_span) = self.expect_ident("function name")?;
-        self.expect(&TokenKind::LParen, "`(`")?;
-        self.expect(&TokenKind::RParen, "`)`")?;
-        self.expect(&TokenKind::Colon, "`:`")?;
-        let (type_name, type_span) = self.expect_ident("return type")?;
+        let params = self.parse_params()?;
+        let return_type = if self.peek().kind == TokenKind::Colon {
+            self.pos += 1;
+            let (type_name, type_span) = self.expect_ident("return type")?;
+            Some(TypeName {
+                name: type_name,
+                span: type_span,
+            })
+        } else {
+            None
+        };
         let body = self.parse_block()?;
 
         Ok(Function {
             name,
             name_span,
-            return_type: TypeName {
-                name: type_name,
-                span: type_span,
-            },
+            params,
+            return_type,
             body,
         })
+    }
+
+    fn parse_params(&mut self) -> Result<Vec<Param>, CompileError> {
+        self.expect(&TokenKind::LParen, "`(`")?;
+        let mut params = Vec::new();
+
+        if self.peek().kind != TokenKind::RParen {
+            loop {
+                let (name, name_span) = self.expect_ident("parameter name")?;
+                self.expect(&TokenKind::Colon, "`:`")?;
+                let (type_name, type_span) = self.expect_ident("parameter type")?;
+                params.push(Param {
+                    name,
+                    name_span,
+                    ty: TypeName {
+                        name: type_name,
+                        span: type_span,
+                    },
+                    span: name_span.merge(type_span),
+                });
+
+                if self.peek().kind == TokenKind::Comma {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        self.expect(&TokenKind::RParen, "`)`")?;
+        Ok(params)
     }
 
     fn parse_block(&mut self) -> Result<Block, CompileError> {
@@ -208,10 +244,26 @@ impl Parser {
             }
             TokenKind::Ident(name) => {
                 self.pos += 1;
-                Ok(Expr {
-                    kind: ExprKind::Ident(name),
-                    span: token.span,
-                })
+                // Only treat `(` as a call when on the same line (or inside parens),
+                // so `let y: int = x\n (y + 1)` does not parse as `x(y + 1)`.
+                if self.peek().kind == TokenKind::LParen
+                    && (self.paren_depth > 0 || !self.peek().newline_before)
+                {
+                    let (args, close) = self.parse_call_args()?;
+                    Ok(Expr {
+                        kind: ExprKind::Call {
+                            callee: name,
+                            callee_span: token.span,
+                            args,
+                        },
+                        span: token.span.merge(close),
+                    })
+                } else {
+                    Ok(Expr {
+                        kind: ExprKind::Ident(name),
+                        span: token.span,
+                    })
+                }
             }
             TokenKind::Minus | TokenKind::Plus => {
                 self.pos += 1;
@@ -254,6 +306,27 @@ impl Parser {
                 token.span,
             )),
         }
+    }
+
+    fn parse_call_args(&mut self) -> Result<(Vec<Expr>, Span), CompileError> {
+        self.expect(&TokenKind::LParen, "`(`")?;
+        self.paren_depth += 1;
+
+        let mut args = Vec::new();
+        if self.peek().kind != TokenKind::RParen {
+            loop {
+                args.push(self.parse_expr()?);
+                if self.peek().kind == TokenKind::Comma {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        let close = self.expect(&TokenKind::RParen, "`)`")?;
+        self.paren_depth -= 1;
+        Ok((args, close))
     }
 
     fn expect(&mut self, expected: &TokenKind, label: &str) -> Result<Span, CompileError> {
@@ -327,6 +400,7 @@ fn describe_token(kind: &TokenKind) -> String {
         TokenKind::Ident(name) => format!("identifier `{name}`"),
         TokenKind::IntLit(value) => format!("integer `{value}`"),
         TokenKind::Colon => "`:`".to_string(),
+        TokenKind::Comma => "`,`".to_string(),
         TokenKind::Eq => "`=`".to_string(),
         TokenKind::LBrace => "`{`".to_string(),
         TokenKind::RBrace => "`}`".to_string(),

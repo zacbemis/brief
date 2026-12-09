@@ -7,6 +7,7 @@ pub enum TokenKind {
     Ident(String),
     IntLit(u64),
     Colon,
+    Comma,
     Eq,
     LBrace,
     RBrace,
@@ -72,6 +73,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
 
         let single = match ch {
             b':' => Some(TokenKind::Colon),
+            b',' => Some(TokenKind::Comma),
             b'=' => Some(TokenKind::Eq),
             b'{' => Some(TokenKind::LBrace),
             b'}' => Some(TokenKind::RBrace),

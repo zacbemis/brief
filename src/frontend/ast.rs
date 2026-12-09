@@ -6,10 +6,19 @@ pub struct Program {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Param {
+    pub name: String,
+    pub name_span: Span,
+    pub ty: TypeName,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
     pub name: String,
     pub name_span: Span,
-    pub return_type: TypeName,
+    pub params: Vec<Param>,
+    pub return_type: Option<TypeName>,
     pub body: Block,
 }
 
@@ -80,6 +89,11 @@ pub struct Expr {
 pub enum ExprKind {
     IntLit(u64),
     Ident(String),
+    Call {
+        callee: String,
+        callee_span: Span,
+        args: Vec<Expr>,
+    },
     Unary {
         op: UnaryOp,
         operand: Box<Expr>,

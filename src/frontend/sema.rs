@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::common::{CompileError, FuncId, LocalId, Span, TypeId, TypeTable};
 use crate::frontend::ast::{
@@ -23,6 +23,7 @@ pub struct TypedLocal {
 pub struct TypedFunction {
     pub id: FuncId,
     pub name: String,
+    pub params: Vec<TypedLocal>,
     pub return_type: TypeId,
     pub locals: Vec<TypedLocal>,
     pub body: TypedBlock,
@@ -66,6 +67,10 @@ pub enum TypedBinaryOp {
 pub enum TypedExprKind {
     IntLit(i32),
     Local(LocalId),
+    Call {
+        callee: FuncId,
+        args: Vec<TypedExpr>,
+    },
     Unary {
         op: TypedUnaryOp,
         operand: Box<TypedExpr>,
@@ -79,101 +84,26 @@ pub enum TypedExprKind {
 }
 
 struct FuncSig {
-    id: FuncId,
-    return_type: TypeId,
+    name: String,
+    params: Vec<(String, TypeId)>,
+    annotated_return: Option<TypeId>,
 }
 
-pub fn check(program: &Program) -> Result<TypedProgram, CompileError> {
-    let mut checker = Checker::new();
-    checker.check_program(program)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CheckState {
+    Unchecked,
+    InProgress,
+    Checked(TypeId),
 }
 
-struct Checker {
-    types: TypeTable,
-    functions_by_name: HashMap<String, FuncId>,
-    signatures: Vec<FuncSig>,
-}
-
-impl Checker {
-    fn new() -> Self {
-        Self {
-            types: TypeTable::new(),
-            functions_by_name: HashMap::new(),
-            signatures: Vec::new(),
-        }
-    }
-
-    fn check_program(&mut self, program: &Program) -> Result<TypedProgram, CompileError> {
-        // Pass 1: register all top-level function signatures.
-        for func in &program.functions {
-            if self.functions_by_name.contains_key(&func.name) {
-                return Err(CompileError::new(
-                    format!("duplicate function `{}`", func.name),
-                    func.name_span,
-                ));
-            }
-            let return_type = self.resolve_type(&func.return_type)?;
-            let id = FuncId::new(self.signatures.len() as u32);
-            self.functions_by_name.insert(func.name.clone(), id);
-            self.signatures.push(FuncSig { id, return_type });
-        }
-
-        let main_id = self
-            .functions_by_name
-            .get("main")
-            .copied()
-            .ok_or_else(|| CompileError::without_span("missing `main` function"))?;
-
-        // Pass 2: check function bodies against registered signatures.
-        let mut functions = Vec::with_capacity(program.functions.len());
-        for (idx, func) in program.functions.iter().enumerate() {
-            let sig = &self.signatures[idx];
-            let mut fn_checker = FunctionChecker::new(&self.types);
-            let body = fn_checker.check_block(&func.body)?;
-            if body.ty != sig.return_type {
-                return Err(CompileError::new(
-                    format!(
-                        "function `{}` expects return type `{}`, got `{}`",
-                        func.name,
-                        self.types.get(sig.return_type),
-                        self.types.get(body.ty),
-                    ),
-                    func.body.span,
-                ));
-            }
-            functions.push(TypedFunction {
-                id: sig.id,
-                name: func.name.clone(),
-                return_type: sig.return_type,
-                locals: fn_checker.locals,
-                body,
-            });
-        }
-
-        Ok(TypedProgram {
-            types: std::mem::take(&mut self.types),
-            functions,
-            main_id,
-        })
-    }
-
-    fn resolve_type(&self, ty: &TypeName) -> Result<TypeId, CompileError> {
-        self.types
-            .lookup_primitive(&ty.name)
-            .ok_or_else(|| CompileError::new(format!("unknown type `{}`", ty.name), ty.span))
-    }
-}
-
-struct FunctionChecker<'a> {
-    types: &'a TypeTable,
+struct FunctionScope {
     locals: Vec<TypedLocal>,
     scopes: Vec<HashMap<String, LocalId>>,
 }
 
-impl<'a> FunctionChecker<'a> {
-    fn new(types: &'a TypeTable) -> Self {
+impl FunctionScope {
+    fn new() -> Self {
         Self {
-            types,
             locals: Vec::new(),
             scopes: Vec::new(),
         }
@@ -211,15 +141,212 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn resolve_local(&self, name: &str, span: Span) -> Result<(LocalId, TypeId), CompileError> {
-        for scope in self.scopes.iter().rev() {
-            if let Some(&id) = scope.get(name) {
-                return Ok((id, self.locals[id.index()].ty));
-            }
+        if let Some((id, ty)) = self.lookup_local(name) {
+            return Ok((id, ty));
         }
         Err(CompileError::new(
             format!("undefined variable `{name}`"),
             span,
         ))
+    }
+
+    fn lookup_local(&self, name: &str) -> Option<(LocalId, TypeId)> {
+        for scope in self.scopes.iter().rev() {
+            if let Some(&id) = scope.get(name) {
+                return Some((id, self.locals[id.index()].ty));
+            }
+        }
+        None
+    }
+}
+
+pub fn check(program: &Program) -> Result<TypedProgram, CompileError> {
+    let mut checker = Checker::new(program);
+    checker.check_program()
+}
+
+struct Checker<'a> {
+    program: &'a Program,
+    types: TypeTable,
+    functions_by_name: HashMap<String, FuncId>,
+    signatures: Vec<FuncSig>,
+    states: Vec<CheckState>,
+    typed_functions: Vec<Option<TypedFunction>>,
+}
+
+impl<'a> Checker<'a> {
+    fn new(program: &'a Program) -> Self {
+        Self {
+            program,
+            types: TypeTable::new(),
+            functions_by_name: HashMap::new(),
+            signatures: Vec::new(),
+            states: Vec::new(),
+            typed_functions: Vec::new(),
+        }
+    }
+
+    fn check_program(&mut self) -> Result<TypedProgram, CompileError> {
+        // Pass 1: register all top-level function signatures and validate parameter lists.
+        for func in &self.program.functions {
+            if self.functions_by_name.contains_key(&func.name) {
+                return Err(CompileError::new(
+                    format!("duplicate function `{}`", func.name),
+                    func.name_span,
+                ));
+            }
+            if func.name == "main" && !func.params.is_empty() {
+                return Err(CompileError::new(
+                    "`main` function cannot take parameters",
+                    func.params[0].span,
+                ));
+            }
+
+            let mut seen_params = HashSet::new();
+            let mut params = Vec::with_capacity(func.params.len());
+            for param in &func.params {
+                if !seen_params.insert(param.name.as_str()) {
+                    return Err(CompileError::new(
+                        format!(
+                            "duplicate parameter `{}` in function `{}`",
+                            param.name, func.name
+                        ),
+                        param.name_span,
+                    ));
+                }
+                let param_ty = self.resolve_type(&param.ty)?;
+                params.push((param.name.clone(), param_ty));
+            }
+
+            let annotated_return = match &func.return_type {
+                Some(ty) => Some(self.resolve_type(ty)?),
+                None => None,
+            };
+
+            let id = FuncId::new(self.signatures.len() as u32);
+            self.functions_by_name.insert(func.name.clone(), id);
+            self.signatures.push(FuncSig {
+                name: func.name.clone(),
+                params,
+                annotated_return,
+            });
+            self.states.push(CheckState::Unchecked);
+            self.typed_functions.push(None);
+        }
+
+        let main_id = self
+            .functions_by_name
+            .get("main")
+            .copied()
+            .ok_or_else(|| CompileError::without_span("missing `main` function"))?;
+
+        // Pass 2: check all function bodies (on-demand for inferred return types).
+        for idx in 0..self.program.functions.len() {
+            let id = FuncId::new(idx as u32);
+            self.check_function(id)?;
+        }
+
+        let functions = self
+            .typed_functions
+            .drain(..)
+            .map(|func| func.expect("all functions checked"))
+            .collect();
+
+        Ok(TypedProgram {
+            types: std::mem::take(&mut self.types),
+            functions,
+            main_id,
+        })
+    }
+
+    fn check_function(&mut self, id: FuncId) -> Result<TypeId, CompileError> {
+        let idx = id.index();
+        match self.states[idx] {
+            CheckState::Checked(ty) => return Ok(ty),
+            CheckState::InProgress => {
+                if let Some(annotated) = self.signatures[idx].annotated_return {
+                    return Ok(annotated);
+                }
+                let name = &self.signatures[idx].name;
+                return Err(CompileError::new(
+                    format!(
+                        "cannot infer return type of recursive function `{name}`; add an explicit return type"
+                    ),
+                    self.program.functions[idx].name_span,
+                ));
+            }
+            CheckState::Unchecked => {}
+        }
+
+        self.states[idx] = CheckState::InProgress;
+
+        let func = &self.program.functions[idx];
+        let mut fn_scope = FunctionScope::new();
+        fn_scope.push_scope();
+
+        let param_count = self.signatures[idx].params.len();
+        for p_idx in 0..param_count {
+            let (name, ty) = self.signatures[idx].params[p_idx].clone();
+            let span = func.params[p_idx].name_span;
+            fn_scope.define_local(&name, ty, span)?;
+        }
+
+        let body = self.check_block_body(&mut fn_scope, &func.body)?;
+        fn_scope.pop_scope();
+
+        let return_type = match self.signatures[idx].annotated_return {
+            Some(expected) => {
+                if body.ty != expected {
+                    return Err(CompileError::new(
+                        format!(
+                            "function `{}` expects return type `{}`, got `{}`",
+                            func.name,
+                            self.types.get(expected),
+                            self.types.get(body.ty),
+                        ),
+                        func.body.span,
+                    ));
+                }
+                expected
+            }
+            None => body.ty,
+        };
+
+        let mut all_locals = fn_scope.locals;
+        let locals = all_locals.split_off(param_count);
+        let params = all_locals;
+
+        self.states[idx] = CheckState::Checked(return_type);
+        self.typed_functions[idx] = Some(TypedFunction {
+            id,
+            name: func.name.clone(),
+            params,
+            return_type,
+            locals,
+            body,
+        });
+
+        Ok(return_type)
+    }
+
+    fn resolve_return_type(&mut self, id: FuncId, call_span: Span) -> Result<TypeId, CompileError> {
+        let idx = id.index();
+        if let Some(annotated) = self.signatures[idx].annotated_return {
+            return Ok(annotated);
+        }
+        match self.states[idx] {
+            CheckState::Checked(ty) => Ok(ty),
+            CheckState::Unchecked => self.check_function(id),
+            CheckState::InProgress => {
+                let name = &self.signatures[idx].name;
+                Err(CompileError::new(
+                    format!(
+                        "cannot infer return type of recursive function `{name}`; add an explicit return type"
+                    ),
+                    call_span,
+                ))
+            }
+        }
     }
 
     fn resolve_type(&self, ty: &TypeName) -> Result<TypeId, CompileError> {
@@ -228,19 +355,27 @@ impl<'a> FunctionChecker<'a> {
             .ok_or_else(|| CompileError::new(format!("unknown type `{}`", ty.name), ty.span))
     }
 
-    fn check_block(&mut self, block: &Block) -> Result<TypedBlock, CompileError> {
-        self.push_scope();
-        let result = self.check_block_body(block);
-        self.pop_scope();
+    fn check_block(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        block: &Block,
+    ) -> Result<TypedBlock, CompileError> {
+        fn_scope.push_scope();
+        let result = self.check_block_body(fn_scope, block);
+        fn_scope.pop_scope();
         result
     }
 
-    fn check_block_body(&mut self, block: &Block) -> Result<TypedBlock, CompileError> {
+    fn check_block_body(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        block: &Block,
+    ) -> Result<TypedBlock, CompileError> {
         let mut stmts = Vec::with_capacity(block.stmts.len());
         for stmt in &block.stmts {
-            stmts.push(self.check_stmt(stmt)?);
+            stmts.push(self.check_stmt(fn_scope, stmt)?);
         }
-        let tail = self.check_expr(&block.tail)?;
+        let tail = self.check_expr(fn_scope, &block.tail)?;
         let ty = tail.ty;
         Ok(TypedBlock {
             stmts,
@@ -249,7 +384,11 @@ impl<'a> FunctionChecker<'a> {
         })
     }
 
-    fn check_stmt(&mut self, stmt: &Stmt) -> Result<TypedStmt, CompileError> {
+    fn check_stmt(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        stmt: &Stmt,
+    ) -> Result<TypedStmt, CompileError> {
         match stmt {
             Stmt::Let {
                 name,
@@ -261,9 +400,9 @@ impl<'a> FunctionChecker<'a> {
                 let declared_ty = self.resolve_type(ty)?;
                 // Evaluate initializer before introducing the binding so `let x: int = x`
                 // resolves against outer scopes (or errors if undefined).
-                let typed_value = self.check_expr(value)?;
+                let typed_value = self.check_expr(fn_scope, value)?;
                 self.expect_type(typed_value.ty, declared_ty, value.span)?;
-                let local = self.define_local(name, declared_ty, *name_span)?;
+                let local = fn_scope.define_local(name, declared_ty, *name_span)?;
                 Ok(TypedStmt::Init {
                     local,
                     value: typed_value,
@@ -276,8 +415,8 @@ impl<'a> FunctionChecker<'a> {
                 value,
                 ..
             } => {
-                let (local, local_ty) = self.resolve_local(name, *name_span)?;
-                let typed_value = self.check_expr(value)?;
+                let (local, local_ty) = fn_scope.resolve_local(name, *name_span)?;
+                let typed_value = self.check_expr(fn_scope, value)?;
                 let final_value = match op {
                     AssignOp::Assign => {
                         self.expect_type(typed_value.ty, local_ty, value.span)?;
@@ -316,18 +455,71 @@ impl<'a> FunctionChecker<'a> {
                     value: final_value,
                 })
             }
-            Stmt::Expr(expr) => Ok(TypedStmt::Expr(self.check_expr(expr)?)),
+            Stmt::Expr(expr) => Ok(TypedStmt::Expr(self.check_expr(fn_scope, expr)?)),
         }
     }
 
-    fn check_expr(&mut self, expr: &Expr) -> Result<TypedExpr, CompileError> {
+    fn check_expr(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        expr: &Expr,
+    ) -> Result<TypedExpr, CompileError> {
         match &expr.kind {
             ExprKind::IntLit(value) => self.check_int_literal(*value, expr.span),
             ExprKind::Ident(name) => {
-                let (id, ty) = self.resolve_local(name, expr.span)?;
+                let (id, ty) = fn_scope.resolve_local(name, expr.span)?;
                 Ok(TypedExpr {
                     kind: TypedExprKind::Local(id),
                     ty,
+                })
+            }
+            ExprKind::Call {
+                callee,
+                callee_span,
+                args,
+            } => {
+                if fn_scope.lookup_local(callee).is_some() {
+                    return Err(CompileError::new(
+                        format!("cannot call local variable `{callee}` as a function"),
+                        *callee_span,
+                    ));
+                }
+
+                let callee_id = self.functions_by_name.get(callee).copied().ok_or_else(|| {
+                    CompileError::new(format!("undefined function `{callee}`"), *callee_span)
+                })?;
+
+                let expected_param_types: Vec<TypeId> = self.signatures[callee_id.index()]
+                    .params
+                    .iter()
+                    .map(|(_, ty)| *ty)
+                    .collect();
+
+                if args.len() != expected_param_types.len() {
+                    return Err(CompileError::new(
+                        format!(
+                            "function `{callee}` expects {} argument(s), got {}",
+                            expected_param_types.len(),
+                            args.len()
+                        ),
+                        expr.span,
+                    ));
+                }
+
+                let mut typed_args = Vec::with_capacity(args.len());
+                for (arg, expected_ty) in args.iter().zip(expected_param_types) {
+                    let typed_arg = self.check_expr(fn_scope, arg)?;
+                    self.expect_type(typed_arg.ty, expected_ty, arg.span)?;
+                    typed_args.push(typed_arg);
+                }
+
+                let return_ty = self.resolve_return_type(callee_id, expr.span)?;
+                Ok(TypedExpr {
+                    kind: TypedExprKind::Call {
+                        callee: callee_id,
+                        args: typed_args,
+                    },
+                    ty: return_ty,
                 })
             }
             ExprKind::Unary { op, operand } => {
@@ -340,7 +532,7 @@ impl<'a> FunctionChecker<'a> {
                         ty: TypeId::INT,
                     });
                 }
-                let typed_operand = self.check_expr(operand)?;
+                let typed_operand = self.check_expr(fn_scope, operand)?;
                 self.expect_type(typed_operand.ty, TypeId::INT, operand.span)?;
                 match op {
                     UnaryOp::Neg => Ok(TypedExpr {
@@ -354,8 +546,8 @@ impl<'a> FunctionChecker<'a> {
                 }
             }
             ExprKind::Binary { op, lhs, rhs } => {
-                let typed_lhs = self.check_expr(lhs)?;
-                let typed_rhs = self.check_expr(rhs)?;
+                let typed_lhs = self.check_expr(fn_scope, lhs)?;
+                let typed_rhs = self.check_expr(fn_scope, rhs)?;
                 self.expect_type(typed_lhs.ty, TypeId::INT, lhs.span)?;
                 self.expect_type(typed_rhs.ty, TypeId::INT, rhs.span)?;
                 let typed_op = match op {
@@ -374,9 +566,9 @@ impl<'a> FunctionChecker<'a> {
                     ty: TypeId::INT,
                 })
             }
-            ExprKind::Grouping(inner) => self.check_expr(inner),
+            ExprKind::Grouping(inner) => self.check_expr(fn_scope, inner),
             ExprKind::Block(block) => {
-                let typed_block = self.check_block(block)?;
+                let typed_block = self.check_block(fn_scope, block)?;
                 let ty = typed_block.ty;
                 Ok(TypedExpr {
                     kind: TypedExprKind::Block(typed_block),
