@@ -80,3 +80,28 @@ fn emits_unary_and_i32_min() {
         "export function w $main() {\n@start\n    ret -2147483648\n}\n"
     );
 }
+
+#[test]
+fn emits_stack_slot_locals_and_assignments() {
+    let qbe = compile_to_qbe(
+        Path::new("vars.brf"),
+        "fn main(): int {\n    let x: int = 10\n    let y: int = 10\n    x + y\n}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        qbe,
+        "\
+export function w $main() {
+@start
+    %l0 =l alloc4 4
+    %l1 =l alloc4 4
+    storew 10, %l0
+    storew 10, %l1
+    %t0 =w loadw %l0
+    %t1 =w loadw %l1
+    %t2 =w add %t0, %t1
+    ret %t2
+}
+"
+    );
+}

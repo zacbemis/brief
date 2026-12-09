@@ -140,7 +140,7 @@ fn invalid_operations() {
         (
             "unsupported_eq",
             "fn main(): int { 1 == 2 }",
-            "unexpected character `=`",
+            "expected `}`, found `=`",
         ),
         (
             "trailing_top_level_op",
@@ -186,6 +186,125 @@ fn semantic_errors() {
         overflow.contains("out of range for `int`"),
         "got: {overflow}"
     );
+}
+
+#[test]
+fn paired_delimiter_errors() {
+    for (name, src, expected) in [
+        (
+            "unclosed_paren",
+            "fn main(): int { (1 + 2 }\n",
+            "expected `)`",
+        ),
+        (
+            "nested_unclosed_paren",
+            "fn main(): int { ((1 + 2) }\n",
+            "expected `)`",
+        ),
+        (
+            "stray_rparen",
+            "fn main(): int { 1 + 2) }\n",
+            "expected `}`, found `)`",
+        ),
+        (
+            "unclosed_brace",
+            "fn main(): int { 1 + 2\n",
+            "expected `}`, found end of file",
+        ),
+        (
+            "nested_unclosed_brace",
+            "fn main(): int { { 1 + 2 }\n",
+            "expected `}`, found end of file",
+        ),
+        (
+            "extra_rbrace",
+            "fn main(): int { 1 + 2 } }\n",
+            "expected `fn`, found `}`",
+        ),
+        (
+            "crossed_paren_brace",
+            "fn main(): int { ({ 1 + 2 )} }\n",
+            "expected `}`, found `)`",
+        ),
+        (
+            "crossed_brace_paren",
+            "fn main(): int { {( 1 + 2 }) }\n",
+            "expected `)`, found `}`",
+        ),
+        (
+            "empty_nested_block",
+            "fn main(): int { {} }\n",
+            "expected expression, found `}`",
+        ),
+        (
+            "param_missing_lparen",
+            "fn main): int { 1 }\n",
+            "expected `(`, found `)`",
+        ),
+        (
+            "param_missing_rparen",
+            "fn main(: int { 1 }\n",
+            "expected `)`, found `:`",
+        ),
+    ] {
+        let err = compile_source_expect_err(name, src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn variable_errors() {
+    for (name, src, expected) in [
+        (
+            "undef_var",
+            "fn main(): int {\n    x\n}\n",
+            "undefined variable `x`",
+        ),
+        (
+            "undef_assign",
+            "fn main(): int {\n    x = 10\n    1\n}\n",
+            "undefined variable `x`",
+        ),
+        (
+            "self_init",
+            "fn main(): int {\n    let x: int = x + 1\n    x\n}\n",
+            "undefined variable `x`",
+        ),
+        (
+            "dup_var",
+            "fn main(): int {\n    let x: int = 1\n    let x: int = 2\n    x\n}\n",
+            "duplicate variable `x` in the same scope",
+        ),
+        (
+            "out_of_scope",
+            "fn main(): int {\n    {\n        let inner: int = 1\n        inner\n    }\n    inner\n}\n",
+            "undefined variable `inner`",
+        ),
+        (
+            "unknown_var_type",
+            "fn main(): int {\n    let x: foo = 1\n    1\n}\n",
+            "unknown type `foo`",
+        ),
+        (
+            "missing_var_colon",
+            "fn main(): int {\n    let x = 1\n    x\n}\n",
+            "expected `:`",
+        ),
+        (
+            "missing_tail_expr",
+            "fn main(): int {\n    let x: int = 1\n}\n",
+            "expected expression, found `}`",
+        ),
+    ] {
+        let err = compile_source_expect_err(name, src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
 }
 
 #[test]

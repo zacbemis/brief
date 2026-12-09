@@ -79,6 +79,42 @@ fn handles_varied_whitespace_and_leading_zeros() {
 }
 
 #[test]
+fn lexes_let_and_assignment_tokens() {
+    let tokens = lex("fn main(): int {\n    let x: int = 10\n    x = x + 1\n    x\n}").unwrap();
+    let kinds: Vec<TokenKind> = tokens.iter().map(|t| t.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::Fn,
+            TokenKind::Ident("main".to_string()),
+            TokenKind::LParen,
+            TokenKind::RParen,
+            TokenKind::Colon,
+            TokenKind::Ident("int".to_string()),
+            TokenKind::LBrace,
+            TokenKind::Let,
+            TokenKind::Ident("x".to_string()),
+            TokenKind::Colon,
+            TokenKind::Ident("int".to_string()),
+            TokenKind::Eq,
+            TokenKind::IntLit(10),
+            TokenKind::Ident("x".to_string()),
+            TokenKind::Eq,
+            TokenKind::Ident("x".to_string()),
+            TokenKind::Plus,
+            TokenKind::IntLit(1),
+            TokenKind::Ident("x".to_string()),
+            TokenKind::RBrace,
+            TokenKind::Eof,
+        ]
+    );
+    assert!(tokens[7].newline_before);
+    assert!(!tokens[8].newline_before);
+    assert!(tokens[13].newline_before);
+    assert!(tokens[18].newline_before);
+}
+
+#[test]
 fn rejects_unexpected_character() {
     let source = "fn main(): int { 1 @ 2 }";
     let err = lex(source).unwrap_err();
@@ -89,7 +125,7 @@ fn rejects_unexpected_character() {
         "got: {formatted}"
     );
 
-    for bad in ['^', '&', '|', '=', '<', '>', '!', '~', ';'] {
+    for bad in ['^', '&', '|', '<', '>', '!', '~', ';'] {
         let src = format!("fn main(): int {{ 1 {bad} 2 }}");
         let err = lex(&src).unwrap_err();
         assert!(

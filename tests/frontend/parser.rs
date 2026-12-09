@@ -1,4 +1,4 @@
-use brief::frontend::ast::{BinaryOp, ExprKind, UnaryOp};
+use brief::frontend::ast::{BinaryOp, ExprKind, Stmt, UnaryOp};
 use brief::frontend::lexer::lex;
 use brief::frontend::parser::parse;
 
@@ -146,4 +146,183 @@ fn rejects_malformed_expressions() {
         unclosed_brace.contains("expected `}`, found end of file"),
         "got: {unclosed_brace}"
     );
+}
+
+#[test]
+fn validates_paired_delimiters() {
+    assert!(parse_source("fn main(): int { ((((1)))) }").is_ok());
+    assert!(parse_source("fn main(): int { { { { 1 } } } }").is_ok());
+    assert!(parse_source("fn main(): int { ({ ({ 1 + 2 }) * 3 }) }").is_ok());
+
+    for (name, src, expected) in [
+        (
+            "unclosed_paren",
+            "fn main(): int { (1 + 2 }",
+            "expected `)`",
+        ),
+        (
+            "nested_unclosed_paren",
+            "fn main(): int { ((1 + 2) }",
+            "expected `)`",
+        ),
+        (
+            "extra_rparen",
+            "fn main(): int { (1 + 2)) }",
+            "expected `}`, found `)`",
+        ),
+        (
+            "stray_rparen",
+            "fn main(): int { 1 + 2) }",
+            "expected `}`, found `)`",
+        ),
+        (
+            "unclosed_brace",
+            "fn main(): int { 1 + 2",
+            "expected `}`, found end of file",
+        ),
+        (
+            "unclosed_brace_newline",
+            "fn main(): int { 1 + 2\n",
+            "expected `}`, found end of file",
+        ),
+        (
+            "nested_unclosed_brace",
+            "fn main(): int { { 1 + 2 }",
+            "expected `}`, found end of file",
+        ),
+        (
+            "extra_rbrace",
+            "fn main(): int { 1 + 2 } }",
+            "expected `fn`, found `}`",
+        ),
+        ("missing_lbrace", "fn main(): int 1 }", "expected `{`"),
+        (
+            "crossed_paren_brace",
+            "fn main(): int { ({ 1 + 2 )} }",
+            "expected `}`, found `)`",
+        ),
+        (
+            "crossed_brace_paren",
+            "fn main(): int { {( 1 + 2 }) }",
+            "expected `)`, found `}`",
+        ),
+        (
+            "empty_parens",
+            "fn main(): int { () }",
+            "expected expression, found `)`",
+        ),
+        (
+            "empty_nested_block",
+            "fn main(): int { {} }",
+            "expected expression, found `}`",
+        ),
+        (
+            "param_missing_lparen",
+            "fn main): int { 1 }",
+            "expected `(`, found `)`",
+        ),
+        (
+            "param_missing_rparen",
+            "fn main(: int { 1 }",
+            "expected `)`, found `:`",
+        ),
+        (
+            "param_nested_parens",
+            "fn main(()): int { 1 }",
+            "expected `)`, found `(`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn parses_let_and_assign_statements() {
+    let program = parse_source(
+        "fn main(): int {\n    let x: int = 10\n    let y: int = x + 5\n    x = y * 2\n    x\n}\n",
+    )
+    .unwrap();
+    let body = &program.functions[0].body;
+    assert_eq!(body.stmts.len(), 3);
+    assert!(matches!(&body.stmts[0], Stmt::Let { name, .. } if name == "x"));
+    assert!(matches!(&body.stmts[1], Stmt::Let { name, .. } if name == "y"));
+    assert!(matches!(&body.stmts[2], Stmt::Assign { name, .. } if name == "x"));
+    assert_eq!(body.tail.kind, ExprKind::Ident("x".to_string()));
+
+    // Newline before unary `-` starts a new expression rather than binary subtraction.
+    let neg_tail = parse_source("fn main(): int {\n    let x: int = 10\n    -x\n}\n").unwrap();
+    assert_eq!(neg_tail.functions[0].body.stmts.len(), 1);
+    assert!(matches!(
+        neg_tail.functions[0].body.tail.kind,
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn rejects_malformed_variable_statements() {
+    for (name, src, expected) in [
+        (
+            "missing_type",
+            "fn main(): int {\n    let x = 10\n    x\n}",
+            "expected `:`",
+        ),
+        (
+            "missing_eq",
+            "fn main(): int {\n    let x: int 10\n    x\n}",
+            "expected `=`",
+        ),
+        (
+            "missing_init",
+            "fn main(): int {\n    let x: int =\n}\n",
+            "expected expression, found `}`",
+        ),
+        (
+            "missing_tail_after_let",
+            "fn main(): int {\n    let x: int = 10\n}\n",
+            "expected expression, found `}`",
+        ),
+        (
+            "missing_tail_after_assign",
+            "fn main(): int {\n    let x: int = 10\n    x = 20\n}\n",
+            "expected expression, found `}`",
+        ),
+        (
+            "keyword_var_name",
+            "fn main(): int {\n    let fn: int = 1\n    1\n}",
+            "expected variable name, found `fn`",
+        ),
+        (
+            "let_as_var_name",
+            "fn main(): int {\n    let let: int = 1\n    1\n}",
+            "expected variable name, found `let`",
+        ),
+        (
+            "same_line_two_lets",
+            "fn main(): int { let x: int = 1 let y: int = 2\n x }",
+            "expected newline or `}`",
+        ),
+        (
+            "same_line_let_tail",
+            "fn main(): int { let x: int = 1 x }",
+            "expected newline or `}`",
+        ),
+        (
+            "assign_to_literal",
+            "fn main(): int {\n    1 = 2\n    1\n}",
+            "expected `}`, found `=`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
 }
