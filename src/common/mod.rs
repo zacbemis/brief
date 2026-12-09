@@ -91,7 +91,7 @@ impl fmt::Display for Type {
         match self {
             Type::Int => f.write_str("int"),
             Type::Bool => f.write_str("bool"),
-            Type::Unit => f.write_str("()"),
+            Type::Unit => f.write_str("[]"),
         }
     }
 }
@@ -117,6 +117,7 @@ impl TypeTable {
         match name {
             "int" => Some(TypeId::INT),
             "bool" => Some(TypeId::BOOL),
+            "[]" => Some(TypeId::UNIT),
             _ => None,
         }
     }

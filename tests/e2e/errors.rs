@@ -31,7 +31,7 @@ fn syntax_errors() {
 
     let empty_body = compile_source_expect_err("empty_body", "fn main(): int { }\n");
     assert!(
-        empty_body.contains("function `main` expects return type `int`, got `()`"),
+        empty_body.contains("function `main` expects return type `int`, got `[]`"),
         "got: {empty_body}"
     );
 
@@ -234,7 +234,7 @@ fn paired_delimiter_errors() {
         (
             "empty_nested_block",
             "fn main(): int { {} }\n",
-            "function `main` expects return type `int`, got `()`",
+            "function `main` expects return type `int`, got `[]`",
         ),
         (
             "param_missing_lparen",
@@ -301,7 +301,7 @@ fn variable_errors() {
         (
             "missing_tail_expr",
             "fn main(): int {\n    let x: int = 1\n}\n",
-            "function `main` expects return type `int`, got `()`",
+            "function `main` expects return type `int`, got `[]`",
         ),
         (
             "undef_var_in_arith",
@@ -423,7 +423,7 @@ fn assignment_errors() {
         (
             "missing_tail_after_compound",
             "fn main(): int {\n    let x: int = 1\n    x += 2\n}\n",
-            "function `main` expects return type `int`, got `()`",
+            "function `main` expects return type `int`, got `[]`",
         ),
         (
             "compound_rhs_missing",
@@ -683,17 +683,17 @@ fn combination_edge_case_errors() {
         (
             "let_from_unit_block",
             "fn main() {\n    let x: int = 1\n    let y: int = { x += 1 }\n    y\n}\n",
-            "expected `int`, found `()`",
+            "expected `int`, found `[]`",
         ),
         (
             "fn_body_only_let",
             "fn main() {\n    let x: int = 1\n}\n",
-            "`main` function must return `int`, got `()`",
+            "`main` function must return `int`, got `[]`",
         ),
         (
             "fn_body_only_assign",
             "fn main() {\n    let x: int = 1\n    x = 2\n}\n",
-            "`main` function must return `int`, got `()`",
+            "`main` function must return `int`, got `[]`",
         ),
         (
             "param_shadows_self_fn_then_calls",
@@ -942,32 +942,32 @@ fn if_else_errors() {
         (
             "if_missing_else",
             "fn main(): int {\n    if true {\n        1\n    }\n}\n",
-            "`if` without `else` must evaluate to `()`, found `int`",
+            "`if` without `else` must evaluate to `[]`, found `int`",
         ),
         (
             "else_if_missing_final_else_non_unit",
             "fn main(): int {\n    if true {\n        1\n    } else if false {\n        2\n    }\n}\n",
-            "`if` without `else` must evaluate to `()`, found `int`",
+            "`if` without `else` must evaluate to `[]`, found `int`",
         ),
         (
             "if_unit_then_int_else",
             "fn main(): int {\n    let x: int = 1\n    if true {\n        x += 1\n    } else {\n        2\n    }\n    x\n}\n",
-            "expected `()`, found `int`",
+            "expected `[]`, found `int`",
         ),
         (
             "if_int_then_unit_else",
             "fn main(): int {\n    let x: int = 1\n    if true {\n        2\n    } else {\n        x += 1\n    }\n    x\n}\n",
-            "expected `int`, found `()`",
+            "expected `int`, found `[]`",
         ),
         (
             "let_from_standalone_if",
             "fn main(): int {\n    let x: int = 1\n    let y: int = if true { x += 1 }\n    y\n}\n",
-            "expected `int`, found `()`",
+            "expected `int`, found `[]`",
         ),
         (
             "arith_on_standalone_if",
             "fn main(): int {\n    let x: int = 1\n    if true { x += 1 } + 1\n}\n",
-            "expected `int`, found `()`",
+            "expected `int`, found `[]`",
         ),
         (
             "if_double_else",
@@ -977,7 +977,17 @@ fn if_else_errors() {
         (
             "if_unit_eq_unit",
             "fn main(): int {\n    let x: int = 1\n    if (if true { x += 1 }) == (if false { x += 2 }) { 1 } else { 0 }\n}\n",
-            "cannot compare values of type `()`",
+            "cannot compare values of type `[]`",
+        ),
+        (
+            "unit_lit_unclosed_bracket",
+            "fn main(): int { [\n}\n",
+            "expected `]`, found `}`",
+        ),
+        (
+            "unit_return_type_mismatch_main",
+            "fn main(): [] { [] }\n",
+            "`main` function must return `int`, got `[]`",
         ),
         (
             "if_non_bool_cond_int",

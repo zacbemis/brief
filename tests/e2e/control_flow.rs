@@ -373,13 +373,19 @@ fn standalone_if_and_statement_block_mutations() {
         compile_source_and_run(
             "standalone_if_compound_assign_bool_and_unit_helper",
             "\
-fn noop(x: int) {
+fn noop(x: int): [] {
     if x > 0 {
         x += 99
     }
 }
 
-fn empty_unit() {}
+fn empty_unit(): [] {}
+
+fn with_unit_param(u: [], x: int): int {
+    let copy: [] = u
+    copy = []
+    x
+}
 
 fn main(): int {
     let x: int = 10
@@ -418,17 +424,23 @@ fn main(): int {
     }
 
     if true {}
-    if false {}
+    if false {
+        x = 999
+    } else {
+        []
+    }
     {
         x += 4
     }
     noop(x)
     empty_unit()
-    x
+    let u: [] = if x > 0 { x += 1 }
+    with_unit_param({ x += 2 }, x)
 }
 "
         ),
-        14
+        // x reaches 14, then +1 in `let u: [] = ...` -> 15, then +2 in first call arg -> 17
+        17
     );
 }
 

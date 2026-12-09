@@ -130,6 +130,7 @@ fn lower_function(func: &TypedFunction, is_exported: bool) -> IrFunction {
     let params: Vec<IrLocal> = func
         .params
         .iter()
+        .filter(|param| param.ty != TypeId::UNIT)
         .map(|param| IrLocal {
             id: param.id,
             ty: param.ty,
@@ -139,13 +140,14 @@ fn lower_function(func: &TypedFunction, is_exported: bool) -> IrFunction {
     let mut locals: Vec<IrLocal> = func
         .locals
         .iter()
+        .filter(|local| local.ty != TypeId::UNIT)
         .map(|local| IrLocal {
             id: local.id,
             ty: local.ty,
         })
         .collect();
 
-    let next_local = (params.len() + locals.len()) as u32;
+    let next_local = (func.params.len() + func.locals.len()) as u32;
     let mut lowerer = FunctionLowerer::new(next_local);
     let result = lowerer.lower_block(&func.body);
     lowerer.seal_block(IrTerminator::Ret(result));
@@ -234,11 +236,13 @@ impl FunctionLowerer {
         match stmt {
             TypedStmt::Init { local, value } | TypedStmt::Assign { local, value } => {
                 let lowered = self.lower_expr(value);
-                self.current_insts.push(IrInst::Store {
-                    ty: value.ty,
-                    value: lowered,
-                    local: *local,
-                });
+                if value.ty != TypeId::UNIT {
+                    self.current_insts.push(IrInst::Store {
+                        ty: value.ty,
+                        value: lowered,
+                        local: *local,
+                    });
+                }
             }
             TypedStmt::Expr(expr) => {
                 let _ = self.lower_expr(expr);
@@ -250,7 +254,11 @@ impl FunctionLowerer {
         match &expr.kind {
             TypedExprKind::IntLit(v) => IrValue::ConstInt(*v),
             TypedExprKind::BoolLit(v) => IrValue::ConstBool(*v),
+            TypedExprKind::UnitLit => IrValue::Unit,
             TypedExprKind::Local(local) => {
+                if expr.ty == TypeId::UNIT {
+                    return IrValue::Unit;
+                }
                 let dst = self.alloc_temp();
                 self.current_insts.push(IrInst::Load {
                     dst,
@@ -260,10 +268,13 @@ impl FunctionLowerer {
                 IrValue::Temp(dst)
             }
             TypedExprKind::Call { callee, args } => {
-                let lowered_args = args
-                    .iter()
-                    .map(|arg| (arg.ty, self.lower_expr(arg)))
-                    .collect();
+                let mut lowered_args = Vec::new();
+                for arg in args {
+                    let value = self.lower_expr(arg);
+                    if arg.ty != TypeId::UNIT {
+                        lowered_args.push((arg.ty, value));
+                    }
+                }
                 if expr.ty == TypeId::UNIT {
                     self.current_insts.push(IrInst::Call {
                         dst: None,

@@ -1074,7 +1074,8 @@ fn f(x: int): int {
     // Standalone `if` and `if / else if` without trailing `else` parse cleanly.
     let standalone = parse_source(
         "\
-fn f(x: int): int {
+fn f(u: [], x: int): [] {
+    let v: [] = []
     if x > 0 {
         x += 1
     }
@@ -1084,14 +1085,23 @@ fn f(x: int): int {
         x += 3
     }
     if x == 0 {}
-    x
+    v
 }
 ",
     )
     .unwrap();
-    assert_eq!(standalone.functions[0].body.stmts.len(), 3);
+    assert_eq!(standalone.functions[0].params[0].ty.name, "[]");
+    assert_eq!(
+        standalone.functions[0].return_type.as_ref().unwrap().name,
+        "[]"
+    );
+    assert_eq!(standalone.functions[0].body.stmts.len(), 4);
     assert!(matches!(
         &standalone.functions[0].body.stmts[0],
+        Stmt::Let { ty, value, .. } if ty.name == "[]" && value.kind == ExprKind::UnitLit
+    ));
+    assert!(matches!(
+        &standalone.functions[0].body.stmts[1],
         Stmt::Expr(expr)
             if matches!(
                 &expr.kind,
@@ -1103,7 +1113,7 @@ fn f(x: int): int {
             )
     ));
     assert!(matches!(
-        &standalone.functions[0].body.stmts[1],
+        &standalone.functions[0].body.stmts[2],
         Stmt::Expr(expr)
             if matches!(
                 &expr.kind,
@@ -1114,7 +1124,7 @@ fn f(x: int): int {
             )
     ));
     assert!(matches!(
-        &standalone.functions[0].body.stmts[2],
+        &standalone.functions[0].body.stmts[3],
         Stmt::Expr(expr)
             if matches!(
                 &expr.kind,

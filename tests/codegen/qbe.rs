@@ -474,7 +474,7 @@ fn emits_standalone_if_and_unit_mutation_branches() {
     let qbe = compile_to_qbe(
         Path::new("unit_if.brf"),
         "\
-fn noop(x: int) {
+fn noop(x: int): [] {
     if x > 0 {
         x += 1
     }

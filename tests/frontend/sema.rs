@@ -484,7 +484,7 @@ fn negate_if(flag: bool) {
     if flag { false } else { true }
 }
 
-fn mutate_unit(x: int) {
+fn mutate_unit(x: int): [] {
     if x > 0 {
         x += 1
     } else if x < 0 {
@@ -494,18 +494,24 @@ fn mutate_unit(x: int) {
 
 fn empty_unit() {}
 
+fn explicit_unit_lit(u: []): [] {
+    u
+}
+
 fn main(): int {
     let x: int = pick(negate_if(false))
+    let u: [] = []
     if x > 0 {
         x += 10
     }
     if x > 5 {
         x += 1
     } else {
-        x -= 1
+        []
     }
     mutate_unit(x)
     empty_unit()
+    explicit_unit_lit(u)
     x
 }
 ",
@@ -515,7 +521,8 @@ fn main(): int {
     assert_eq!(typed.functions[1].return_type, TypeId::BOOL);
     assert_eq!(typed.functions[2].return_type, TypeId::UNIT);
     assert_eq!(typed.functions[3].return_type, TypeId::UNIT);
-    assert_eq!(typed.functions[4].return_type, TypeId::INT);
+    assert_eq!(typed.functions[4].return_type, TypeId::UNIT);
+    assert_eq!(typed.functions[5].return_type, TypeId::INT);
 
     for (name, src, expected) in [
         (
@@ -526,17 +533,22 @@ fn main(): int {
         (
             "unit_condition",
             "fn main(): int { if {} { 2 } else { 3 } }",
-            "expected `bool`, found `()`",
+            "expected `bool`, found `[]`",
+        ),
+        (
+            "unit_lit_condition",
+            "fn main(): int { if [] { 2 } else { 3 } }",
+            "expected `bool`, found `[]`",
         ),
         (
             "if_without_else_non_unit",
             "fn main(): int { if true { 1 }\n 0 }",
-            "`if` without `else` must evaluate to `()`, found `int`",
+            "`if` without `else` must evaluate to `[]`, found `int`",
         ),
         (
             "else_if_without_final_else_non_unit",
             "fn main(): int { if true { 1 } else if false { 2 }\n 0 }",
-            "`if` without `else` must evaluate to `()`, found `int`",
+            "`if` without `else` must evaluate to `[]`, found `int`",
         ),
         (
             "branch_mismatch_int_bool",
@@ -546,12 +558,12 @@ fn main(): int {
         (
             "branch_mismatch_unit_int",
             "fn main(): int { let x: int = 1\n if true { x += 1 } else { 2 }\n x }",
-            "expected `()`, found `int`",
+            "expected `[]`, found `int`",
         ),
         (
             "branch_mismatch_int_unit",
             "fn main(): int { let x: int = 1\n if true { 2 } else { x += 1 }\n x }",
-            "expected `int`, found `()`",
+            "expected `int`, found `[]`",
         ),
         (
             "branch_mismatch_bool_int",
@@ -565,13 +577,13 @@ fn main(): int {
         ),
         (
             "unit_eq_unit_rejected",
-            "fn main(): int { {} == {}\n 0 }",
-            "cannot compare values of type `()`",
+            "fn main(): int { [] == []\n 0 }",
+            "cannot compare values of type `[]`",
         ),
         (
             "unit_ne_unit_rejected",
-            "fn f() {}\nfn main(): int { f() != f()\n 0 }",
-            "cannot compare values of type `()`",
+            "fn f(): [] {}\nfn main(): int { f() != f()\n 0 }",
+            "cannot compare values of type `[]`",
         ),
         (
             "then_local_leaks_to_else",

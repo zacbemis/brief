@@ -36,11 +36,7 @@ impl Parser {
         let params = self.parse_params()?;
         let return_type = if self.peek().kind == TokenKind::Colon {
             self.pos += 1;
-            let (type_name, type_span) = self.expect_ident("return type")?;
-            Some(TypeName {
-                name: type_name,
-                span: type_span,
-            })
+            Some(self.parse_type_name("return type")?)
         } else {
             None
         };
@@ -63,15 +59,13 @@ impl Parser {
             loop {
                 let (name, name_span) = self.expect_ident("parameter name")?;
                 self.expect(&TokenKind::Colon, "`:`")?;
-                let (type_name, type_span) = self.expect_ident("parameter type")?;
+                let ty = self.parse_type_name("parameter type")?;
+                let span = name_span.merge(ty.span);
                 params.push(Param {
                     name,
                     name_span,
-                    ty: TypeName {
-                        name: type_name,
-                        span: type_span,
-                    },
-                    span: name_span.merge(type_span),
+                    ty,
+                    span,
                 });
 
                 if self.peek().kind == TokenKind::Comma {
@@ -146,7 +140,7 @@ impl Parser {
         let let_span = self.expect(&TokenKind::Let, "`let`")?;
         let (name, name_span) = self.expect_ident("variable name")?;
         self.expect(&TokenKind::Colon, "`:`")?;
-        let (type_name, type_span) = self.expect_ident("type")?;
+        let ty = self.parse_type_name("type")?;
         self.expect(&TokenKind::Eq, "`=`")?;
         let value = self.parse_expr()?;
         let span = let_span.merge(value.span);
@@ -154,10 +148,7 @@ impl Parser {
         Ok(Stmt::Let {
             name,
             name_span,
-            ty: TypeName {
-                name: type_name,
-                span: type_span,
-            },
+            ty,
             value,
             span,
         })
@@ -317,6 +308,14 @@ impl Parser {
                     span: token.span.merge(close),
                 })
             }
+            TokenKind::LBracket => {
+                self.pos += 1;
+                let close = self.expect(&TokenKind::RBracket, "`]`")?;
+                Ok(Expr {
+                    kind: ExprKind::UnitLit,
+                    span: token.span.merge(close),
+                })
+            }
             TokenKind::LBrace => {
                 let block = self.parse_block()?;
                 let span = block.span;
@@ -365,6 +364,19 @@ impl Parser {
             },
             span,
         })
+    }
+
+    fn parse_type_name(&mut self, expected: &str) -> Result<TypeName, CompileError> {
+        if self.peek().kind == TokenKind::LBracket {
+            let open = self.expect(&TokenKind::LBracket, "`[`")?;
+            let close = self.expect(&TokenKind::RBracket, "`]`")?;
+            return Ok(TypeName {
+                name: "[]".to_string(),
+                span: open.merge(close),
+            });
+        }
+        let (name, span) = self.expect_ident(expected)?;
+        Ok(TypeName { name, span })
     }
 
     fn parse_call_args(&mut self) -> Result<(Vec<Expr>, Span), CompileError> {
@@ -477,6 +489,8 @@ fn describe_token(kind: &TokenKind) -> String {
         TokenKind::RBrace => "`}`".to_string(),
         TokenKind::LParen => "`(`".to_string(),
         TokenKind::RParen => "`)`".to_string(),
+        TokenKind::LBracket => "`[`".to_string(),
+        TokenKind::RBracket => "`]`".to_string(),
         TokenKind::Plus => "`+`".to_string(),
         TokenKind::Minus => "`-`".to_string(),
         TokenKind::Star => "`*`".to_string(),

@@ -98,6 +98,7 @@ pub struct Expr {
 pub enum ExprKind {
     IntLit(u64),
     BoolLit(bool),
+    UnitLit,
     Ident(String),
     Call {
         callee: String,

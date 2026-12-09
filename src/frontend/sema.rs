@@ -80,6 +80,7 @@ pub enum TypedLogicalOp {
 pub enum TypedExprKind {
     IntLit(i32),
     BoolLit(bool),
+    UnitLit,
     Local(LocalId),
     Call {
         callee: FuncId,
@@ -515,6 +516,10 @@ impl<'a> Checker<'a> {
                 kind: TypedExprKind::BoolLit(*value),
                 ty: TypeId::BOOL,
             }),
+            ExprKind::UnitLit => Ok(TypedExpr {
+                kind: TypedExprKind::UnitLit,
+                ty: TypeId::UNIT,
+            }),
             ExprKind::Ident(name) => {
                 let (id, ty) = fn_scope.resolve_local(name, expr.span)?;
                 Ok(TypedExpr {
@@ -659,7 +664,7 @@ impl<'a> Checker<'a> {
                     BinaryOp::Eq | BinaryOp::Ne => {
                         if typed_lhs.ty == TypeId::UNIT {
                             return Err(CompileError::new(
-                                "cannot compare values of type `()`",
+                                "cannot compare values of type `[]`",
                                 lhs.span,
                             ));
                         }
@@ -732,7 +737,7 @@ impl<'a> Checker<'a> {
                         if typed_then.ty != TypeId::UNIT {
                             return Err(CompileError::new(
                                 format!(
-                                    "`if` without `else` must evaluate to `()`, found `{}`",
+                                    "`if` without `else` must evaluate to `[]`, found `{}`",
                                     self.types.get(typed_then.ty)
                                 ),
                                 then_branch.span,
