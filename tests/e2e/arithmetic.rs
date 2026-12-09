@@ -94,3 +94,168 @@ fn remainder_unary_and_block() {
         20
     );
 }
+
+#[test]
+fn deeply_nested_precedence() {
+    assert_eq!(
+        compile_source_and_run(
+            "deep_nest_1",
+            "fn main(): int { ((2 + 3) * (4 + (5 - 1))) / (1 + 1) + 7 % 4 }"
+        ),
+        23
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "deep_nest_2",
+            "fn main(): int { (((1 + 2) * (3 + 4)) - ((5 + 6) * 2)) * 3 + 50 }"
+        ),
+        47
+    );
+}
+
+#[test]
+fn long_left_associative_chains() {
+    assert_eq!(
+        compile_source_and_run(
+            "add_sub_chain",
+            "fn main(): int { 100 - 20 + 5 - 10 + 3 - 8 }"
+        ),
+        70
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "mul_div_rem_chain",
+            "fn main(): int { 120 / 5 * 3 / 4 % 10 * 7 }"
+        ),
+        56
+    );
+    assert_eq!(
+        compile_source_and_run("rem_chain_zero", "fn main(): int { 100 % 37 % 11 % 4 }"),
+        0
+    );
+    assert_eq!(
+        compile_source_and_run("rem_chain_one", "fn main(): int { 100 % 37 % 11 % 3 }"),
+        1
+    );
+}
+
+#[test]
+fn chained_unary_and_compact_operators() {
+    assert_eq!(
+        compile_source_and_run("double_neg", "fn main(): int { --42 }"),
+        42
+    );
+    assert_eq!(
+        compile_source_and_run("triple_neg", "fn main(): int { ---5 + 10 }"),
+        5
+    );
+    assert_eq!(
+        compile_source_and_run("mixed_unary", "fn main(): int { +-+-(12) }"),
+        12
+    );
+    assert_eq!(
+        compile_source_and_run("unary_mul", "fn main(): int { -3 * -4 + -2 * 5 }"),
+        2
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "unary_precedence",
+            "fn main(): int { 100 + -7 * -6 - -8 / 2 }"
+        ),
+        146
+    );
+    assert_eq!(
+        compile_source_and_run("compact_sub_neg", "fn main(): int { 10--5 }"),
+        15
+    );
+    assert_eq!(
+        compile_source_and_run("compact_add_neg", "fn main(): int { 10+-3 }"),
+        7
+    );
+    assert_eq!(
+        compile_source_and_run("compact_mul_neg", "fn main(): int { 10*-2+25 }"),
+        5
+    );
+}
+
+#[test]
+fn signed_division_and_remainder() {
+    assert_eq!(
+        compile_source_and_run("neg_div_pos", "fn main(): int { (-17 / 5) + 10 }"),
+        7
+    );
+    assert_eq!(
+        compile_source_and_run("pos_div_neg", "fn main(): int { (17 / -5) + 10 }"),
+        7
+    );
+    assert_eq!(
+        compile_source_and_run("neg_div_neg", "fn main(): int { -10 / -3 }"),
+        3
+    );
+    assert_eq!(
+        compile_source_and_run("neg_rem_pos", "fn main(): int { (-17 % 5) + 10 }"),
+        8
+    );
+    assert_eq!(
+        compile_source_and_run("pos_rem_neg", "fn main(): int { (17 % -5) + 10 }"),
+        12
+    );
+    assert_eq!(
+        compile_source_and_run("neg_rem_neg", "fn main(): int { (-17 % -5) + 10 }"),
+        8
+    );
+}
+
+#[test]
+fn large_i32_intermediates() {
+    assert_eq!(
+        compile_source_and_run(
+            "large_mul_div",
+            "fn main(): int { (1000000 * 1000 + 500000) / 10000000 }"
+        ),
+        100
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "i32_max_math",
+            "fn main(): int { (2147483647 - 2147483600) * 2 + 1 }"
+        ),
+        95
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "i32_min_math",
+            "fn main(): int { (-2147483648 + 2147483640) * -5 }"
+        ),
+        40
+    );
+    assert_eq!(
+        compile_source_and_run("i32_max_rem", "fn main(): int { 2147483647 % 100 }"),
+        47
+    );
+}
+
+#[test]
+fn nested_blocks_multiline_and_wide_tree() {
+    assert_eq!(
+        compile_source_and_run(
+            "nested_blocks",
+            "fn main(): int { { { 1 + 2 } * { 3 + 4 } } + { 5 * { 6 - 2 } } }"
+        ),
+        41
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "multiline_expr",
+            "fn main(): int {\n    (\n        100\n        + 20 * 3\n        - 40 / 2\n    ) % 100\n}\n"
+        ),
+        40
+    );
+    assert_eq!(
+        compile_source_and_run(
+            "wide_tree",
+            "fn main(): int { (1 + 2) * (3 + 4) + (5 + 6) * (7 + 8) - (9 + 10) * (11 - 2) + (12 + 13) / 5 }"
+        ),
+        20
+    );
+}

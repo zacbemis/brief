@@ -34,6 +34,24 @@ fn syntax_errors() {
         empty_body.contains("expected expression, found `}`"),
         "got: {empty_body}"
     );
+
+    let double_binop = compile_source_expect_err("double_binop", "fn main(): int { 1 * / 2 }\n");
+    assert!(
+        double_binop.contains("expected expression, found `/`"),
+        "got: {double_binop}"
+    );
+
+    let empty_parens = compile_source_expect_err("empty_parens", "fn main(): int { () }\n");
+    assert!(
+        empty_parens.contains("expected expression, found `)`"),
+        "got: {empty_parens}"
+    );
+
+    let extra_rparen = compile_source_expect_err("extra_rparen", "fn main(): int { (1 + 2)) }\n");
+    assert!(
+        extra_rparen.contains("expected `}`, found `)`"),
+        "got: {extra_rparen}"
+    );
 }
 
 #[test]

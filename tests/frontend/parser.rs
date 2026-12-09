@@ -56,6 +56,30 @@ fn parses_unary_and_block_expressions() {
 }
 
 #[test]
+fn parses_unary_tighter_than_multiplication() {
+    let program = parse_source("fn main(): int { -2 * 3 }").unwrap();
+    let tail = &program.functions[0].body.tail;
+
+    // Expect: (-2) * 3
+    let ExprKind::Binary {
+        op: BinaryOp::Mul,
+        lhs,
+        rhs,
+    } = &tail.kind
+    else {
+        panic!("expected top-level multiplication, got: {:?}", tail.kind);
+    };
+    assert_eq!(rhs.kind, ExprKind::IntLit(3));
+    assert!(matches!(
+        lhs.kind,
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn rejects_malformed_function_syntax() {
     let missing_fn = parse_source("main(): int { 1 }").unwrap_err();
     assert!(missing_fn.contains("expected `fn`"), "got: {missing_fn}");
