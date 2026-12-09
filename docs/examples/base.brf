@@ -50,3 +50,12 @@ fn multiply(x: int, y: int): int {
 fn main(): int {
     multiply(add(2, 3), add(4, 5))
 }
+
+fn is_valid(): bool {
+    true
+}
+
+fn main(): int {
+    let valid: bool = is_valid()
+    0
+}
