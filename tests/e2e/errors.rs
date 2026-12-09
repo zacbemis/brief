@@ -145,7 +145,7 @@ fn invalid_operations() {
         (
             "trailing_top_level_op",
             "fn main(): int { 1 } + 2",
-            "expected `fn`, found `+`",
+            "expected `fn` or `type`, found `+`",
         ),
         (
             "paren_i32_overflow",
@@ -219,7 +219,7 @@ fn paired_delimiter_errors() {
         (
             "extra_rbrace",
             "fn main(): int { 1 + 2 } }\n",
-            "expected `fn`, found `}`",
+            "expected `fn` or `type`, found `}`",
         ),
         (
             "crossed_paren_brace",
@@ -653,7 +653,7 @@ fn combination_edge_case_errors() {
         (
             "assign_to_call_result",
             "fn id(x: int) { x }\nfn main() {\n    id(1) = 2\n    1\n}\n",
-            "expected `}`, found `=`",
+            "invalid assignment target",
         ),
         (
             "assign_to_block_expr",

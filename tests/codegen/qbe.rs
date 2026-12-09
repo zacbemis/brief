@@ -773,3 +773,107 @@ fn main(): int {
         .unwrap();
     assert_eq!(str0_fn.matches("alloc8 16").count(), 1, "str0:\n{str0_fn}");
 }
+
+#[test]
+fn emits_struct_types_topologically_and_direct_construction() {
+    let qbe = compile_to_qbe(
+        Path::new("structs.brf"),
+        "\
+type Rect[
+    tl: Point
+    br: Point
+    label: str
+    u: []
+]
+type Point[x: int, y: int]
+type Empty[]
+
+fn new(x: int, y: int): Point {
+    Point[x, y]
+}
+
+fn sum(self: Point): int {
+    self.x + self.y
+}
+
+fn main(): int {
+    let p: Point = Point[1, 2]
+    let e: Empty = Empty[]
+    sum(p)
+}
+",
+    )
+    .unwrap();
+
+    // `:str`, `:__brief_ty_Point`, and `:__brief_ty_Rect` emitted in dependency order;
+    // zero-sized `Empty` and `u: []` omitted from QBE aggregate definitions.
+    let str_pos = qbe.find("type :str = { l, l }\n").expect("str type");
+    let point_pos = qbe
+        .find("type :__brief_ty_Point = { w, w }\n")
+        .expect("Point type");
+    let rect_pos = qbe
+        .find("type :__brief_ty_Rect = { :__brief_ty_Point, :__brief_ty_Point, :str }\n")
+        .expect("Rect type");
+    assert!(str_pos < rect_pos && point_pos < rect_pos, "qbe:\n{qbe}");
+    assert!(!qbe.contains(":__brief_ty_Empty"), "qbe:\n{qbe}");
+    assert!(
+        qbe.contains("function :__brief_ty_Point $__brief_fn_new(w %p0, w %p1)"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("function w $__brief_fn_sum(:__brief_ty_Point %p0)"),
+        "qbe:\n{qbe}"
+    );
+
+    // Direct `let p: Point = Point[1, 2]` allocates only one 8-byte slot in `main` (no temp blit).
+    let main_fn = qbe.split("export function w $main()").nth(1).unwrap();
+    assert_eq!(main_fn.matches("alloc4 8").count(), 1, "main:\n{main_fn}");
+}
+
+#[test]
+fn emits_ref_abi_recursive_struct_null_and_scaled_ptr_arith() {
+    let qbe = compile_to_qbe(
+        Path::new("pointers.brf"),
+        "\
+type Node [
+    val: int
+    ref next: Node
+]
+
+fn pick(ref a: int, ref b: int): ref int {
+    if a > b {
+        ret a
+    }
+    b
+}
+
+fn main(): int {
+    let x: int = 10
+    ref r: int = x
+    r.adr += 3
+    ref empty: int = null
+    if empty.adr != null {
+        ret 1
+    }
+    let n: Node = Node[x, null]
+    n.val
+}
+",
+    )
+    .unwrap();
+
+    assert!(
+        qbe.contains("type :__brief_ty_Node = { w, l }\n"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("function l $__brief_fn_pick(l %p0, l %p1)"),
+        "qbe:\n{qbe}"
+    );
+    // `r.adr += 3` on `ref int` scales 3 * 4 = 12 bytes.
+    assert!(qbe.contains("add %t"), "qbe:\n{qbe}");
+    assert!(qbe.contains(", 12\n"), "qbe:\n{qbe}");
+    // `ref empty: int = null` and `empty.adr != null`.
+    assert!(qbe.contains("storel 0, %l"), "qbe:\n{qbe}");
+    assert!(qbe.contains("cnel %t"), "qbe:\n{qbe}");
+}
