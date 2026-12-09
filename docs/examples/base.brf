@@ -143,3 +143,85 @@ fn main(): int {
     }
     0
 }
+
+type Point [
+    x: int
+    y: int
+]
+
+type Point[x: int, y: int]
+
+fn new(x: int, y: int): Point {
+    Point[x, y]
+}
+
+fn sum(self: Point): int {
+    self.x + self.y
+}
+
+type Container [
+    ref value: int
+]
+
+fn increment(ref x: int): int {
+    x += 1
+    x
+}
+
+fn main(): int {
+    let x: int = 10
+    let z: int = 20
+
+    // Value copying
+    let copy: int = x
+    copy += 5
+
+    // Reference creation and mutation
+    ref a: int = x
+    a += 5
+
+    // Reference copying
+    ref b: int = a
+    b += 5
+
+    // Reference creation from an explicit address
+    ref c: int = x.adr
+
+    // Reference rebinding
+    b.adr = z.adr
+    b += 5
+
+    // Reference parameters
+    increment(x)
+
+    // References inside records
+    let container: Container = Container[x]
+    container.value += 5
+
+    // Value and address comparisons
+    let n: int = 26
+    ref q: int = n
+
+    let sameValue: bln = a == q         // true
+    let sameAddress: bln = a.adr == q.adr // false
+    let sameTarget: bln = a.adr == c.adr // true
+
+    // Bootstrap-only null
+    ref empty: int = null
+
+    if empty.adr != null {
+        empty += 1
+    }
+
+    // Address arithmetic (requires valid allocated memory)
+    // a.adr += 5
+
+    x + z
+}
+
+fn pick(ref a: int, ref b: int): ref int {
+    if a > b {
+        ret a
+    }
+    b
+}

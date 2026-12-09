@@ -23,48 +23,48 @@ type Entry[
 type History: #none | #more[Entry]
 
 mod Balance {
-    type Balance
+    type t
 
     fn getBalance(t): lng
 }
 
 mod BalanceCollection(B: Balance) {
-    type BalanceCollection[
-        const values: Vec(B)
+    type t[
+        values: Vec(B.t)
     ]
 
-    fn new(self: BalanceCollection) -> BalanceCollection[
-        Vec(B).new()
+    fn new() -> t[
+        Vec(B.t).new()
     ]
 
-    fn add(self: BalanceCollection, balance: B) ->
+    fn add(self: t, balance: B.t) ->
         self.values.add(balance)
 
-    fn count(self: BalanceCollection) ->
+    fn count(self: t) ->
         self.values.len()
 
-    fn total(self: BalanceCollection) ->
-        self.values.fold(sum, (balance) -> sum += B.getBalance)
+    fn total(self: t) ->
+        self.values.fold(0, (sum, balance) -> sum + balance.getBalance())
 }
 
 mod Account: Balance {
-    type Account[
+    type t[
         const id: int
         owner: str
         kind: Kind
-        balance: lng
-        frozen: bln
-        history: History
+        balance: lng = 0
+        frozen: bln = false
+        history: History = #none
     ]
 
-    fn new(id: int, owner: str, kind: Kind) -> Account[
-        id, owner, kind, 0, false, #none,
+    fn new(id: int, owner: str, kind: Kind) -> t[
+        id, owner, kind
     ]
 
-    fn getBalance(self: Account) ->
+    fn getBalance(self: t) ->
         self.balance
 
-    fn record(self: Account, label: str, amount: lng) {
+    fn record(self: t, label: str, amount: lng) {
         self.balance += amount
 
         self.history = #more[Entry[
@@ -75,7 +75,7 @@ mod Account: Balance {
         ]]
     }
 
-    fn deposit(self: Account, amount: lng, label: str) {
+    fn deposit(self: t, amount: lng, label: str) {
         if amount <= 0 -> ret #!badAmount[amount]
         if self.frozen -> ret #!frozen[self.id]
 
@@ -83,7 +83,7 @@ mod Account: Balance {
         #ok
     }
 
-    fn withdraw(self: Account, amount: lng, label: str) {
+    fn withdraw(self: t, amount: lng, label: str) {
         if amount <= 0 -> ret #!badAmount[amount]
         if self.frozen -> ret #!frozen[self.id]
 
@@ -98,21 +98,21 @@ mod Account: Balance {
     }
 }
 
-mod AccountCollection: BalanceCollection(Account)
+mod AccountCollection = BalanceCollection(Account)
 
-mod Bank(A: AccountCollection) {
-    type Bank[
+mod Bank {
+    type t[
         const name: str
-        const accounts: A 
-        nextId: int
+        const accounts: AccountCollection.t = AccountCollection.new()
+        nextId: int = 0
     ]
 
-    fn new(name: str) -> Bank[name, A.new(), nextId.new()]
+    fn new(name: str) -> t[name]
 
-    fn nextAccountId(self: Bank) ->
+    fn nextAccountId(self: t) ->
         self.nextId
 
-    fn open(self: Bank, account: A) {
+    fn open(self: t, account: Account.t) {
         if account.id != self.nextId ->
             ret #!badAccountId[account.id]
 
@@ -122,13 +122,14 @@ mod Bank(A: AccountCollection) {
         #ok
     }
 
-    priv fn find_id(self: Bank, id: int) ->
+    priv fn find_id(self: t, id: int) {
         self.accounts.values
-        .find(.id == id)
-        .ok_or(#!noAccount[id])
+            .find(.id == id)
+            .case #none -> #!noAccount[id]
+    }
 
-    fn transfer(self: Bank, from: int, to: int, amount: lng) {
-        if from === to -> ret #!sameAccount
+    fn transfer(self: t, from: int, to: int, amount: lng) {
+        if from == to -> ret #!sameAccount
 
         let source = self.find_id(from)?
         let target = self.find_id(to)?
@@ -150,7 +151,7 @@ mod Bank(A: AccountCollection) {
         #ok
     }
 
-    fn interest(self: Bank, yearlyBps: int) {
+    fn interest(self: t, yearlyBps: int) {
         for account in self.accounts.values {
             case account.kind {
                 #savings {
@@ -165,7 +166,7 @@ mod Bank(A: AccountCollection) {
         }
     }
 
-    fn report(self: Bank) {
+    fn report(self: t) {
         print("== {self.name}")
 
         let checking: lng = 0
@@ -264,7 +265,7 @@ fn main() {
     bank.open(ada)?
     let ada2 = Account.new(bank.nextAccountId(), "Ada", #savings)
     bank.open(ada2)?
-    let grace = Account(bank.nextAccountId(), "Grace", #checking)
+    let grace = Account.new(bank.nextAccountId(), "Grace", #checking)
     bank.open(grace)?
     let alan = Account.new(bank.nextAccountId(), "Alan", #savings)
     bank.open(alan)?
