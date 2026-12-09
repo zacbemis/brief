@@ -468,3 +468,71 @@ fn main(): int {
         );
     }
 }
+
+#[test]
+fn checks_if_else_types_scoping_and_errors() {
+    let typed = compile(
+        "\
+fn pick(flag: bool) {
+    if flag { 1 } else { 2 }
+}
+
+fn negate_if(flag: bool) {
+    if flag { false } else { true }
+}
+
+fn main(): int {
+    let x: int = pick(negate_if(false))
+    x
+}
+",
+    )
+    .unwrap();
+    assert_eq!(typed.functions[0].return_type, TypeId::INT);
+    assert_eq!(typed.functions[1].return_type, TypeId::BOOL);
+    assert_eq!(typed.functions[2].return_type, TypeId::INT);
+
+    for (name, src, expected) in [
+        (
+            "non_bool_condition",
+            "fn main(): int { if 1 { 2 } else { 3 } }",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "branch_mismatch_int_bool",
+            "fn main(): int { if true { 1 } else { false } }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "branch_mismatch_bool_int",
+            "fn f(): bool { if true { false } else { 1 } }\nfn main(): int { 0 }",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "else_if_branch_mismatch",
+            "fn main(): int { if true { 1 } else if false { 2 } else { true } }",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "then_local_leaks_to_else",
+            "fn main(): int { if true { let a: int = 1\n a } else { a } }",
+            "undefined variable `a`",
+        ),
+        (
+            "then_local_leaks_after_if",
+            "fn main(): int { if true { let a: int = 1\n a } else { 2 }\n a }",
+            "undefined variable `a`",
+        ),
+        (
+            "unannotated_recursive_if",
+            "fn fact(n: int) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nfn main(): int { fact(5) }",
+            "cannot infer return type of recursive function `fact`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}

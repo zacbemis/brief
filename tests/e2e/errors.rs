@@ -912,6 +912,103 @@ fn bool_errors() {
             "fn main(): int {\n    let x: int = 1\n    x += 1 < 2\n    x\n}\n",
             "expected `int`, found `bool`",
         ),
+        (
+            "true_assign_target",
+            "fn main(): int {\n    true = false\n    0\n}\n",
+            "expected `}`, found `=`",
+        ),
+        (
+            "false_called_as_fn",
+            "fn main(): int {\n    false()\n    0\n}\n",
+            "expected `}`, found `(`",
+        ),
+        (
+            "true_as_type_name",
+            "fn main(): int {\n    let x: true = 1\n    0\n}\n",
+            "expected type, found `true`",
+        ),
+    ] {
+        let err = compile_source_expect_err(name, src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn if_else_errors() {
+    for (name, src, expected) in [
+        (
+            "if_missing_else",
+            "fn main(): int {\n    if true {\n        1\n    }\n}\n",
+            "expected `else`, found `}`",
+        ),
+        (
+            "if_non_bool_cond_int",
+            "fn main(): int {\n    if 1 {\n        2\n    } else {\n        3\n    }\n}\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "if_non_bool_cond_arith",
+            "fn main(): int {\n    if 1 + 2 {\n        2\n    } else {\n        3\n    }\n}\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "if_branch_type_mismatch",
+            "fn main(): int {\n    if true {\n        20\n    } else {\n        false\n    }\n}\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "else_if_branch_type_mismatch",
+            "fn main(): int {\n    if true {\n        1\n    } else if false {\n        true\n    } else {\n        3\n    }\n}\n",
+            "expected `bool`, found `int`",
+        ),
+        (
+            "if_missing_cond",
+            "fn main(): int {\n    if { 1 } else { 2 }\n}\n",
+            "expected `{`, found `else`",
+        ),
+        (
+            "if_missing_then_block",
+            "fn main(): int {\n    if true 1 else { 2 }\n}\n",
+            "expected `{`, found integer `1`",
+        ),
+        (
+            "if_missing_else_block",
+            "fn main(): int {\n    if true { 1 } else 2\n}\n",
+            "expected `{`, found integer `2`",
+        ),
+        (
+            "if_stray_else",
+            "fn main(): int {\n    else { 1 }\n}\n",
+            "expected expression, found `else`",
+        ),
+        (
+            "if_keyword_as_var",
+            "fn main(): int {\n    let if: int = 1\n    0\n}\n",
+            "expected variable name, found `if`",
+        ),
+        (
+            "else_keyword_as_param",
+            "fn f(else: int): int { 1 }\nfn main(): int { 0 }\n",
+            "expected parameter name, found `else`",
+        ),
+        (
+            "if_then_var_leaks_to_else",
+            "fn main(): int {\n    if true {\n        let secret: int = 1\n        secret\n    } else {\n        secret\n    }\n}\n",
+            "undefined variable `secret`",
+        ),
+        (
+            "if_then_var_leaks_outside",
+            "fn main(): int {\n    if true {\n        let secret: int = 1\n        secret\n    } else {\n        2\n    }\n    secret\n}\n",
+            "undefined variable `secret`",
+        ),
+        (
+            "if_main_returns_bool",
+            "fn main() {\n    if 10 > 5 { true } else { false }\n}\n",
+            "`main` function must return `int`, got `bool`",
+        ),
     ] {
         let err = compile_source_expect_err(name, src);
         assert!(

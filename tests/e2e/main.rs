@@ -2,6 +2,7 @@ mod arithmetic;
 mod assignments;
 mod booleans;
 mod combinations;
+mod control_flow;
 mod errors;
 mod functions;
 mod harness;

@@ -431,3 +431,40 @@ export function w $main() {
 "
     );
 }
+
+#[test]
+fn emits_if_else_branching() {
+    let qbe = compile_to_qbe(
+        Path::new("if_else.brf"),
+        "\
+fn main(): int {
+    if 10 > 5 {
+        20
+    } else {
+        30
+    }
+}
+",
+    )
+    .unwrap();
+    assert_eq!(
+        qbe,
+        "\
+export function w $main() {
+@start
+    %l0 =l alloc4 4
+    %t0 =w csgtw 10, 5
+    jnz %t0, @b1, @b2
+@b1
+    storew 20, %l0
+    jmp @b3
+@b2
+    storew 30, %l0
+    jmp @b3
+@b3
+    %t1 =w loadw %l0
+    ret %t1
+}
+"
+    );
+}

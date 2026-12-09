@@ -356,3 +356,32 @@ fn lexes_comparison_and_logical_operators() {
         ]
     );
 }
+
+#[test]
+fn lexes_if_else_keywords_and_adjacent_idents() {
+    let tokens = lex("if true { 1 } else if false { 2 } else { if_x + else_y }").unwrap();
+    let kinds: Vec<TokenKind> = tokens.into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::If,
+            TokenKind::True,
+            TokenKind::LBrace,
+            TokenKind::IntLit(1),
+            TokenKind::RBrace,
+            TokenKind::Else,
+            TokenKind::If,
+            TokenKind::False,
+            TokenKind::LBrace,
+            TokenKind::IntLit(2),
+            TokenKind::RBrace,
+            TokenKind::Else,
+            TokenKind::LBrace,
+            TokenKind::Ident("if_x".to_string()),
+            TokenKind::Plus,
+            TokenKind::Ident("else_y".to_string()),
+            TokenKind::RBrace,
+            TokenKind::Eof,
+        ]
+    );
+}

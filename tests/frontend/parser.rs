@@ -1007,3 +1007,115 @@ fn parses_full_operator_precedence_ladder_and_overrides() {
         } if matches!(inner.kind, ExprKind::Binary { op: BinaryOp::Eq, .. })
     ));
 }
+
+#[test]
+fn parses_if_else_chains_and_rejects_malformed_if() {
+    let base = parse_source(
+        "\
+fn main(): int {
+    if 10 > 5 {
+        20
+    } else {
+        30
+    }
+}
+",
+    )
+    .unwrap();
+    match &base.functions[0].body.tail.kind {
+        ExprKind::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            assert!(matches!(
+                condition.kind,
+                ExprKind::Binary {
+                    op: BinaryOp::Gt,
+                    ..
+                }
+            ));
+            assert_eq!(then_branch.tail.kind, ExprKind::IntLit(20));
+            assert!(matches!(
+                else_branch.kind,
+                ExprKind::Block(ref b) if b.tail.kind == ExprKind::IntLit(30)
+            ));
+        }
+        other => panic!("expected If expr, got {other:?}"),
+    }
+
+    let chain = parse_source(
+        "\
+fn f(x: int): int {
+    if x < 0 {
+        -1
+    } else if x == 0 {
+        0
+    } else {
+        1
+    }
+}
+",
+    )
+    .unwrap();
+    match &chain.functions[0].body.tail.kind {
+        ExprKind::If { else_branch, .. } => {
+            assert!(matches!(else_branch.kind, ExprKind::If { .. }));
+        }
+        other => panic!("expected If chain, got {other:?}"),
+    }
+
+    for (name, src, expected) in [
+        (
+            "if_missing_else",
+            "fn main(): int { if true { 1 } }",
+            "expected `else`, found `}`",
+        ),
+        (
+            "if_missing_cond",
+            "fn main(): int { if { 1 } else { 2 } }",
+            "expected `{`, found `else`",
+        ),
+        (
+            "if_missing_then_brace",
+            "fn main(): int { if true 1 else { 2 } }",
+            "expected `{`, found integer `1`",
+        ),
+        (
+            "if_missing_else_brace",
+            "fn main(): int { if true { 1 } else 2 }",
+            "expected `{`, found integer `2`",
+        ),
+        (
+            "stray_else",
+            "fn main(): int { else { 1 } }",
+            "expected expression, found `else`",
+        ),
+        (
+            "fn_named_if",
+            "fn if() { 1 }",
+            "expected function name, found `if`",
+        ),
+        (
+            "let_named_else",
+            "fn main() { let else: int = 1\n 0 }",
+            "expected variable name, found `else`",
+        ),
+        (
+            "type_named_true",
+            "fn main() { let x: true = 1\n 0 }",
+            "expected type, found `true`",
+        ),
+        (
+            "ret_type_named_false",
+            "fn main(): false { 1 }",
+            "expected return type, found `false`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
