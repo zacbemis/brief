@@ -84,14 +84,19 @@ fn main(): int {
             "cannot convert `adr(int)` to `ulng`",
         ),
         (
-            "return_adr_unannotated",
+            "return_adr_from_unit_fn",
             "fn f(x: int) { x.adr }\nfn main(): int { 0 }",
-            "cannot return address type `adr(int)` from function",
+            "function `f` expects return type `[]`, got `adr(int)`",
         ),
         (
-            "ret_adr_unannotated",
+            "ret_adr_from_unit_fn",
             "fn f(x: int) { ret x.adr }\nfn main(): int { 0 }",
-            "cannot return address type `adr(int)` from function",
+            "expected `[]`, found `adr(int)`",
+        ),
+        (
+            "return_adr_from_int_fn",
+            "fn f(x: int): int { x.adr }\nfn main(): int { 0 }",
+            "function `f` expects return type `int`, got `adr(int)`",
         ),
         (
             "ref_type_mismatch_from_local",
@@ -268,14 +273,14 @@ fn main(): int {
     );
 
     // Mutually recursive structs are valid when the cycle is broken by a `ref` field,
-    // unannotated functions returning a `ref` binding infer the dereferenced value type,
+    // returning a `ref` binding from a value-returning function copies via auto-deref,
     // and diverging `if` without `else` is allowed in a `ref` context.
     let valid_edges = compile(
         "\
 type A [ b: B ]
 type B [ ref a: A ]
 
-fn read_copy(ref x: int) { x }
+fn read_copy(ref x: int): int { x }
 
 fn main(): int {
     let x: int = 42

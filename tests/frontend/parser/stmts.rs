@@ -533,6 +533,12 @@ fn loops(n: int): int {
     for j: int in 0..=n {
         ret
     }
+    for 0..10 {
+        break
+    }
+    for n..=10 {
+        cont
+    }
     0
 }
 ",
@@ -540,7 +546,7 @@ fn loops(n: int): int {
     .unwrap();
 
     let stmts = &program.functions[0].body.stmts;
-    assert_eq!(stmts.len(), 4);
+    assert_eq!(stmts.len(), 6);
     assert!(matches!(
         &stmts[0],
         Stmt::For {
@@ -561,26 +567,48 @@ fn loops(n: int): int {
         &stmts[2],
         Stmt::For {
             kind: ForKind::Range {
-                var,
-                ty,
+                binding: Some(binding),
                 inclusive: false,
                 ..
             },
             ..
-        } if var == "i" && ty.name == "int"
+        } if binding.var == "i" && binding.ty.name == "int"
     ));
     assert!(matches!(
         &stmts[3],
         Stmt::For {
             kind: ForKind::Range {
-                var,
-                ty,
+                binding: Some(binding),
                 inclusive: true,
                 ..
             },
             body,
             ..
-        } if var == "j" && ty.name == "int" && matches!(&body.stmts[..], [Stmt::Ret { value: None, .. }])
+        } if binding.var == "j"
+            && binding.ty.name == "int"
+            && matches!(&body.stmts[..], [Stmt::Ret { value: None, .. }])
+    ));
+    assert!(matches!(
+        &stmts[4],
+        Stmt::For {
+            kind: ForKind::Range {
+                binding: None,
+                inclusive: false,
+                ..
+            },
+            ..
+        }
+    ));
+    assert!(matches!(
+        &stmts[5],
+        Stmt::For {
+            kind: ForKind::Range {
+                binding: None,
+                inclusive: true,
+                ..
+            },
+            ..
+        }
     ));
 
     for (name, src, expected) in [

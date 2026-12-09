@@ -5,20 +5,20 @@ use brief::types::TypeId;
 use super::check_err;
 
 #[test]
-fn checks_bool_types_inference_and_mismatches() {
+fn checks_bool_types_and_mismatches() {
     let typed = compile(
         "\
 fn is_valid(): bln {
     true
 }
 
-fn inferred_flag() {
+fn other_flag(): bln {
     false
 }
 
 fn main(): int {
     let valid: bln = is_valid()
-    let other: bln = inferred_flag()
+    let other: bln = other_flag()
     valid = other
     0
 }
@@ -44,9 +44,9 @@ fn main(): int {
             "`main` function must return `int`, got `bln`",
         ),
         (
-            "main_inferred_bool",
+            "main_omitted_return_type",
             "fn main() { false }",
-            "`main` function must return `int`, got `bln`",
+            "`main` function must return `int`, got `[]`",
         ),
         (
             "bool_fn_returns_int",
@@ -105,12 +105,12 @@ fn main(): int {
         ),
         (
             "call_bool_param_with_int",
-            "fn f(b: bln) { b }\nfn main(): int { f(1)\n 0 }",
+            "fn f(b: bln): bln { b }\nfn main(): int { f(1)\n 0 }",
             "expected `bln`, found `int`",
         ),
         (
             "call_int_param_with_bool",
-            "fn f(x: int) { x }\nfn main(): int { f(true) }",
+            "fn f(x: int): int { x }\nfn main(): int { f(true) }",
             "expected `int`, found `bln`",
         ),
     ] {
@@ -142,13 +142,13 @@ fn compare(x: int, y: int): bln {
     x == y
 }
 
-fn inferred_eq_bool(a: bln, b: bln) {
+fn eq_bool(a: bln, b: bln): bln {
     a == b && a != !b
 }
 
 fn main(): int {
     let ok: bln = in_range(5, 0, 10) && !is_invalid(5) && invert(false) && compare(3, 3)
-    inferred_eq_bool(ok, true)
+    eq_bool(ok, true)
     0
 }
 ",
@@ -225,13 +225,13 @@ fn main(): int {
 fn checks_all_primitive_types_literals_and_conversions() {
     let typed = compile(
         "\
-fn default_dbl() { 1.5 }
-fn default_chr() { 'A' }
-fn default_str() { \"hi\" }
-fn infer_from_rhs(x: lng) { 1 + x }
-fn infer_if_branch(c: bln, x: flt) { if c { 1.5 } else { x } }
-fn infer_else_if_chain(c1: bln, c2: bln, x: lng) { if c1 { 1 } else if c2 { 2 } else { x } }
-fn infer_tail_from_ret(c: bln) {
+fn default_dbl(): dbl { 1.5 }
+fn default_chr(): chr { 'A' }
+fn default_str(): str { \"hi\" }
+fn infer_from_rhs(x: lng): lng { 1 + x }
+fn infer_if_branch(c: bln, x: flt): flt { if c { 1.5 } else { x } }
+fn infer_else_if_chain(c1: bln, c2: bln, x: lng): lng { if c1 { 1 } else if c2 { 2 } else { x } }
+fn tail_from_ret(c: bln): ulng {
     let x: ulng = 10
     if c { ret x }
     20
@@ -261,7 +261,7 @@ fn main(): int {
     let g2: lng = infer_from_rhs(lng(5000000000)) + infer_else_if_chain(b_id, false, lng(3))
     let g3: lng = (1 + 2) + g2
     let i2: flt = (1.0 + 0.5) * infer_if_branch(b, flt(2.5))
-    let h2: ulng = infer_tail_from_ret(b)
+    let h2: ulng = tail_from_ret(b)
     let u: uint = uint(k)
     let k3: chr = chr(65)
     let u2: ulng = ulng(18446744073709551615)
@@ -490,18 +490,18 @@ fn rejects_invalid_primitive_operations_literals_and_conversions() {
             "`main` function must return `int`, got `uint`",
         ),
         (
-            "main_inferred_dbl",
-            "fn main() { 1.5 }",
+            "main_returns_dbl",
+            "fn main(): dbl { 1.5 }",
             "`main` function must return `int`, got `dbl`",
         ),
         (
-            "main_inferred_chr",
-            "fn main() { 'a' }",
+            "main_returns_chr",
+            "fn main(): chr { 'a' }",
             "`main` function must return `int`, got `chr`",
         ),
         (
-            "main_inferred_str",
-            "fn main() { \"a\" }",
+            "main_returns_str",
+            "fn main(): str { \"a\" }",
             "`main` function must return `int`, got `str`",
         ),
         (

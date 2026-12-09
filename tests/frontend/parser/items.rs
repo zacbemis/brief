@@ -45,7 +45,7 @@ fn rejects_malformed_function_syntax() {
 }
 
 #[test]
-fn parses_function_params_calls_and_inferred_return() {
+fn parses_function_params_calls_and_omitted_return() {
     let program = parse_source(
         "\
 fn add(x: int, y: int) {
@@ -371,6 +371,78 @@ fn main(): int {
             "null_as_var_name",
             "fn main(): int { let null: int = 1\n 0 }",
             "expected variable name, found `null`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn parses_extern_functions_and_rejects_invalid_extern_syntax() {
+    let program = parse_source(
+        "\
+extern fn malloc(size: ulng): ref byt
+extern fn free(ref memory: byt)
+extern fn noop(): []
+
+fn main(): int {
+    0
+}
+",
+    )
+    .unwrap();
+
+    assert_eq!(program.extern_functions.len(), 3);
+    assert_eq!(program.functions.len(), 1);
+
+    let malloc = &program.extern_functions[0];
+    assert_eq!(malloc.name, "malloc");
+    assert_eq!(malloc.params.len(), 1);
+    assert!(!malloc.params[0].is_ref);
+    assert_eq!(malloc.params[0].name, "size");
+    assert_eq!(malloc.params[0].ty.name, "ulng");
+    let malloc_ret = malloc.return_type.as_ref().unwrap();
+    assert!(malloc_ret.is_ref);
+    assert_eq!(malloc_ret.ty.name, "byt");
+
+    let free = &program.extern_functions[1];
+    assert_eq!(free.name, "free");
+    assert!(free.params[0].is_ref);
+    assert_eq!(free.params[0].name, "memory");
+    assert!(free.return_type.is_none());
+
+    let noop = &program.extern_functions[2];
+    assert_eq!(noop.return_type.as_ref().unwrap().ty.name, "[]");
+
+    for (name, src, expected) in [
+        (
+            "extern_with_body",
+            "extern fn foo(): int { 1 }\nfn main(): int { 0 }",
+            "extern function cannot have a body",
+        ),
+        (
+            "extern_missing_fn",
+            "extern type Foo []\nfn main(): int { 0 }",
+            "expected `fn`, found `type`",
+        ),
+        (
+            "extern_unnamed_param",
+            "extern fn foo(int): int\nfn main(): int { 0 }",
+            "expected `:`, found `)`",
+        ),
+        (
+            "extern_inside_block",
+            "fn main(): int { extern fn f()\n 0 }",
+            "expected expression, found `extern`",
+        ),
+        (
+            "extern_as_var_name",
+            "fn main(): int { let extern: int = 1\n 0 }",
+            "expected variable name, found `extern`",
         ),
     ] {
         let err = parse_source(src).unwrap_err();

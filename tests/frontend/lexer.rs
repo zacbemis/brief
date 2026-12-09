@@ -624,8 +624,8 @@ fn lexes_line_comments_ref_and_null() {
     assert!(tokens[6].newline_before);
     assert!(!tokens[1].newline_before);
 
-    // `//` does not break `/` or `/=`.
-    let div_tokens: Vec<TokenKind> = lex("a / b\na /= 2\nnullable adr")
+    // `//` does not break `/` or `/=`; `extern` is a keyword while `external` is an ident.
+    let div_tokens: Vec<TokenKind> = lex("a / b\na /= 2\nnullable adr extern external")
         .unwrap()
         .into_iter()
         .map(|t| t.kind)
@@ -641,6 +641,8 @@ fn lexes_line_comments_ref_and_null() {
             TokenKind::IntLit(2),
             TokenKind::Ident("nullable".to_string()),
             TokenKind::Ident("adr".to_string()),
+            TokenKind::Extern,
+            TokenKind::Ident("external".to_string()),
             TokenKind::Eof,
         ]
     );

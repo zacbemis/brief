@@ -134,69 +134,95 @@ fn checks_variable_scoping_and_errors() {
 }
 
 #[test]
-fn checks_functions_calls_and_return_inference() {
-    // Forward call with inferred return type succeeds.
-    let typed =
-        compile("fn main() {\n    add(10, 20)\n}\nfn add(x: int, y: int) {\n    x + y\n}\n")
-            .unwrap();
-    assert_eq!(typed.functions.len(), 2);
-    assert_eq!(typed.functions[1].params.len(), 2);
+fn checks_functions_calls_and_return_types() {
+    // Forward calls and both omitted and explicit `: []` unit return types succeed.
+    let typed = compile(
+        "\
+fn main(): int {
+    noop()
+    noop_explicit()
+    add(10, 20)
+}
+fn noop() {
+    let z: int = 1
+}
+fn noop_explicit(): [] {
+    ret
+}
+fn add(x: int, y: int): int {
+    x + y
+}
+",
+    )
+    .unwrap();
+    assert_eq!(typed.functions.len(), 4);
+    assert_eq!(typed.functions[0].return_type, TypeId::INT);
+    assert_eq!(typed.functions[1].return_type, TypeId::UNIT);
+    assert_eq!(typed.functions[2].return_type, TypeId::UNIT);
+    assert_eq!(typed.functions[3].return_type, TypeId::INT);
+    assert_eq!(typed.functions[3].params.len(), 2);
 
-    // Explicit return type allows recursive calls to type-check.
+    // Explicit return types allow direct and mutual recursion.
     assert!(
-        compile("fn loop_fn(x: int): int {\n    loop_fn(x)\n}\nfn main() {\n    1\n}\n").is_ok()
+        compile("fn loop_fn(x: int): int {\n    loop_fn(x)\n}\nfn main(): int {\n    1\n}\n")
+            .is_ok()
     );
 
     for (name, src, expected) in [
         (
             "dup_param",
-            "fn add(x: int, x: int) { x }\nfn main() { 1 }",
+            "fn add(x: int, x: int): int { x }\nfn main(): int { 1 }",
             "duplicate parameter `x` in function `add`",
         ),
         (
             "unknown_param_type",
-            "fn add(x: nope) { 1 }\nfn main() { 1 }",
+            "fn add(x: nope): int { 1 }\nfn main(): int { 1 }",
             "unknown type `nope`",
         ),
         (
             "main_with_params",
-            "fn main(x: int) { x }",
+            "fn main(x: int): int { x }",
             "`main` function cannot take parameters",
         ),
         (
+            "main_omitted_return_type",
+            "fn main() { 1 }",
+            "`main` function must return `int`, got `[]`",
+        ),
+        (
+            "omitted_return_type_with_tail_value",
+            "fn add(x: int, y: int) { x + y }\nfn main(): int { 0 }",
+            "function `add` expects return type `[]`, got `int`",
+        ),
+        (
+            "omitted_return_type_with_ret_value",
+            "fn f() { ret 1 }\nfn main(): int { 0 }",
+            "expected `[]`, found `int`",
+        ),
+        (
             "shadow_param_same_scope",
-            "fn f(x: int) {\n    let x: int = 1\n    x\n}\nfn main() { f(2) }",
+            "fn f(x: int): int {\n    let x: int = 1\n    x\n}\nfn main(): int { f(2) }",
             "duplicate variable `x` in the same scope",
         ),
         (
             "undef_fn",
-            "fn main() { missing(1) }",
+            "fn main(): int { missing(1) }",
             "undefined function `missing`",
         ),
         (
             "too_few_args",
-            "fn add(x: int, y: int) { x + y }\nfn main() { add(1) }",
+            "fn add(x: int, y: int): int { x + y }\nfn main(): int { add(1) }",
             "function `add` expects 2 argument(s), got 1",
         ),
         (
             "too_many_args",
-            "fn add(x: int, y: int) { x + y }\nfn main() { add(1, 2, 3) }",
+            "fn add(x: int, y: int): int { x + y }\nfn main(): int { add(1, 2, 3) }",
             "function `add` expects 2 argument(s), got 3",
         ),
         (
             "call_local_var",
-            "fn add(x: int) { x }\nfn main() {\n    let add: int = 5\n    add(1)\n}",
+            "fn add(x: int): int { x }\nfn main(): int {\n    let add: int = 5\n    add(1)\n}",
             "cannot call local variable `add` as a function",
-        ),
-        (
-            "unannotated_recursion",
-            "fn f(x: int) { f(x) }\nfn main() { 1 }",
-            "cannot infer return type of recursive function `f`",
-        ),
-        (
-            "unannotated_mutual_recursion",
-            "fn a(x: int) { b(x) }\nfn b(x: int) { a(x) }\nfn main() { 1 }",
-            "cannot infer return type of recursive function `a`",
         ),
     ] {
         let err = check_err(src);
@@ -208,39 +234,226 @@ fn checks_functions_calls_and_return_inference() {
 }
 
 #[test]
-fn checks_inference_graphs_and_dead_function_errors() {
-    // Diamond DAG and 3-cycle with one explicit return type both check cleanly.
+fn checks_call_graphs_and_dead_function_errors() {
+    // Diamond DAG and 3-cycle check cleanly with explicit return types.
     let typed = compile(
         "\
-fn main() { a(1) + b(2) }
-fn a(x: int) { leaf(x) + 1 }
-fn b(x: int) { leaf(x) + 2 }
-fn leaf(x: int) { x }
-fn c1(x: int) { c2(x) }
+fn main(): int { a(1) + b(2) }
+fn a(x: int): int { leaf(x) + 1 }
+fn b(x: int): int { leaf(x) + 2 }
+fn leaf(x: int): int { x }
+fn c1(x: int): int { c2(x) }
 fn c2(x: int): int { c3(x) }
-fn c3(x: int) { c1(x) }
+fn c3(x: int): int { c1(x) }
 ",
     )
     .unwrap();
     assert_eq!(typed.functions.len(), 7);
     assert!(typed.functions.iter().all(|f| f.return_type == TypeId::INT));
 
-    // Uncalled functions with errors and unannotated 3-cycles still fail semantic analysis.
+    // Uncalled functions with errors still fail semantic analysis.
     for (name, src, expected) in [
         (
-            "three_cycle_unannotated",
-            "fn a(x: int) { b(x) }\nfn b(x: int) { c(x) }\nfn c(x: int) { a(x) }\nfn main() { 0 }",
-            "cannot infer return type of recursive function",
-        ),
-        (
             "dead_fn_undef_var",
-            "fn dead() { nope }\nfn main() { 0 }",
+            "fn dead() { nope }\nfn main(): int { 0 }",
             "undefined variable `nope`",
         ),
         (
             "param_shadows_self_fn_call",
-            "fn f(f: int): int { f(1) }\nfn main() { 0 }",
+            "fn f(f: int): int { f(1) }\nfn main(): int { 0 }",
             "cannot call local variable `f` as a function",
+        ),
+        (
+            "assign_to_call_result",
+            "fn id(x: int): int { x }\nfn main(): int { id(1) = 2\n 0 }",
+            "invalid assignment target",
+        ),
+        (
+            "local_main_shadows_main_call",
+            "fn main(): int { let main: int = 1\n main() }",
+            "cannot call local variable `main` as a function",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn checks_extern_functions_and_ffi_type_restrictions() {
+    let typed = compile(
+        "\
+extern fn all_prims(
+    a: byt, b: bln, c: sht, d: usht, e: int, f: uint,
+    g: lng, h: ulng, i: flt, j: dbl, k: chr, ref p: Point
+): ref byt
+extern fn void_omitted(ref mem: byt)
+extern fn void_explicit(): []
+extern fn unused_symbol(x: int): bln
+
+fn main(): int {
+    let pt: Point = Point[1, 2]
+    ref mem: byt = all_prims(1, true, -2, 3, -4, 5, -6, 7, 1.5, 2.5, 'a', pt)
+    void_omitted(mem)
+    void_omitted(null)
+    void_explicit()
+    forward_extern(10)
+}
+
+extern fn forward_extern(x: int): int
+type Point [ x: int, y: int ]
+",
+    )
+    .unwrap();
+
+    assert_eq!(typed.extern_functions.len(), 5);
+    assert_eq!(typed.extern_functions[1].return_type, TypeId::UNIT);
+    assert_eq!(typed.extern_functions[2].return_type, TypeId::UNIT);
+    assert_eq!(typed.extern_functions[4].return_type, TypeId::INT);
+
+    for (name, src, expected) in [
+        (
+            "extern_main",
+            "extern fn main(): int\n",
+            "cannot declare `main` as `extern`",
+        ),
+        (
+            "extern_main_with_defined_main",
+            "extern fn main(): int\nfn main(): int { 0 }",
+            "cannot declare `main` as `extern`",
+        ),
+        (
+            "extern_reserved_brief_fn_prefix",
+            "extern fn __brief_fn_foo(): int\nfn main(): int { 0 }",
+            "cannot declare `extern` function with reserved `__brief_` prefix",
+        ),
+        (
+            "extern_reserved_brief_rt_prefix",
+            "extern fn __brief_rt_str_eq(): int\nfn main(): int { 0 }",
+            "cannot declare `extern` function with reserved `__brief_` prefix",
+        ),
+        (
+            "extern_reserved_brief_str_prefix",
+            "extern fn __brief_str_0(): int\nfn main(): int { 0 }",
+            "cannot declare `extern` function with reserved `__brief_` prefix",
+        ),
+        (
+            "duplicate_extern_and_extern",
+            "extern fn foo()\nextern fn foo()\nfn main(): int { 0 }",
+            "duplicate function `foo`",
+        ),
+        (
+            "duplicate_extern_and_fn",
+            "extern fn foo()\nfn foo() {}\nfn main(): int { 0 }",
+            "duplicate function `foo`",
+        ),
+        (
+            "duplicate_extern_param",
+            "extern fn foo(x: int, x: int)\nfn main(): int { 0 }",
+            "duplicate parameter `x` in function `foo`",
+        ),
+        (
+            "extern_primitive_name",
+            "extern fn int()\nfn main(): int { 0 }",
+            "cannot define function with primitive type name `int`",
+        ),
+        (
+            "extern_type_name",
+            "type Box[v: int]\nextern fn Box()\nfn main(): int { 0 }",
+            "cannot define function with type name `Box`",
+        ),
+        (
+            "extern_str_param",
+            "extern fn puts(s: str): int\nfn main(): int { 0 }",
+            "type `str` is not allowed in `extern` function signatures",
+        ),
+        (
+            "extern_str_return",
+            "extern fn get(): str\nfn main(): int { 0 }",
+            "type `str` is not allowed in `extern` function signatures",
+        ),
+        (
+            "extern_ref_str_param",
+            "extern fn puts(ref s: str): int\nfn main(): int { 0 }",
+            "type `ref str` is not allowed in `extern` function signatures",
+        ),
+        (
+            "extern_ref_str_return",
+            "extern fn get(): ref str\nfn main(): int { 0 }",
+            "type `ref str` is not allowed in `extern` function signatures",
+        ),
+        (
+            "extern_unit_param",
+            "extern fn foo(u: [])\nfn main(): int { 0 }",
+            "zero-sized type `[]` is not allowed as an `extern` parameter",
+        ),
+        (
+            "extern_empty_struct_param",
+            "type Empty[]\nextern fn foo(e: Empty)\nfn main(): int { 0 }",
+            "zero-sized type `Empty` is not allowed as an `extern` parameter",
+        ),
+        (
+            "extern_empty_struct_return",
+            "type Empty[]\nextern fn foo(): Empty\nfn main(): int { 0 }",
+            "zero-sized type `Empty` is not allowed in `extern` function signatures",
+        ),
+        (
+            "extern_transitive_zero_sized_param",
+            "type Empty[]\ntype Wrap[e: Empty]\nextern fn foo(w: Wrap)\nfn main(): int { 0 }",
+            "zero-sized type `Wrap` is not allowed as an `extern` parameter",
+        ),
+        (
+            "extern_transitive_zero_sized_ref_param",
+            "type Empty[]\ntype Wrap[e: Empty]\nextern fn foo(ref w: Wrap)\nfn main(): int { 0 }",
+            "cannot create reference to zero-sized type `Wrap`",
+        ),
+        (
+            "extern_unknown_param_type",
+            "extern fn foo(x: Missing)\nfn main(): int { 0 }",
+            "unknown type `Missing`",
+        ),
+        (
+            "extern_ref_pointee_mismatch",
+            "extern fn free(ref p: byt)\nfn main(): int { let x: int = 1\n free(x)\n 0 }",
+            "expected `ref byt`, found `ref int`",
+        ),
+        (
+            "extern_shadowed_by_local_call",
+            "extern fn malloc(size: ulng): ref byt\nfn main(): int { let malloc: int = 1\n malloc(4)\n 0 }",
+            "cannot call local variable `malloc` as a function",
+        ),
+        (
+            "extern_unsigned_arg_negative",
+            "extern fn malloc(size: ulng): ref byt\nfn main(): int { ref p: byt = malloc(-1)\n 0 }",
+            "cannot apply unary `-` to unsigned type `ulng`",
+        ),
+        (
+            "extern_ref_unit_param",
+            "extern fn foo(ref u: [])\nfn main(): int { 0 }",
+            "cannot create reference to zero-sized type `[]`",
+        ),
+        (
+            "extern_record_by_value_param",
+            "type Point[x: int, y: int]\nextern fn foo(p: Point)\nfn main(): int { 0 }",
+            "record type `Point` cannot be passed by value in `extern` function signatures; use `ref Point` instead",
+        ),
+        (
+            "extern_record_by_value_return",
+            "type Point[x: int, y: int]\nextern fn foo(): Point\nfn main(): int { 0 }",
+            "record type `Point` cannot be returned by value in `extern` function signatures; use `ref Point` instead",
+        ),
+        (
+            "extern_wrong_arity",
+            "extern fn abs(n: int): int\nfn main(): int { abs(1, 2) }",
+            "function `abs` expects 1 argument(s), got 2",
+        ),
+        (
+            "extern_ref_param_temporary",
+            "extern fn free(ref p: byt)\nfn main(): int { free(1 + 2)\n 0 }",
+            "cannot create reference to temporary value",
         ),
     ] {
         let err = check_err(src);

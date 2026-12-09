@@ -156,7 +156,7 @@ fn validates_paired_delimiters() {
         (
             "extra_rbrace",
             "fn main(): int { 1 + 2 } }",
-            "expected `fn` or `type`, found `}`",
+            "expected `fn`, `extern`, or `type`, found `}`",
         ),
         ("missing_lbrace", "fn main(): int 1 }", "expected `{`"),
         (

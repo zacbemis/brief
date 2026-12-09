@@ -7,11 +7,11 @@ use super::check_err;
 fn checks_if_else_types_scoping_and_errors() {
     let typed = compile(
         "\
-fn pick(flag: bln) {
+fn pick(flag: bln): int {
     if flag { 1 } else { 2 }
 }
 
-fn negate_if(flag: bln) {
+fn negate_if(flag: bln): bln {
     if flag { false } else { true }
 }
 
@@ -127,9 +127,9 @@ fn main(): int {
             "undefined variable `a`",
         ),
         (
-            "unannotated_recursive_if",
-            "fn fact(n: int) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nfn main(): int { fact(5) }",
-            "cannot infer return type of recursive function `fact`",
+            "omitted_return_type_non_unit_if",
+            "fn fact(n: int) { if n <= 1 { 1 } else { 2 } }\nfn main(): int { 0 }",
+            "function `fact` expects return type `[]`, got `int`",
         ),
     ] {
         let err = check_err(src);
@@ -158,7 +158,7 @@ fn inf_ret(): int {
     }
 }
 
-fn inferred_with_ret(x: int) {
+fn early_with_tail(x: int): int {
     if x > 0 {
         ret 10
     }
@@ -186,7 +186,7 @@ fn main(): int {
         sum += j
     }
     unit_early(true)
-    sum + early(1) + inf_ret() + inferred_with_ret(0)
+    sum + early(1) + inf_ret() + early_with_tail(0)
 }
 ",
     )
@@ -239,6 +239,26 @@ fn main(): int {
             "duplicate variable `i` in the same scope",
         ),
         (
+            "for_anon_range_float_bounds",
+            "fn main(): int { for 1.0..5.0 { }\n 0 }",
+            "range bounds must be an integer type, found `dbl`",
+        ),
+        (
+            "for_anon_range_bool_bounds",
+            "fn main(): int { for true..false { }\n 0 }",
+            "range bounds must be an integer type, found `bln`",
+        ),
+        (
+            "for_anon_range_mismatched_int_bounds",
+            "fn main(): int { let a: int = 0\n let b: lng = 10\n for a..b { }\n 0 }",
+            "expected `int`, found `lng`",
+        ),
+        (
+            "for_anon_range_untyped_neg_with_unsigned_end",
+            "fn main(): int { let n: ulng = 5\n for -1..n { }\n 0 }",
+            "cannot apply unary `-` to unsigned type `ulng`",
+        ),
+        (
             "ret_wrong_type",
             "fn main(): int { ret true }",
             "expected `int`, found `bln`",
@@ -254,9 +274,9 @@ fn main(): int {
             "expected `[]`, found `int`",
         ),
         (
-            "inferred_ret_mismatch",
-            "fn f(x: int) { if x > 0 { ret true }\n 0 }\nfn main(): int { 0 }",
-            "expected `bln`, found `int`",
+            "val_ret_in_omitted_unit_fn",
+            "fn f(x: int) { if x > 0 { ret true } }\nfn main(): int { 0 }",
+            "expected `[]`, found `bln`",
         ),
         (
             "non_exhaustive_ret",
@@ -268,6 +288,46 @@ fn main(): int {
             "fn f(): int { for { break } }\nfn main(): int { f() }",
             "function `f` expects return type `int`, got `[]`",
         ),
+        (
+            "break_in_for_cond_outside_loop",
+            "fn main(): int { for ({ break }) {}\n 0 }",
+            "`break` outside of a loop",
+        ),
+        (
+            "cont_in_for_cond_outside_loop",
+            "fn main(): int { for ({ cont }) {}\n 0 }",
+            "`cont` outside of a loop",
+        ),
+        (
+            "break_in_range_bound_outside_loop",
+            "fn main(): int { for i: int in 0..({ break }) {}\n 0 }",
+            "`break` outside of a loop",
+        ),
+        (
+            "break_in_callee_does_not_escape_to_caller_loop",
+            "fn helper(): [] { break }\nfn main(): int { for i: int in 0..5 { helper() }\n 0 }",
+            "`break` outside of a loop",
+        ),
+        (
+            "non_exhaustive_range_loop_ret",
+            "fn f(): int { for i: int in 0..10 { ret i } }\nfn main(): int { f() }",
+            "function `f` expects return type `int`, got `[]`",
+        ),
+        (
+            "non_exhaustive_cond_loop_ret",
+            "fn f(): int { for true { ret 1 } }\nfn main(): int { f() }",
+            "function `f` expects return type `int`, got `[]`",
+        ),
+        (
+            "dead_code_after_ret_still_typechecked",
+            "fn main(): int { ret 1\n nope }",
+            "undefined variable `nope`",
+        ),
+        (
+            "dead_code_after_break_still_typechecked",
+            "fn main(): int { for { break\n 1 + true }\n 0 }",
+            "expected `int`, found `bln`",
+        ),
     ] {
         let err = check_err(src);
         assert!(
@@ -278,7 +338,7 @@ fn main(): int {
 }
 
 #[test]
-fn never_propagation_dead_break_and_inference_depth() {
+fn never_propagation_and_dead_break() {
     // Ill-typed operations combined with diverging `never` operands must still be rejected.
     for (name, src, expected) in [
         (
@@ -361,16 +421,4 @@ fn never_propagation_dead_break_and_inference_depth() {
     ] {
         compile(src).unwrap_or_else(|e| panic!("case `{name}` failed: {}", e.message));
     }
-
-    // Deep chain of unannotated functions must fail cleanly rather than stack-overflow.
-    let mut chain = String::new();
-    for i in 0..80 {
-        chain.push_str(&format!("fn f{i}() {{ f{}() }}\n", i + 1));
-    }
-    chain.push_str("fn f80(): int { 0 }\nfn main(): int { f0() }\n");
-    let err = check_err(&chain);
-    assert!(
-        err.contains("inference depth limit exceeded"),
-        "unexpected err: {err}"
-    );
 }
