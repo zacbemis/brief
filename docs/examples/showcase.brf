@@ -1,0 +1,74 @@
+type Point [
+    x: int
+    y: int
+]
+
+type Triple [
+    first: int
+    second: int
+    third: int
+]
+
+type Node [
+    value: int
+    ref next: Node
+]
+
+fn dot(a: Point, b: Point): int {
+    a.x * b.x + a.y * b.y
+}
+
+fn scale_point(ref p: Point, factor: int) {
+    p.x *= factor
+    p.y *= factor
+}
+
+fn pick_max(ref a: int, ref b: int): ref int {
+    if a >= b {
+        a
+    } else {
+        b
+    }
+}
+
+fn sum_list(ref head: Node): int {
+    let total: int = 0
+    ref cur: Node = head
+    for cur.adr != null {
+        total += cur.value
+        cur.adr = cur.next.adr
+    }
+    total
+}
+
+fn main(): int {
+    let p: Point = Point[2, 3]
+    scale_point(p, 2)
+    let d: int = dot(p, Point[1, 2])
+
+    let n3: Node = Node[5, null]
+    let n2: Node = Node[3, n3]
+    let n1: Node = Node[2, n2]
+    let list_sum: int = sum_list(n1)
+
+    let nums: Triple = Triple[1, 4, 5]
+    ref ptr: int = nums.first
+    let triple_sum: int = 0
+    for 0..3 {
+        triple_sum += ptr
+        ptr.adr += 1
+    }
+
+    let lo: int = 1
+    let hi: int = 4
+    pick_max(lo, hi) += 2
+
+    let label: str = "brief"
+    let ok: bln = label == "brief" && 'b' != 'B' && int(1.9) == 1
+
+    if ok {
+        d + list_sum + triple_sum + hi
+    } else {
+        1
+    }
+}

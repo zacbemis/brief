@@ -225,3 +225,19 @@ fn pick(ref a: int, ref b: int): ref int {
     }
     b
 }
+
+extern fn malloc(size: ulng): ref byt
+extern fn free(ref memory: byt)
+
+fn main(): int {
+    ref memory: byt = malloc(10)
+
+    if memory.adr == null {
+        ret 1
+    }
+
+    memory = 65
+    free(memory)
+
+    0
+}
