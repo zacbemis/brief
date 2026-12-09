@@ -51,28 +51,28 @@ fn main(): int {
     multiply(add(2, 3), add(4, 5))
 }
 
-fn is_valid(): bool {
+fn is_valid(): bln {
     true
 }
 
 fn main(): int {
-    let valid: bool = is_valid()
+    let valid: bln = is_valid()
     0
 }
 
-fn in_range(x: int, min: int, max: int): bool {
+fn in_range(x: int, min: int, max: int): bln {
     x >= min && x <= max
 }
 
-fn is_invalid(x: int): bool {
+fn is_invalid(x: int): bln {
     x < 0 || x > 100
 }
 
-fn invert(x: bool): bool {
+fn invert(x: bln): bln {
     !x
 }
 
-fn compare(x: int, y: int): bool {
+fn compare(x: int, y: int): bln {
     x == y
 }
 
