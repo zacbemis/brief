@@ -4,7 +4,7 @@ use crate::sema::scope::FunctionScope;
 use crate::sema::typed::{
     TypedAssignOp, TypedBlock, TypedExpr, TypedExprKind, TypedForKind, TypedStmt,
 };
-use crate::syntax::ast::{AssignOp, AssignTarget, Block, Expr, ForKind, Stmt};
+use crate::syntax::ast::{AssignOp, AssignTarget, Block, Expr, ExprKind, ForKind, Stmt};
 use crate::types::TypeId;
 
 impl Checker<'_> {
@@ -16,17 +16,27 @@ impl Checker<'_> {
         reachable: bool,
     ) -> Result<TypedBlock, CompileError> {
         fn_scope.push_scope();
-        let result = self.check_block_body(fn_scope, block, expected, false, reachable);
+        let result = self.check_block_body(fn_scope, block, expected, reachable);
         fn_scope.pop_scope();
         result
     }
 
-    pub(super) fn check_block_body(
+    fn check_discarded_block(
         &mut self,
         fn_scope: &mut FunctionScope,
         block: &Block,
-        expected: Option<TypeId>,
-        is_fn_body: bool,
+        reachable: bool,
+    ) -> Result<TypedBlock, CompileError> {
+        fn_scope.push_scope();
+        let result = self.check_discarded_block_body(fn_scope, block, reachable);
+        fn_scope.pop_scope();
+        result
+    }
+
+    fn check_discarded_block_body(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        block: &Block,
         reachable: bool,
     ) -> Result<TypedBlock, CompileError> {
         let mut stmts = Vec::with_capacity(block.stmts.len());
@@ -39,15 +49,70 @@ impl Checker<'_> {
             }
             stmts.push(typed_stmt);
         }
-        let tail_expected = if is_fn_body {
-            expected.or(fn_scope.inferred_return)
-        } else {
-            expected
-        };
         let (tail, ty) = match &block.tail {
             Some(expr) => {
-                let typed =
-                    self.check_expr(fn_scope, expr, tail_expected, reachable && !diverged)?;
+                let typed = self.check_discarded_expr(fn_scope, expr, reachable && !diverged)?;
+                let ty = if diverged { TypeId::NEVER } else { typed.ty };
+                (Some(Box::new(typed)), ty)
+            }
+            None => (
+                None,
+                if diverged {
+                    TypeId::NEVER
+                } else {
+                    TypeId::UNIT
+                },
+            ),
+        };
+        Ok(TypedBlock { stmts, tail, ty })
+    }
+
+    fn check_discarded_expr(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        expr: &Expr,
+        reachable: bool,
+    ) -> Result<TypedExpr, CompileError> {
+        // Discarded expressions (statement lines and `for`-loop body tails) must not
+        // auto-dereference `ref` calls or `ref` locals, since the target pointer may be `null`.
+        match &expr.kind {
+            ExprKind::Call {
+                callee,
+                callee_span,
+                args,
+            } => self.check_call_raw(fn_scope, callee, *callee_span, args, expr.span, reachable),
+            ExprKind::Ident(name) => {
+                let (id, ty) = fn_scope.resolve_local(name, expr.span)?;
+                Ok(TypedExpr {
+                    kind: TypedExprKind::Local(id),
+                    ty,
+                })
+            }
+            ExprKind::Grouping(inner) => self.check_discarded_expr(fn_scope, inner, reachable),
+            _ => self.check_expr(fn_scope, expr, None, reachable),
+        }
+    }
+
+    pub(super) fn check_block_body(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        block: &Block,
+        expected: Option<TypeId>,
+        reachable: bool,
+    ) -> Result<TypedBlock, CompileError> {
+        let mut stmts = Vec::with_capacity(block.stmts.len());
+        let mut diverged = false;
+        for stmt in &block.stmts {
+            let (typed_stmt, stmt_diverges) =
+                self.check_stmt(fn_scope, stmt, reachable && !diverged)?;
+            if stmt_diverges {
+                diverged = true;
+            }
+            stmts.push(typed_stmt);
+        }
+        let (tail, ty) = match &block.tail {
+            Some(expr) => {
+                let typed = self.check_expr(fn_scope, expr, expected, reachable && !diverged)?;
                 let ty = if diverged { TypeId::NEVER } else { typed.ty };
                 (Some(Box::new(typed)), ty)
             }
@@ -105,7 +170,7 @@ impl Checker<'_> {
             Stmt::For { kind, body, .. } => match kind {
                 ForKind::Infinite => {
                     fn_scope.loop_breaks.push(false);
-                    let typed_body = self.check_block(fn_scope, body, None, reachable)?;
+                    let typed_body = self.check_discarded_block(fn_scope, body, reachable)?;
                     let broke = fn_scope.loop_breaks.pop().expect("loop break frame");
                     Ok((
                         TypedStmt::For {
@@ -122,7 +187,7 @@ impl Checker<'_> {
                     let cond_diverges = typed_cond.ty == TypeId::NEVER;
                     fn_scope.loop_breaks.push(false);
                     let typed_body =
-                        self.check_block(fn_scope, body, None, reachable && !cond_diverges)?;
+                        self.check_discarded_block(fn_scope, body, reachable && !cond_diverges)?;
                     let _ = fn_scope.loop_breaks.pop();
                     Ok((
                         TypedStmt::For {
@@ -133,45 +198,113 @@ impl Checker<'_> {
                     ))
                 }
                 ForKind::Range {
-                    var,
-                    var_span,
-                    ty,
+                    binding,
                     start,
                     end,
                     inclusive,
                 } => {
-                    let declared_ty = self.resolve_type(ty)?;
-                    let declared_type = self.types.get(declared_ty);
-                    if !declared_type.is_int() {
-                        return Err(CompileError::new(
-                            format!(
-                                "range loop variable must be an integer type, found `{declared_type}`"
-                            ),
-                            ty.span,
-                        ));
-                    }
-                    // Check range bounds in the outer scope before binding the loop variable.
-                    let typed_start =
-                        self.check_expr(fn_scope, start, Some(declared_ty), reachable)?;
-                    self.expect_type(typed_start.ty, declared_ty, start.span)?;
-                    let start_diverges = typed_start.ty == TypeId::NEVER;
-                    let typed_end = self.check_expr(
-                        fn_scope,
-                        end,
-                        Some(declared_ty),
-                        reachable && !start_diverges,
-                    )?;
-                    self.expect_type(typed_end.ty, declared_ty, end.span)?;
-                    let bounds_diverge = start_diverges || typed_end.ty == TypeId::NEVER;
+                    let (typed_start, typed_end, loop_ty, bounds_diverge) = match binding {
+                        Some(binding) => {
+                            let declared_ty = self.resolve_type(&binding.ty)?;
+                            let declared_type = self.types.get(declared_ty);
+                            if !declared_type.is_int() {
+                                return Err(CompileError::new(
+                                    format!(
+                                        "range loop variable must be an integer type, found `{declared_type}`"
+                                    ),
+                                    binding.ty.span,
+                                ));
+                            }
+                            // Check range bounds in the outer scope before binding the loop variable.
+                            let typed_start =
+                                self.check_expr(fn_scope, start, Some(declared_ty), reachable)?;
+                            self.expect_type(typed_start.ty, declared_ty, start.span)?;
+                            let start_diverges = typed_start.ty == TypeId::NEVER;
+                            let typed_end = self.check_expr(
+                                fn_scope,
+                                end,
+                                Some(declared_ty),
+                                reachable && !start_diverges,
+                            )?;
+                            self.expect_type(typed_end.ty, declared_ty, end.span)?;
+                            let bounds_diverge = start_diverges || typed_end.ty == TypeId::NEVER;
+                            (typed_start, typed_end, declared_ty, bounds_diverge)
+                        }
+                        None => {
+                            let (typed_start, typed_end) = if fn_scope.is_untyped_numeric(start)
+                                && !fn_scope.is_untyped_numeric(end)
+                            {
+                                let te = self.check_expr(fn_scope, end, None, reachable)?;
+                                let hint = (te.ty != TypeId::NEVER
+                                    && self.types.get(te.ty).is_int())
+                                .then_some(te.ty);
+                                let ts = self.check_expr(fn_scope, start, hint, reachable)?;
+                                (ts, te)
+                            } else {
+                                let ts = self.check_expr(fn_scope, start, None, reachable)?;
+                                let start_diverges = ts.ty == TypeId::NEVER;
+                                let hint = (!start_diverges && self.types.get(ts.ty).is_int())
+                                    .then_some(ts.ty);
+                                let te = self.check_expr(
+                                    fn_scope,
+                                    end,
+                                    hint,
+                                    reachable && !start_diverges,
+                                )?;
+                                (ts, te)
+                            };
+
+                            if typed_start.ty != TypeId::NEVER
+                                && !self.types.get(typed_start.ty).is_int()
+                            {
+                                return Err(CompileError::new(
+                                    format!(
+                                        "range bounds must be an integer type, found `{}`",
+                                        self.types.display(typed_start.ty)
+                                    ),
+                                    start.span,
+                                ));
+                            }
+                            if typed_end.ty != TypeId::NEVER {
+                                if typed_start.ty == TypeId::NEVER {
+                                    if !self.types.get(typed_end.ty).is_int() {
+                                        return Err(CompileError::new(
+                                            format!(
+                                                "range bounds must be an integer type, found `{}`",
+                                                self.types.display(typed_end.ty)
+                                            ),
+                                            end.span,
+                                        ));
+                                    }
+                                } else {
+                                    self.expect_type(typed_end.ty, typed_start.ty, end.span)?;
+                                }
+                            }
+
+                            let bounds_diverge =
+                                typed_start.ty == TypeId::NEVER || typed_end.ty == TypeId::NEVER;
+                            let loop_ty = if typed_start.ty != TypeId::NEVER {
+                                typed_start.ty
+                            } else if typed_end.ty != TypeId::NEVER {
+                                typed_end.ty
+                            } else {
+                                TypeId::INT
+                            };
+                            (typed_start, typed_end, loop_ty, bounds_diverge)
+                        }
+                    };
 
                     fn_scope.push_scope();
-                    let var_local = fn_scope.define_local(var, declared_ty, *var_span)?;
+                    let var_local = match binding {
+                        Some(binding) => {
+                            fn_scope.define_local(&binding.var, loop_ty, binding.var_span)?
+                        }
+                        None => fn_scope.define_hidden_local(loop_ty),
+                    };
                     fn_scope.loop_breaks.push(false);
-                    let body_result = self.check_block_body(
+                    let body_result = self.check_discarded_block_body(
                         fn_scope,
                         body,
-                        None,
-                        false,
                         reachable && !bounds_diverge,
                     );
                     let _ = fn_scope.loop_breaks.pop();
@@ -208,7 +341,7 @@ impl Checker<'_> {
                 Ok((TypedStmt::Cont, true))
             }
             Stmt::Ret { value, span } => {
-                let ret_hint = fn_scope.expected_return.or(fn_scope.inferred_return);
+                let ret_hint = Some(fn_scope.expected_return);
                 let (typed_value, ret_ty, ret_span) = match value {
                     Some(expr) => {
                         let typed = self.check_expr(fn_scope, expr, ret_hint, reachable)?;
@@ -218,27 +351,12 @@ impl Checker<'_> {
                     None => (None, TypeId::UNIT, *span),
                 };
 
-                if let Some(expected) = fn_scope.expected_return {
-                    self.expect_type(ret_ty, expected, ret_span)?;
-                } else if let Some(inferred) = fn_scope.inferred_return {
-                    self.expect_type(ret_ty, inferred, ret_span)?;
-                } else if ret_ty != TypeId::NEVER {
-                    if self.types.as_adr(ret_ty).is_some() {
-                        return Err(CompileError::new(
-                            format!(
-                                "cannot return address type `{}` from function; use an explicit `ref` return type",
-                                self.types.display(ret_ty)
-                            ),
-                            ret_span,
-                        ));
-                    }
-                    fn_scope.inferred_return = Some(ret_ty);
-                }
+                self.expect_type(ret_ty, fn_scope.expected_return, ret_span)?;
 
                 Ok((TypedStmt::Ret(typed_value), true))
             }
             Stmt::Expr(expr) => {
-                let typed = self.check_expr(fn_scope, expr, None, reachable)?;
+                let typed = self.check_discarded_expr(fn_scope, expr, reachable)?;
                 let diverges = typed.ty == TypeId::NEVER;
                 Ok((TypedStmt::Expr(typed), diverges))
             }

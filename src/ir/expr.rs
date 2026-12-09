@@ -3,7 +3,7 @@ use crate::ir::inst::{IrBinOp, IrInst, IrTerminator, IrValue};
 use crate::sema::{
     TypedBinaryOp, TypedExpr, TypedExprKind, TypedLogicalOp, TypedPtrOp, TypedUnaryOp,
 };
-use crate::types::TypeId;
+use crate::types::{Callee, TypeId};
 
 impl FunctionLowerer<'_> {
     /// Lowers an expression when no subsequent evaluation can mutate an aggregate local
@@ -102,7 +102,12 @@ impl FunctionLowerer<'_> {
                         callee: *callee,
                         args: lowered_args,
                     });
-                    IrValue::Temp(dst)
+                    let result = IrValue::Temp(dst);
+                    if matches!(callee, Callee::Extern(_)) {
+                        self.normalize_extern_return(result, expr.ty)
+                    } else {
+                        result
+                    }
                 }
             }
             TypedExprKind::StructLit { ty, fields } => {

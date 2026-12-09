@@ -1,4 +1,4 @@
-use crate::types::{FuncId, LocalId, TypeId, TypeTable};
+use crate::types::{Callee, ExternFuncId, FuncId, LocalId, TypeId, TypeTable};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TempId(pub u32);
@@ -12,7 +12,16 @@ pub struct IrProgram {
     pub strings: Vec<String>,
     pub uses_str: bool,
     pub uses_str_eq: bool,
+    pub extern_functions: Vec<IrExternFunction>,
     pub functions: Vec<IrFunction>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IrExternFunction {
+    pub id: ExternFuncId,
+    pub name: String,
+    pub params: Vec<TypeId>,
+    pub return_type: TypeId,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,7 +124,7 @@ pub enum IrInst {
     Call {
         dst: Option<TempId>,
         ty: TypeId,
-        callee: FuncId,
+        callee: Callee,
         args: Vec<(TypeId, IrValue)>,
     },
     Binary {

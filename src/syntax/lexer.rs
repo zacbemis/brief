@@ -2,6 +2,7 @@ use crate::diag::{CompileError, Span};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenKind {
+    Extern,
     Fn,
     Type,
     Let,
@@ -178,6 +179,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 }
                 let text = &source[start..pos];
                 let kind = match text {
+                    "extern" => TokenKind::Extern,
                     "fn" => TokenKind::Fn,
                     "type" => TokenKind::Type,
                     "let" => TokenKind::Let,

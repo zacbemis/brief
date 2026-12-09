@@ -2,7 +2,9 @@ mod expr;
 mod stmt;
 
 use crate::diag::{CompileError, Span};
-use crate::syntax::ast::{FieldDecl, Function, Param, Program, ReturnType, TypeDecl, TypeName};
+use crate::syntax::ast::{
+    ExternFunction, FieldDecl, Function, Param, Program, ReturnType, TypeDecl, TypeName,
+};
 use crate::syntax::lexer::{Token, TokenKind};
 
 const MAX_NESTING_DEPTH: usize = 128;
@@ -27,16 +29,18 @@ pub(super) struct Parser {
 impl Parser {
     fn parse_program(&mut self) -> Result<Program, CompileError> {
         let mut types = Vec::new();
+        let mut extern_functions = Vec::new();
         let mut functions = Vec::new();
         while !self.is_eof() {
             match self.peek().kind {
                 TokenKind::Type => types.push(self.parse_type_decl()?),
+                TokenKind::Extern => extern_functions.push(self.parse_extern_function()?),
                 TokenKind::Fn => functions.push(self.parse_function()?),
                 _ => {
                     let token = self.peek();
                     return Err(CompileError::new(
                         format!(
-                            "expected `fn` or `type`, found {}",
+                            "expected `fn`, `extern`, or `type`, found {}",
                             describe_token(&token.kind)
                         ),
                         token.span,
@@ -44,7 +48,11 @@ impl Parser {
                 }
             }
         }
-        Ok(Program { types, functions })
+        Ok(Program {
+            types,
+            extern_functions,
+            functions,
+        })
     }
 
     fn parse_type_decl(&mut self) -> Result<TypeDecl, CompileError> {
@@ -97,27 +105,34 @@ impl Parser {
         })
     }
 
+    fn parse_extern_function(&mut self) -> Result<ExternFunction, CompileError> {
+        let extern_span = self.expect(&TokenKind::Extern, "`extern`")?;
+        self.expect(&TokenKind::Fn, "`fn`")?;
+        let (name, name_span) = self.expect_ident("function name")?;
+        let (params, params_end) = self.parse_params()?;
+        let return_type = self.parse_optional_return_type()?;
+        if self.peek().kind == TokenKind::LBrace {
+            return Err(CompileError::new(
+                "extern function cannot have a body",
+                self.peek().span,
+            ));
+        }
+        let end_span = return_type.as_ref().map_or(params_end, |ret| ret.span);
+
+        Ok(ExternFunction {
+            name,
+            name_span,
+            params,
+            return_type,
+            span: extern_span.merge(end_span),
+        })
+    }
+
     fn parse_function(&mut self) -> Result<Function, CompileError> {
         self.expect(&TokenKind::Fn, "`fn`")?;
         let (name, name_span) = self.expect_ident("function name")?;
-        let params = self.parse_params()?;
-        let return_type = if self.peek().kind == TokenKind::Colon {
-            self.pos += 1;
-            let ref_span = if self.peek().kind == TokenKind::Ref {
-                Some(self.expect(&TokenKind::Ref, "`ref`")?)
-            } else {
-                None
-            };
-            let ty = self.parse_type_name("return type")?;
-            let span = ref_span.map_or(ty.span, |rs| rs.merge(ty.span));
-            Some(ReturnType {
-                is_ref: ref_span.is_some(),
-                ty,
-                span,
-            })
-        } else {
-            None
-        };
+        let (params, _) = self.parse_params()?;
+        let return_type = self.parse_optional_return_type()?;
         let body = self.parse_block()?;
 
         Ok(Function {
@@ -129,7 +144,26 @@ impl Parser {
         })
     }
 
-    fn parse_params(&mut self) -> Result<Vec<Param>, CompileError> {
+    fn parse_optional_return_type(&mut self) -> Result<Option<ReturnType>, CompileError> {
+        if self.peek().kind != TokenKind::Colon {
+            return Ok(None);
+        }
+        self.pos += 1;
+        let ref_span = if self.peek().kind == TokenKind::Ref {
+            Some(self.expect(&TokenKind::Ref, "`ref`")?)
+        } else {
+            None
+        };
+        let ty = self.parse_type_name("return type")?;
+        let span = ref_span.map_or(ty.span, |rs| rs.merge(ty.span));
+        Ok(Some(ReturnType {
+            is_ref: ref_span.is_some(),
+            ty,
+            span,
+        }))
+    }
+
+    fn parse_params(&mut self) -> Result<(Vec<Param>, Span), CompileError> {
         self.expect(&TokenKind::LParen, "`(`")?;
         let mut params = Vec::new();
 
@@ -160,8 +194,8 @@ impl Parser {
             }
         }
 
-        self.expect(&TokenKind::RParen, "`)`")?;
-        Ok(params)
+        let close = self.expect(&TokenKind::RParen, "`)`")?;
+        Ok((params, close))
     }
 
     pub(super) fn parse_type_name(&mut self, expected: &str) -> Result<TypeName, CompileError> {
@@ -251,6 +285,7 @@ impl Parser {
 
 pub(super) fn describe_token(kind: &TokenKind) -> String {
     match kind {
+        TokenKind::Extern => "`extern`".to_string(),
         TokenKind::Fn => "`fn`".to_string(),
         TokenKind::Type => "`type`".to_string(),
         TokenKind::Let => "`let`".to_string(),

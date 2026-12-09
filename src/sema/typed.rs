@@ -1,10 +1,19 @@
-use crate::types::{FuncId, LocalId, TypeId, TypeTable};
+use crate::types::{Callee, ExternFuncId, FuncId, LocalId, TypeId, TypeTable};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedProgram {
     pub types: TypeTable,
+    pub extern_functions: Vec<TypedExternFunction>,
     pub functions: Vec<TypedFunction>,
     pub main_id: FuncId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedExternFunction {
+    pub id: ExternFuncId,
+    pub name: String,
+    pub params: Vec<TypeId>,
+    pub return_type: TypeId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,7 +158,7 @@ pub enum TypedExprKind {
         elem_size: u32,
     },
     Call {
-        callee: FuncId,
+        callee: Callee,
         args: Vec<TypedExpr>,
     },
     StructLit {

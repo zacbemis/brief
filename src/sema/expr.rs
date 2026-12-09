@@ -5,7 +5,7 @@ use crate::sema::typed::{
     TypedBinaryOp, TypedExpr, TypedExprKind, TypedLogicalOp, TypedPtrOp, TypedUnaryOp,
 };
 use crate::syntax::ast::{BinaryOp, Block, Expr, ExprKind, UnaryOp};
-use crate::types::{Type, TypeId};
+use crate::types::{Callee, Type, TypeId};
 
 impl Checker<'_> {
     pub(super) fn check_expr(
@@ -896,16 +896,16 @@ impl Checker<'_> {
             ));
         }
 
-        let callee_id = self.functions_by_name.get(callee).copied().ok_or_else(|| {
+        let callee_ref = self.functions_by_name.get(callee).copied().ok_or_else(|| {
             CompileError::new(format!("undefined function `{callee}`"), callee_span)
         })?;
 
-        let expected_param_types: Vec<TypeId> = self.functions[callee_id.index()]
-            .sig
-            .params
-            .iter()
-            .map(|(_, ty)| *ty)
-            .collect();
+        let sig = match callee_ref {
+            Callee::Defined(id) => &self.functions[id.index()],
+            Callee::Extern(id) => &self.extern_functions[id.index()],
+        };
+        let expected_param_types: Vec<TypeId> = sig.params.iter().map(|(_, ty)| *ty).collect();
+        let return_ty = sig.return_type;
 
         if args.len() != expected_param_types.len() {
             return Err(CompileError::new(
@@ -930,7 +930,6 @@ impl Checker<'_> {
             typed_args.push(typed_arg);
         }
 
-        let return_ty = self.resolve_return_type(callee_id, expr_span)?;
         let ty = if arg_diverges {
             TypeId::NEVER
         } else {
@@ -938,7 +937,7 @@ impl Checker<'_> {
         };
         Ok(TypedExpr {
             kind: TypedExprKind::Call {
-                callee: callee_id,
+                callee: callee_ref,
                 args: typed_args,
             },
             ty,

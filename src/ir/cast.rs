@@ -20,6 +20,25 @@ impl FunctionLowerer<'_> {
         IrValue::Temp(dst)
     }
 
+    pub(super) fn normalize_extern_return(&mut self, value: IrValue, ty: TypeId) -> IrValue {
+        // C SysV ABI leaves upper bits of %eax unspecified for sub-word return types
+        // (`uint8_t`, `_Bool`, `int16_t`, `uint16_t`); extend to match Brief's normalized `w`.
+        let op = match ty {
+            TypeId::BYT | TypeId::BLN => IrConvOp::ExtUb,
+            TypeId::SHT => IrConvOp::ExtSh,
+            TypeId::USHT => IrConvOp::ExtUh,
+            _ => return value,
+        };
+        let dst = self.alloc_temp();
+        self.push_inst(IrInst::Convert {
+            dst,
+            dst_ty: ty,
+            op,
+            value,
+        });
+        IrValue::Temp(dst)
+    }
+
     fn emit_trap_unless(&mut self, cond: IrValue) {
         let ok_id = self.alloc_block();
         let trap_id = self.alloc_block();

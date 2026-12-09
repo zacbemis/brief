@@ -25,6 +25,16 @@ pub fn lower(program: TypedProgram) -> IrProgram {
         })
     });
     let mut uses_str_eq = false;
+    let extern_functions = program
+        .extern_functions
+        .into_iter()
+        .map(|ext| IrExternFunction {
+            id: ext.id,
+            name: ext.name,
+            params: ext.params,
+            return_type: ext.return_type,
+        })
+        .collect();
     let functions = program
         .functions
         .iter()
@@ -46,6 +56,7 @@ pub fn lower(program: TypedProgram) -> IrProgram {
         strings,
         uses_str,
         uses_str_eq,
+        extern_functions,
         functions,
     }
 }

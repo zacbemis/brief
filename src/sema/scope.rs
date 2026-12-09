@@ -15,19 +15,17 @@ pub(super) enum UntypedKind {
 pub(super) struct FunctionScope {
     pub(super) locals: Vec<TypedLocal>,
     scopes: Vec<HashMap<String, LocalId>>,
-    pub(super) expected_return: Option<TypeId>,
-    pub(super) inferred_return: Option<TypeId>,
+    pub(super) expected_return: TypeId,
     pub(super) loop_breaks: Vec<bool>,
     untyped_cache: HashMap<Span, UntypedKind>,
 }
 
 impl FunctionScope {
-    pub(super) fn new(expected_return: Option<TypeId>) -> Self {
+    pub(super) fn new(expected_return: TypeId) -> Self {
         Self {
             locals: Vec::new(),
             scopes: Vec::new(),
             expected_return,
-            inferred_return: None,
             loop_breaks: Vec::new(),
             untyped_cache: HashMap::new(),
         }
@@ -107,6 +105,16 @@ impl FunctionScope {
         });
         current.insert(name.to_string(), id);
         Ok(id)
+    }
+
+    pub(super) fn define_hidden_local(&mut self, ty: TypeId) -> LocalId {
+        let id = LocalId::new(self.locals.len() as u32);
+        self.locals.push(TypedLocal {
+            id,
+            name: String::new(),
+            ty,
+        });
+        id
     }
 
     pub(super) fn resolve_local(

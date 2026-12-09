@@ -96,6 +96,7 @@ pub fn emit(program: &IrProgram) -> String {
                 emit_inst(
                     &mut out,
                     &program.types,
+                    &program.extern_functions,
                     &program.functions,
                     inst,
                     &mut aux_counter,

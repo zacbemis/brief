@@ -1,8 +1,10 @@
 use std::fmt::Write as _;
 
 use crate::backend::qbe::types::{qbe_abi_type, qbe_base_type, qbe_load_op, qbe_store_op};
-use crate::ir::{BlockId, IrBinOp, IrConvOp, IrFunction, IrInst, IrLocal, IrValue};
-use crate::types::{Type, TypeTable};
+use crate::ir::{
+    BlockId, IrBinOp, IrConvOp, IrExternFunction, IrFunction, IrInst, IrLocal, IrValue,
+};
+use crate::types::{Callee, Type, TypeTable};
 
 pub(super) fn emit_func_symbol(out: &mut String, func: &IrFunction) {
     if func.is_exported {
@@ -38,6 +40,7 @@ fn next_aux(aux: &mut u32) -> u32 {
 pub(super) fn emit_inst(
     out: &mut String,
     types: &TypeTable,
+    extern_functions: &[IrExternFunction],
     functions: &[IrFunction],
     inst: &IrInst,
     aux: &mut u32,
@@ -132,18 +135,27 @@ pub(super) fn emit_inst(
             callee,
             args,
         } => {
-            let target = &functions[callee.index()];
-            debug_assert_eq!(target.id, *callee);
             match dst {
                 Some(dst) => {
-                    let qbe_ty = qbe_base_type(types, *ty);
+                    let qbe_ty = qbe_abi_type(types, *ty);
                     let _ = write!(out, "    %t{} ={qbe_ty} call $", dst.0);
                 }
                 None => {
                     out.push_str("    call $");
                 }
             }
-            emit_func_symbol(out, target);
+            match callee {
+                Callee::Defined(id) => {
+                    let target = &functions[id.index()];
+                    debug_assert_eq!(target.id, *id);
+                    emit_func_symbol(out, target);
+                }
+                Callee::Extern(id) => {
+                    let target = &extern_functions[id.index()];
+                    debug_assert_eq!(target.id, *id);
+                    out.push_str(&target.name);
+                }
+            }
             out.push('(');
             for (idx, (arg_ty, arg_val)) in args.iter().enumerate() {
                 if idx > 0 {

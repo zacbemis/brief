@@ -3,6 +3,7 @@ use crate::diag::Span;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
     pub types: Vec<TypeDecl>,
+    pub extern_functions: Vec<ExternFunction>,
     pub functions: Vec<Function>,
 }
 
@@ -40,6 +41,15 @@ pub struct ReturnType {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternFunction {
+    pub name: String,
+    pub name_span: Span,
+    pub params: Vec<Param>,
+    pub return_type: Option<ReturnType>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
     pub name: String,
     pub name_span: Span,
@@ -72,13 +82,18 @@ pub enum AssignOp {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangeBinding {
+    pub var: String,
+    pub var_span: Span,
+    pub ty: TypeName,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ForKind {
     Infinite,
     Cond(Expr),
     Range {
-        var: String,
-        var_span: Span,
-        ty: TypeName,
+        binding: Option<RangeBinding>,
         start: Expr,
         end: Expr,
         inclusive: bool,

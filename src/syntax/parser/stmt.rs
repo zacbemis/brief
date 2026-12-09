@@ -1,6 +1,6 @@
 use crate::diag::{CompileError, Span};
 use crate::syntax::ast::{
-    AssignBase, AssignOp, AssignTarget, Block, Expr, ExprKind, ForKind, Stmt,
+    AssignBase, AssignOp, AssignTarget, Block, Expr, ExprKind, ForKind, RangeBinding, Stmt,
 };
 use crate::syntax::lexer::TokenKind;
 use crate::syntax::parser::{Parser, describe_token};
@@ -155,16 +155,26 @@ impl Parser {
             };
             let end = self.parse_expr()?;
             ForKind::Range {
-                var,
-                var_span,
-                ty,
+                binding: Some(RangeBinding { var, var_span, ty }),
                 start,
                 end,
                 inclusive,
             }
         } else {
-            let cond = self.parse_expr()?;
-            ForKind::Cond(cond)
+            let first = self.parse_expr()?;
+            if matches!(self.peek().kind, TokenKind::DotDot | TokenKind::DotDotEq) {
+                let inclusive = self.peek().kind == TokenKind::DotDotEq;
+                self.pos += 1;
+                let end = self.parse_expr()?;
+                ForKind::Range {
+                    binding: None,
+                    start: first,
+                    end,
+                    inclusive,
+                }
+            } else {
+                ForKind::Cond(first)
+            }
         };
 
         let body = self.parse_block()?;

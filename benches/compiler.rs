@@ -7,7 +7,7 @@ const LITERAL_SOURCE: &str = "fn main(): int {\n    1\n}\n";
 const ARITHMETIC_SOURCE: &str = "fn main(): int {\n    (10 + 2) * 3 - 4 / 2\n}\n";
 const VARS_SOURCE: &str =
     "fn main(): int {\n    let x: int = 10\n    let y: int = 10\n    x + y\n}\n";
-const CALLS_SOURCE: &str = "fn add(x: int, y: int) {\n    x + y\n}\n\nfn main() {\n    let x: int = 10\n    let y: int = 10\n    add(x, y)\n}\n";
+const CALLS_SOURCE: &str = "fn add(x: int, y: int): int {\n    x + y\n}\n\nfn main(): int {\n    let x: int = 10\n    let y: int = 10\n    add(x, y)\n}\n";
 const BOOL_OPS_SOURCE: &str = "fn in_range(x: int, min: int, max: int): bln {\n    x >= min && x <= max\n}\n\nfn is_invalid(x: int): bln {\n    x < 0 || x > 100\n}\n\nfn invert(x: bln): bln {\n    !x\n}\n\nfn main(): int {\n    let ok: bln = in_range(50, 0, 100) && !is_invalid(50) && invert(false)\n    0\n}\n";
 const IF_ELSE_SOURCE: &str = "fn fib(n: int): int {\n    if n <= 1 {\n        n\n    } else {\n        fib(n - 1) + fib(n - 2)\n    }\n}\n\nfn main(): int {\n    fib(10)\n}\n";
 const LOOPS_SOURCE: &str = "fn main(): int {\n    let sum: int = 0\n    for i: int in 0..10 {\n        if i % 2 == 0 {\n            cont\n        }\n        if i == 9 {\n            break\n        }\n        sum += i\n    }\n    ret sum\n}\n";
