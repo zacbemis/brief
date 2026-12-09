@@ -3,26 +3,35 @@ use std::hint::black_box;
 use std::path::Path;
 use std::time::Instant;
 
-const BASE_SOURCE: &str = include_str!("../docs/examples/base.brf");
+const LITERAL_SOURCE: &str = "fn main: int {\n    1\n}\n";
+const ARITHMETIC_SOURCE: &str = "fn main: int {\n    (1 + 2) * 3 - 4 / 2 + 17 % 5\n}\n";
 const WARMUP_ITERS: u32 = 1_000;
 const BENCH_ITERS: u32 = 50_000;
 
 fn main() {
     let filter = env::args().skip(1).find(|arg| !arg.starts_with('-'));
-    let path = Path::new("docs/examples/base.brf");
+    let literal_path = Path::new("base.brf");
+    let arith_path = Path::new("arithmetic.brf");
 
-    run_bench("lex_base", filter.as_deref(), || {
-        let tokens = brief::frontend::lexer::lex(black_box(BASE_SOURCE)).unwrap();
+    run_bench("lex_literal", filter.as_deref(), || {
+        let tokens = brief::frontend::lexer::lex(black_box(LITERAL_SOURCE)).unwrap();
         black_box(tokens);
     });
 
-    run_bench("frontend_base", filter.as_deref(), || {
-        let typed = brief::frontend::compile(black_box(BASE_SOURCE)).unwrap();
+    run_bench("frontend_literal", filter.as_deref(), || {
+        let typed = brief::frontend::compile(black_box(LITERAL_SOURCE)).unwrap();
         black_box(typed);
     });
 
-    run_bench("compile_to_qbe_base", filter.as_deref(), || {
-        let qbe = brief::compile_to_qbe(black_box(path), black_box(BASE_SOURCE)).unwrap();
+    run_bench("compile_to_qbe_literal", filter.as_deref(), || {
+        let qbe =
+            brief::compile_to_qbe(black_box(literal_path), black_box(LITERAL_SOURCE)).unwrap();
+        black_box(qbe);
+    });
+
+    run_bench("compile_to_qbe_arith", filter.as_deref(), || {
+        let qbe =
+            brief::compile_to_qbe(black_box(arith_path), black_box(ARITHMETIC_SOURCE)).unwrap();
         black_box(qbe);
     });
 }
