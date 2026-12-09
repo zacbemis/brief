@@ -1,3 +1,23 @@
-fn main: int {
+fn main(): int {
     1
+}
+
+fn main(): int {
+    1 + 1
+}
+
+fn main(): int {
+    1 - 1
+}
+
+fn main(): int {
+    1 * 1
+}
+
+fn main(): int {
+    1 / 1
+}
+
+fn main(): int {
+    (10 + 2) * 3 - 4 / 2
 }
