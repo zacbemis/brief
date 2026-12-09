@@ -21,8 +21,27 @@ pub struct TypeName {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
+    pub stmts: Vec<Stmt>,
     pub tail: Box<Expr>,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stmt {
+    Let {
+        name: String,
+        name_span: Span,
+        ty: TypeName,
+        value: Expr,
+        span: Span,
+    },
+    Assign {
+        name: String,
+        name_span: Span,
+        value: Expr,
+        span: Span,
+    },
+    Expr(Expr),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +68,7 @@ pub struct Expr {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
     IntLit(u64),
+    Ident(String),
     Unary {
         op: UnaryOp,
         operand: Box<Expr>,

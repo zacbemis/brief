@@ -43,9 +43,40 @@ impl FuncId {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LocalId(u32);
+
+impl LocalId {
+    pub fn new(index: u32) -> Self {
+        Self(index)
+    }
+
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    pub fn raw(self) -> u32 {
+        self.0
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Type {
     Int,
+}
+
+impl Type {
+    pub fn size(self) -> u32 {
+        match self {
+            Type::Int => 4,
+        }
+    }
+
+    pub fn align(self) -> u32 {
+        match self {
+            Type::Int => 4,
+        }
+    }
 }
 
 impl fmt::Display for Type {

@@ -3,9 +3,11 @@ use crate::common::{CompileError, Span};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenKind {
     Fn,
+    Let,
     Ident(String),
     IntLit(u64),
     Colon,
+    Eq,
     LBrace,
     RBrace,
     LParen,
@@ -22,23 +24,29 @@ pub enum TokenKind {
 pub struct Token {
     pub kind: TokenKind,
     pub span: Span,
+    pub newline_before: bool,
 }
 
 pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
     let mut pos = 0;
+    let mut saw_newline = false;
 
     while pos < bytes.len() {
         let ch = bytes[pos];
 
         if ch.is_ascii_whitespace() {
+            if ch == b'\n' {
+                saw_newline = true;
+            }
             pos += 1;
             continue;
         }
 
         let single = match ch {
             b':' => Some(TokenKind::Colon),
+            b'=' => Some(TokenKind::Eq),
             b'{' => Some(TokenKind::LBrace),
             b'}' => Some(TokenKind::RBrace),
             b'(' => Some(TokenKind::LParen),
@@ -55,7 +63,9 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
             tokens.push(Token {
                 kind,
                 span: Span::new(pos, pos + 1),
+                newline_before: saw_newline,
             });
+            saw_newline = false;
             pos += 1;
             continue;
         }
@@ -71,12 +81,15 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 let text = &source[start..pos];
                 let kind = match text {
                     "fn" => TokenKind::Fn,
+                    "let" => TokenKind::Let,
                     _ => TokenKind::Ident(text.to_string()),
                 };
                 tokens.push(Token {
                     kind,
                     span: Span::new(start, pos),
+                    newline_before: saw_newline,
                 });
+                saw_newline = false;
             }
             b'0'..=b'9' => {
                 let start = pos;
@@ -93,7 +106,9 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 tokens.push(Token {
                     kind: TokenKind::IntLit(value),
                     span: Span::new(start, pos),
+                    newline_before: saw_newline,
                 });
+                saw_newline = false;
             }
             _ => {
                 let bad = source[pos..].chars().next().unwrap();
@@ -109,6 +124,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
     tokens.push(Token {
         kind: TokenKind::Eof,
         span: Span::new(bytes.len(), bytes.len()),
+        newline_before: saw_newline,
     });
 
     Ok(tokens)

@@ -1,17 +1,24 @@
 use crate::common::{CompileError, Span};
-use crate::frontend::ast::{BinaryOp, Block, Expr, ExprKind, Function, Program, TypeName, UnaryOp};
+use crate::frontend::ast::{
+    BinaryOp, Block, Expr, ExprKind, Function, Program, Stmt, TypeName, UnaryOp,
+};
 use crate::frontend::lexer::{Token, TokenKind};
 
 const PREFIX_BP: u8 = 5;
 
 pub fn parse(tokens: Vec<Token>) -> Result<Program, CompileError> {
-    let mut parser = Parser { tokens, pos: 0 };
+    let mut parser = Parser {
+        tokens,
+        pos: 0,
+        paren_depth: 0,
+    };
     parser.parse_program()
 }
 
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    paren_depth: usize,
 }
 
 impl Parser {
@@ -45,12 +52,96 @@ impl Parser {
 
     fn parse_block(&mut self) -> Result<Block, CompileError> {
         let open = self.expect(&TokenKind::LBrace, "`{`")?;
-        let tail = self.parse_expr()?;
-        let close = self.expect(&TokenKind::RBrace, "`}`")?;
-        Ok(Block {
-            tail: Box::new(tail),
-            span: open.merge(close),
+        let saved_paren_depth = self.paren_depth;
+        self.paren_depth = 0;
+
+        let result = self.parse_block_contents(open);
+        self.paren_depth = saved_paren_depth;
+        result
+    }
+
+    fn parse_block_contents(&mut self, open: Span) -> Result<Block, CompileError> {
+        let mut stmts = Vec::new();
+
+        loop {
+            match &self.peek().kind {
+                TokenKind::Let => {
+                    let stmt = self.parse_let_stmt()?;
+                    self.expect_stmt_boundary()?;
+                    stmts.push(stmt);
+                }
+                TokenKind::Ident(_) if self.peek_at(1).kind == TokenKind::Eq => {
+                    let stmt = self.parse_assign_stmt()?;
+                    self.expect_stmt_boundary()?;
+                    stmts.push(stmt);
+                }
+                _ => {
+                    let expr = self.parse_expr()?;
+                    if self.peek().kind == TokenKind::RBrace {
+                        let close = self.expect(&TokenKind::RBrace, "`}`")?;
+                        return Ok(Block {
+                            stmts,
+                            tail: Box::new(expr),
+                            span: open.merge(close),
+                        });
+                    }
+                    if self.is_eof() || !self.peek().newline_before {
+                        self.expect(&TokenKind::RBrace, "`}`")?;
+                    }
+                    stmts.push(Stmt::Expr(expr));
+                }
+            }
+        }
+    }
+
+    fn parse_let_stmt(&mut self) -> Result<Stmt, CompileError> {
+        let let_span = self.expect(&TokenKind::Let, "`let`")?;
+        let (name, name_span) = self.expect_ident("variable name")?;
+        self.expect(&TokenKind::Colon, "`:`")?;
+        let (type_name, type_span) = self.expect_ident("type")?;
+        self.expect(&TokenKind::Eq, "`=`")?;
+        let value = self.parse_expr()?;
+        let span = let_span.merge(value.span);
+
+        Ok(Stmt::Let {
+            name,
+            name_span,
+            ty: TypeName {
+                name: type_name,
+                span: type_span,
+            },
+            value,
+            span,
         })
+    }
+
+    fn parse_assign_stmt(&mut self) -> Result<Stmt, CompileError> {
+        let (name, name_span) = self.expect_ident("variable name")?;
+        self.expect(&TokenKind::Eq, "`=`")?;
+        let value = self.parse_expr()?;
+        let span = name_span.merge(value.span);
+
+        Ok(Stmt::Assign {
+            name,
+            name_span,
+            value,
+            span,
+        })
+    }
+
+    fn expect_stmt_boundary(&self) -> Result<(), CompileError> {
+        let next = self.peek();
+        if next.kind == TokenKind::RBrace || next.kind == TokenKind::Eof || next.newline_before {
+            Ok(())
+        } else {
+            Err(CompileError::new(
+                format!(
+                    "expected newline or `}}`, found {}",
+                    describe_token(&next.kind)
+                ),
+                next.span,
+            ))
+        }
     }
 
     fn parse_expr(&mut self) -> Result<Expr, CompileError> {
@@ -60,7 +151,18 @@ impl Parser {
     fn parse_expr_bp(&mut self, min_bp: u8) -> Result<Expr, CompileError> {
         let mut lhs = self.parse_prefix()?;
 
-        while let Some((op, l_bp, r_bp)) = infix_binding_power(&self.peek().kind) {
+        loop {
+            let next = self.peek();
+            // Outside parentheses, leading `+` or `-` on a new line starts a new expression/statement.
+            if self.paren_depth == 0
+                && next.newline_before
+                && matches!(next.kind, TokenKind::Plus | TokenKind::Minus)
+            {
+                break;
+            }
+            let Some((op, l_bp, r_bp)) = infix_binding_power(&next.kind) else {
+                break;
+            };
             if l_bp < min_bp {
                 break;
             }
@@ -90,6 +192,13 @@ impl Parser {
                     span: token.span,
                 })
             }
+            TokenKind::Ident(name) => {
+                self.pos += 1;
+                Ok(Expr {
+                    kind: ExprKind::Ident(name),
+                    span: token.span,
+                })
+            }
             TokenKind::Minus | TokenKind::Plus => {
                 self.pos += 1;
                 let op = if token.kind == TokenKind::Minus {
@@ -109,8 +218,10 @@ impl Parser {
             }
             TokenKind::LParen => {
                 self.pos += 1;
+                self.paren_depth += 1;
                 let inner = self.parse_expr()?;
                 let close = self.expect(&TokenKind::RParen, "`)`")?;
+                self.paren_depth -= 1;
                 Ok(Expr {
                     kind: ExprKind::Grouping(Box::new(inner)),
                     span: token.span.merge(close),
@@ -162,6 +273,11 @@ impl Parser {
         &self.tokens[self.pos]
     }
 
+    fn peek_at(&self, offset: usize) -> &Token {
+        let idx = (self.pos + offset).min(self.tokens.len() - 1);
+        &self.tokens[idx]
+    }
+
     fn is_eof(&self) -> bool {
         matches!(self.peek().kind, TokenKind::Eof)
     }
@@ -181,9 +297,11 @@ fn infix_binding_power(kind: &TokenKind) -> Option<(BinaryOp, u8, u8)> {
 fn describe_token(kind: &TokenKind) -> String {
     match kind {
         TokenKind::Fn => "`fn`".to_string(),
+        TokenKind::Let => "`let`".to_string(),
         TokenKind::Ident(name) => format!("identifier `{name}`"),
         TokenKind::IntLit(value) => format!("integer `{value}`"),
         TokenKind::Colon => "`:`".to_string(),
+        TokenKind::Eq => "`=`".to_string(),
         TokenKind::LBrace => "`{`".to_string(),
         TokenKind::RBrace => "`}`".to_string(),
         TokenKind::LParen => "`(`".to_string(),

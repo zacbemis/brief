@@ -1,6 +1,7 @@
-use crate::common::{FuncId, TypeId, TypeTable};
+use crate::common::{FuncId, LocalId, TypeId, TypeTable};
 use crate::frontend::sema::{
-    TypedBinaryOp, TypedExpr, TypedExprKind, TypedFunction, TypedProgram, TypedUnaryOp,
+    TypedBinaryOp, TypedBlock, TypedExpr, TypedExprKind, TypedFunction, TypedProgram, TypedStmt,
+    TypedUnaryOp,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -15,12 +16,19 @@ pub struct IrProgram {
     pub functions: Vec<IrFunction>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IrLocal {
+    pub id: LocalId,
+    pub ty: TypeId,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IrFunction {
     pub id: FuncId,
     pub name: String,
     pub return_type: TypeId,
     pub is_exported: bool,
+    pub locals: Vec<IrLocal>,
     pub blocks: Vec<IrBlock>,
 }
 
@@ -43,6 +51,16 @@ pub enum IrBinOp {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IrInst {
+    Load {
+        dst: TempId,
+        ty: TypeId,
+        local: LocalId,
+    },
+    Store {
+        ty: TypeId,
+        value: IrValue,
+        local: LocalId,
+    },
     Binary {
         dst: TempId,
         ty: TypeId,
@@ -83,8 +101,17 @@ pub fn lower(program: TypedProgram) -> IrProgram {
 }
 
 fn lower_function(func: &TypedFunction, is_exported: bool) -> IrFunction {
+    let locals = func
+        .locals
+        .iter()
+        .map(|local| IrLocal {
+            id: local.id,
+            ty: local.ty,
+        })
+        .collect();
+
     let mut lowerer = FunctionLowerer::new();
-    let result = lowerer.lower_expr(&func.body);
+    let result = lowerer.lower_block(&func.body);
     let entry = IrBlock {
         id: BlockId(0),
         label: "start".to_string(),
@@ -97,6 +124,7 @@ fn lower_function(func: &TypedFunction, is_exported: bool) -> IrFunction {
         name: func.name.clone(),
         return_type: func.return_type,
         is_exported,
+        locals,
         blocks: vec![entry],
     }
 }
@@ -120,9 +148,41 @@ impl FunctionLowerer {
         id
     }
 
+    fn lower_block(&mut self, block: &TypedBlock) -> IrValue {
+        for stmt in &block.stmts {
+            self.lower_stmt(stmt);
+        }
+        self.lower_expr(&block.tail)
+    }
+
+    fn lower_stmt(&mut self, stmt: &TypedStmt) {
+        match stmt {
+            TypedStmt::Init { local, value } | TypedStmt::Assign { local, value } => {
+                let lowered = self.lower_expr(value);
+                self.instructions.push(IrInst::Store {
+                    ty: value.ty,
+                    value: lowered,
+                    local: *local,
+                });
+            }
+            TypedStmt::Expr(expr) => {
+                let _ = self.lower_expr(expr);
+            }
+        }
+    }
+
     fn lower_expr(&mut self, expr: &TypedExpr) -> IrValue {
         match &expr.kind {
             TypedExprKind::IntLit(v) => IrValue::ConstInt(*v),
+            TypedExprKind::Local(local) => {
+                let dst = self.alloc_temp();
+                self.instructions.push(IrInst::Load {
+                    dst,
+                    ty: expr.ty,
+                    local: *local,
+                });
+                IrValue::Temp(dst)
+            }
             TypedExprKind::Unary { op, operand } => {
                 let value = self.lower_expr(operand);
                 match op {
@@ -157,6 +217,7 @@ impl FunctionLowerer {
                 });
                 IrValue::Temp(dst)
             }
+            TypedExprKind::Block(block) => self.lower_block(block),
         }
     }
 }

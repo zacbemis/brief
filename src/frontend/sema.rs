@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use crate::common::{CompileError, FuncId, Span, TypeId, TypeTable};
-use crate::frontend::ast::{BinaryOp, Expr, ExprKind, Program, TypeName, UnaryOp};
+use crate::common::{CompileError, FuncId, LocalId, Span, TypeId, TypeTable};
+use crate::frontend::ast::{BinaryOp, Block, Expr, ExprKind, Program, Stmt, TypeName, UnaryOp};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedProgram {
@@ -11,11 +11,33 @@ pub struct TypedProgram {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedLocal {
+    pub id: LocalId,
+    pub name: String,
+    pub ty: TypeId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedFunction {
     pub id: FuncId,
     pub name: String,
     pub return_type: TypeId,
-    pub body: TypedExpr,
+    pub locals: Vec<TypedLocal>,
+    pub body: TypedBlock,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedBlock {
+    pub stmts: Vec<TypedStmt>,
+    pub tail: Box<TypedExpr>,
+    pub ty: TypeId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TypedStmt {
+    Init { local: LocalId, value: TypedExpr },
+    Assign { local: LocalId, value: TypedExpr },
+    Expr(TypedExpr),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +63,7 @@ pub enum TypedBinaryOp {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypedExprKind {
     IntLit(i32),
+    Local(LocalId),
     Unary {
         op: TypedUnaryOp,
         operand: Box<TypedExpr>,
@@ -50,6 +73,7 @@ pub enum TypedExprKind {
         lhs: Box<TypedExpr>,
         rhs: Box<TypedExpr>,
     },
+    Block(TypedBlock),
 }
 
 struct FuncSig {
@@ -102,7 +126,8 @@ impl Checker {
         let mut functions = Vec::with_capacity(program.functions.len());
         for (idx, func) in program.functions.iter().enumerate() {
             let sig = &self.signatures[idx];
-            let body = self.check_expr(&func.body.tail)?;
+            let mut fn_checker = FunctionChecker::new(&self.types);
+            let body = fn_checker.check_block(&func.body)?;
             if body.ty != sig.return_type {
                 return Err(CompileError::new(
                     format!(
@@ -118,6 +143,7 @@ impl Checker {
                 id: sig.id,
                 name: func.name.clone(),
                 return_type: sig.return_type,
+                locals: fn_checker.locals,
                 body,
             });
         }
@@ -134,10 +160,141 @@ impl Checker {
             .lookup_primitive(&ty.name)
             .ok_or_else(|| CompileError::new(format!("unknown type `{}`", ty.name), ty.span))
     }
+}
 
-    fn check_expr(&self, expr: &Expr) -> Result<TypedExpr, CompileError> {
+struct FunctionChecker<'a> {
+    types: &'a TypeTable,
+    locals: Vec<TypedLocal>,
+    scopes: Vec<HashMap<String, LocalId>>,
+}
+
+impl<'a> FunctionChecker<'a> {
+    fn new(types: &'a TypeTable) -> Self {
+        Self {
+            types,
+            locals: Vec::new(),
+            scopes: Vec::new(),
+        }
+    }
+
+    fn push_scope(&mut self) {
+        self.scopes.push(HashMap::new());
+    }
+
+    fn pop_scope(&mut self) {
+        self.scopes.pop();
+    }
+
+    fn define_local(
+        &mut self,
+        name: &str,
+        ty: TypeId,
+        span: Span,
+    ) -> Result<LocalId, CompileError> {
+        let current = self.scopes.last_mut().expect("active lexical scope");
+        if current.contains_key(name) {
+            return Err(CompileError::new(
+                format!("duplicate variable `{name}` in the same scope"),
+                span,
+            ));
+        }
+        let id = LocalId::new(self.locals.len() as u32);
+        self.locals.push(TypedLocal {
+            id,
+            name: name.to_string(),
+            ty,
+        });
+        current.insert(name.to_string(), id);
+        Ok(id)
+    }
+
+    fn resolve_local(&self, name: &str, span: Span) -> Result<(LocalId, TypeId), CompileError> {
+        for scope in self.scopes.iter().rev() {
+            if let Some(&id) = scope.get(name) {
+                return Ok((id, self.locals[id.index()].ty));
+            }
+        }
+        Err(CompileError::new(
+            format!("undefined variable `{name}`"),
+            span,
+        ))
+    }
+
+    fn resolve_type(&self, ty: &TypeName) -> Result<TypeId, CompileError> {
+        self.types
+            .lookup_primitive(&ty.name)
+            .ok_or_else(|| CompileError::new(format!("unknown type `{}`", ty.name), ty.span))
+    }
+
+    fn check_block(&mut self, block: &Block) -> Result<TypedBlock, CompileError> {
+        self.push_scope();
+        let result = self.check_block_body(block);
+        self.pop_scope();
+        result
+    }
+
+    fn check_block_body(&mut self, block: &Block) -> Result<TypedBlock, CompileError> {
+        let mut stmts = Vec::with_capacity(block.stmts.len());
+        for stmt in &block.stmts {
+            stmts.push(self.check_stmt(stmt)?);
+        }
+        let tail = self.check_expr(&block.tail)?;
+        let ty = tail.ty;
+        Ok(TypedBlock {
+            stmts,
+            tail: Box::new(tail),
+            ty,
+        })
+    }
+
+    fn check_stmt(&mut self, stmt: &Stmt) -> Result<TypedStmt, CompileError> {
+        match stmt {
+            Stmt::Let {
+                name,
+                name_span,
+                ty,
+                value,
+                ..
+            } => {
+                let declared_ty = self.resolve_type(ty)?;
+                // Evaluate initializer before introducing the binding so `let x: int = x`
+                // resolves against outer scopes (or errors if undefined).
+                let typed_value = self.check_expr(value)?;
+                self.expect_type(typed_value.ty, declared_ty, value.span)?;
+                let local = self.define_local(name, declared_ty, *name_span)?;
+                Ok(TypedStmt::Init {
+                    local,
+                    value: typed_value,
+                })
+            }
+            Stmt::Assign {
+                name,
+                name_span,
+                value,
+                ..
+            } => {
+                let (local, local_ty) = self.resolve_local(name, *name_span)?;
+                let typed_value = self.check_expr(value)?;
+                self.expect_type(typed_value.ty, local_ty, value.span)?;
+                Ok(TypedStmt::Assign {
+                    local,
+                    value: typed_value,
+                })
+            }
+            Stmt::Expr(expr) => Ok(TypedStmt::Expr(self.check_expr(expr)?)),
+        }
+    }
+
+    fn check_expr(&mut self, expr: &Expr) -> Result<TypedExpr, CompileError> {
         match &expr.kind {
             ExprKind::IntLit(value) => self.check_int_literal(*value, expr.span),
+            ExprKind::Ident(name) => {
+                let (id, ty) = self.resolve_local(name, expr.span)?;
+                Ok(TypedExpr {
+                    kind: TypedExprKind::Local(id),
+                    ty,
+                })
+            }
             ExprKind::Unary { op, operand } => {
                 if *op == UnaryOp::Neg
                     && let ExprKind::IntLit(value) = operand.kind
@@ -183,7 +340,14 @@ impl Checker {
                 })
             }
             ExprKind::Grouping(inner) => self.check_expr(inner),
-            ExprKind::Block(block) => self.check_expr(&block.tail),
+            ExprKind::Block(block) => {
+                let typed_block = self.check_block(block)?;
+                let ty = typed_block.ty;
+                Ok(TypedExpr {
+                    kind: TypedExprKind::Block(typed_block),
+                    ty,
+                })
+            }
         }
     }
 
