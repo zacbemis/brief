@@ -1,3 +1,4 @@
+use brief::common::TypeId;
 use brief::frontend::compile;
 use brief::frontend::sema::TypedExprKind;
 
@@ -197,6 +198,50 @@ fn checks_functions_calls_and_return_inference() {
             "unannotated_mutual_recursion",
             "fn a(x: int) { b(x) }\nfn b(x: int) { a(x) }\nfn main() { 1 }",
             "cannot infer return type of recursive function `a`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn checks_inference_graphs_and_dead_function_errors() {
+    // Diamond DAG and 3-cycle with one explicit return type both check cleanly.
+    let typed = compile(
+        "\
+fn main() { a(1) + b(2) }
+fn a(x: int) { leaf(x) + 1 }
+fn b(x: int) { leaf(x) + 2 }
+fn leaf(x: int) { x }
+fn c1(x: int) { c2(x) }
+fn c2(x: int): int { c3(x) }
+fn c3(x: int) { c1(x) }
+",
+    )
+    .unwrap();
+    assert_eq!(typed.functions.len(), 7);
+    assert!(typed.functions.iter().all(|f| f.return_type == TypeId::INT));
+
+    // Uncalled functions with errors and unannotated 3-cycles still fail semantic analysis.
+    for (name, src, expected) in [
+        (
+            "three_cycle_unannotated",
+            "fn a(x: int) { b(x) }\nfn b(x: int) { c(x) }\nfn c(x: int) { a(x) }\nfn main() { 0 }",
+            "cannot infer return type of recursive function",
+        ),
+        (
+            "dead_fn_undef_var",
+            "fn dead() { nope }\nfn main() { 0 }",
+            "undefined variable `nope`",
+        ),
+        (
+            "param_shadows_self_fn_call",
+            "fn f(f: int): int { f(1) }\nfn main() { 0 }",
+            "cannot call local variable `f` as a function",
         ),
     ] {
         let err = check_err(src);

@@ -562,6 +562,169 @@ fn function_errors() {
 }
 
 #[test]
+fn combination_edge_case_errors() {
+    for (name, src, expected) in [
+        ("empty_source", "", "missing `main` function"),
+        (
+            "whitespace_only_source",
+            "   \n\t\r\n  ",
+            "missing `main` function",
+        ),
+        (
+            "utf8_multibyte_char",
+            "fn main() { 1 + é }\n",
+            "unexpected character `é`",
+        ),
+        (
+            "utf8_emoji_char",
+            "fn main() { 🚀 }\n",
+            "unexpected character `🚀`",
+        ),
+        (
+            "utf8_nbsp_char",
+            "fn main() { 1\u{00A0}+ 2 }\n",
+            "unexpected character `\u{00A0}`",
+        ),
+        (
+            "utf8_bom_prefix",
+            "\u{FEFF}fn main() { 1 }\n",
+            "unexpected character `\u{FEFF}`",
+        ),
+        (
+            "grouped_i32_min_overflow",
+            "fn main() { -(2147483648) }\n",
+            "out of range for `int`",
+        ),
+        (
+            "neg_pos_i32_min_overflow",
+            "fn main() { -+2147483648 }\n",
+            "out of range for `int`",
+        ),
+        (
+            "same_line_adjacent_blocks",
+            "fn main() { { 1 } { 2 } }\n",
+            "expected `}`, found `{`",
+        ),
+        (
+            "same_line_let_block_and_tail",
+            "fn main() { let x: int = { 1 } x }\n",
+            "expected newline or `}`, found identifier `x`",
+        ),
+        (
+            "same_line_two_assignments",
+            "fn main() {\n    let x: int = 1\n    x = 2 x = 3\n    x\n}\n",
+            "expected newline or `}`, found identifier `x`",
+        ),
+        (
+            "same_line_two_calls",
+            "fn id(x: int) { x }\nfn main() { id(1) id(2) }\n",
+            "expected `}`, found identifier `id`",
+        ),
+        (
+            "assign_to_grouped_ident",
+            "fn main() {\n    let x: int = 1\n    (x) = 2\n    x\n}\n",
+            "expected `}`, found `=`",
+        ),
+        (
+            "assign_to_literal",
+            "fn main() {\n    1 = 2\n    1\n}\n",
+            "expected `}`, found `=`",
+        ),
+        (
+            "assign_to_call_result",
+            "fn id(x: int) { x }\nfn main() {\n    id(1) = 2\n    1\n}\n",
+            "expected `}`, found `=`",
+        ),
+        (
+            "assign_to_block_expr",
+            "fn main() {\n    let x: int = 1\n    { x } = 2\n    x\n}\n",
+            "expected `}`, found `=`",
+        ),
+        (
+            "chained_assignment_expr",
+            "fn main() {\n    let x: int = 1\n    let y: int = 2\n    x = y = 3\n    x\n}\n",
+            "expected newline or `}`, found `=`",
+        ),
+        (
+            "assignment_inside_let_expr",
+            "fn main() {\n    let y: int = 1\n    let x: int = (y = 2)\n    x\n}\n",
+            "expected `)`, found `=`",
+        ),
+        (
+            "call_grouped_fn_name",
+            "fn f(x: int) { x }\nfn main() { (f)(1) }\n",
+            "expected `}`, found `(`",
+        ),
+        (
+            "call_block_expr",
+            "fn main() { { 1 }(2) }\n",
+            "expected `}`, found `(`",
+        ),
+        (
+            "inner_block_without_tail_after_assign",
+            "fn main() {\n    let x: int = 1\n    { x += 1 }\n    x\n}\n",
+            "expected expression, found `}`",
+        ),
+        (
+            "fn_body_only_let",
+            "fn main() {\n    let x: int = 1\n}\n",
+            "expected expression, found `}`",
+        ),
+        (
+            "fn_body_only_assign",
+            "fn main() {\n    let x: int = 1\n    x = 2\n}\n",
+            "expected expression, found `}`",
+        ),
+        (
+            "param_shadows_self_fn_then_calls",
+            "fn f(f: int): int { f(1) }\nfn main() { f(1) }\n",
+            "cannot call local variable `f` as a function",
+        ),
+        (
+            "local_main_shadows_main_then_calls",
+            "fn main(): int {\n    let main: int = 1\n    main()\n}\n",
+            "cannot call local variable `main` as a function",
+        ),
+        (
+            "dead_helper_undef_var",
+            "fn unused(x: int) { x + nope }\nfn main() { 0 }\n",
+            "undefined variable `nope`",
+        ),
+        (
+            "dead_helper_wrong_arity",
+            "fn id(x: int) { x }\nfn unused() { id(1, 2) }\nfn main() { 0 }\n",
+            "function `id` expects 1 argument(s), got 2",
+        ),
+        (
+            "dead_helper_int_overflow",
+            "fn unused() { 2147483648 }\nfn main() { 0 }\n",
+            "out of range for `int`",
+        ),
+        (
+            "three_cycle_unannotated_recursion",
+            "fn a(x: int) { b(x) }\nfn b(x: int) { c(x) }\nfn c(x: int) { a(x) }\nfn main() { 0 }\n",
+            "cannot infer return type of recursive function",
+        ),
+        (
+            "unannotated_mutual_recursion_with_main",
+            "fn helper() { main() }\nfn main() { helper() }\n",
+            "cannot infer return type of recursive function",
+        ),
+        (
+            "out_of_scope_var_in_call_arg",
+            "fn id(x: int) { x }\nfn main() {\n    {\n        let inner: int = 5\n        inner\n    }\n    id(inner)\n}\n",
+            "undefined variable `inner`",
+        ),
+    ] {
+        let err = compile_source_expect_err(name, src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
 fn missing_input_file() {
     let missing_path =
         std::env::temp_dir().join(format!("brief_nonexistent_{}.brf", std::process::id()));

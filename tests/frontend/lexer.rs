@@ -256,3 +256,24 @@ fn rejects_u64_overflowing_literal() {
         u64_plus_one.message
     );
 }
+
+#[test]
+fn handles_empty_unicode_and_crlf_inputs() {
+    let empty = lex("").unwrap();
+    assert_eq!(empty.len(), 1);
+    assert_eq!(empty[0].kind, TokenKind::Eof);
+    assert!(!empty[0].newline_before);
+
+    let crlf = lex("a\r\nb").unwrap();
+    assert!(!crlf[0].newline_before);
+    assert!(crlf[1].newline_before);
+
+    let utf8_err = lex("fn main() { 1 + 🚀 }").unwrap_err();
+    assert!(
+        utf8_err.message.contains("unexpected character `🚀`"),
+        "got: {}",
+        utf8_err.message
+    );
+    let formatted = utf8_err.format_with_source("test.brf", "fn main() { 1 + 🚀 }");
+    assert!(formatted.contains("test.brf:1:17:"), "got: {formatted}");
+}

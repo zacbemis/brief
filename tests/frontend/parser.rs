@@ -612,3 +612,70 @@ fn rejects_malformed_params_and_calls() {
         );
     }
 }
+
+#[test]
+fn parses_newline_block_and_paren_depth_interactions() {
+    // Block inside call arg resets paren_depth for `-x`, then restores it for `+ 15`.
+    let program = parse_source(
+        "\
+fn main() {
+    add(
+        {
+            let x: int = 10
+            -x
+        }
+        + 15,
+        7
+    )
+}
+",
+    )
+    .unwrap();
+
+    match &program.functions[0].body.tail.kind {
+        ExprKind::Call { callee, args, .. } => {
+            assert_eq!(callee, "add");
+            assert_eq!(args.len(), 2);
+            match &args[0].kind {
+                ExprKind::Binary {
+                    op: BinaryOp::Add,
+                    lhs,
+                    rhs,
+                } => {
+                    assert!(matches!(rhs.kind, ExprKind::IntLit(15)));
+                    match &lhs.kind {
+                        ExprKind::Block(block) => {
+                            assert_eq!(block.stmts.len(), 1);
+                            assert!(matches!(
+                                block.tail.kind,
+                                ExprKind::Unary {
+                                    op: UnaryOp::Neg,
+                                    ..
+                                }
+                            ));
+                        }
+                        other => panic!("expected block lhs, got {other:?}"),
+                    }
+                }
+                other => panic!("expected binary add, got {other:?}"),
+            }
+        }
+        other => panic!("expected call expr, got {other:?}"),
+    }
+
+    // Inside parens, `f\n(1)` parses as a call; outside parens in a block, `x\n(1)` is two exprs.
+    let call_in_parens = parse_source("fn main() { (f\n (1)) }").unwrap();
+    match &call_in_parens.functions[0].body.tail.kind {
+        ExprKind::Grouping(inner) => {
+            assert!(matches!(inner.kind, ExprKind::Call { ref callee, .. } if callee == "f"));
+        }
+        other => panic!("expected grouping around call, got {other:?}"),
+    }
+
+    let not_call_in_block = parse_source("fn main() {\n    x\n    (1)\n}").unwrap();
+    assert_eq!(not_call_in_block.functions[0].body.stmts.len(), 1);
+    assert!(matches!(
+        not_call_in_block.functions[0].body.tail.kind,
+        ExprKind::Grouping(_)
+    ));
+}

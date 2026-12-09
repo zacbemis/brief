@@ -1,5 +1,6 @@
 mod arithmetic;
 mod assignments;
+mod combinations;
 mod errors;
 mod functions;
 mod harness;
