@@ -647,3 +647,51 @@ export function w $main() {
 "
     );
 }
+
+#[test]
+fn emits_direct_and_mutual_recursion() {
+    let qbe = compile_to_qbe(
+        Path::new("rec.brf"),
+        "\
+fn fact(n: int): int {
+    if n <= 1 {
+        ret 1
+    }
+    n * fact(n - 1)
+}
+
+fn main(): int {
+    fact(5)
+}
+",
+    )
+    .unwrap();
+    assert_eq!(
+        qbe,
+        "\
+function w $fact(w %p0) {
+@start
+    %l0 =l alloc4 4
+    storew %p0, %l0
+    %t0 =w loadw %l0
+    %t1 =w cslew %t0, 1
+    jnz %t1, @b1, @b2
+@b1
+    ret 1
+@b2
+    %t2 =w loadw %l0
+    %t3 =w loadw %l0
+    %t4 =w sub %t3, 1
+    %t5 =w call $fact(w %t4)
+    %t6 =w mul %t2, %t5
+    ret %t6
+}
+
+export function w $main() {
+@start
+    %t0 =w call $fact(w 5)
+    ret %t0
+}
+"
+    );
+}

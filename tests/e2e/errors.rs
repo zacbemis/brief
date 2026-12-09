@@ -1171,6 +1171,58 @@ fn loop_and_ret_errors() {
 }
 
 #[test]
+fn recursion_errors() {
+    for (name, src, expected) in [
+        (
+            "unannotated_direct_recursion",
+            "fn fact(n: int) {\n    if n <= 1 { ret 1 }\n    n * fact(n - 1)\n}\nfn main(): int { fact(5) }\n",
+            "cannot infer return type of recursive function `fact`",
+        ),
+        (
+            "unannotated_mutual_recursion_2way",
+            "fn a(n: int) { b(n) }\nfn b(n: int) { a(n) }\nfn main(): int { a(1) }\n",
+            "cannot infer return type of recursive function `a`",
+        ),
+        (
+            "unannotated_mutual_recursion_3way",
+            "fn a(n: int) { b(n) }\nfn b(n: int) { c(n) }\nfn c(n: int) { a(n) }\nfn main(): int { a(1) }\n",
+            "cannot infer return type of recursive function `a`",
+        ),
+        (
+            "unannotated_recursive_main",
+            "fn main() {\n    if false { main() } else { 1 }\n}\n",
+            "cannot infer return type of recursive function `main`",
+        ),
+        (
+            "recursive_ret_type_mismatch",
+            "fn f(n: int): int {\n    if n <= 0 { ret true }\n    f(n - 1)\n}\nfn main(): int { f(3) }\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "recursive_wrong_arity",
+            "fn f(n: int): int {\n    if n <= 0 { ret 0 }\n    f(n - 1, 2)\n}\nfn main(): int { f(3) }\n",
+            "function `f` expects 1 argument(s), got 2",
+        ),
+        (
+            "recursive_wrong_arg_type",
+            "fn f(n: int): int {\n    if n <= 0 { ret 0 }\n    f(true)\n}\nfn main(): int { f(3) }\n",
+            "expected `int`, found `bool`",
+        ),
+        (
+            "local_shadows_self_fn_then_recurses",
+            "fn f(n: int): int {\n    let f: int = 1\n    f(n - 1)\n}\nfn main(): int { f(3) }\n",
+            "cannot call local variable `f` as a function",
+        ),
+    ] {
+        let err = compile_source_expect_err(name, src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
 fn missing_input_file() {
     let missing_path =
         std::env::temp_dir().join(format!("brief_nonexistent_{}.brf", std::process::id()));
