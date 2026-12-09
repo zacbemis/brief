@@ -104,4 +104,26 @@ export function w $main() {
 }
 "
     );
+
+    let reassigned = compile_to_qbe(
+        Path::new("reassign.brf"),
+        "fn main(): int {\n    let x: int = 10\n    x = x * 2 - 5\n    x\n}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        reassigned,
+        "\
+export function w $main() {
+@start
+    %l0 =l alloc4 4
+    storew 10, %l0
+    %t0 =w loadw %l0
+    %t1 =w mul %t0, 2
+    %t2 =w sub %t1, 5
+    storew %t2, %l0
+    %t3 =w loadw %l0
+    ret %t3
+}
+"
+    );
 }

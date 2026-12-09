@@ -298,6 +298,26 @@ fn variable_errors() {
             "fn main(): int {\n    let x: int = 1\n}\n",
             "expected expression, found `}`",
         ),
+        (
+            "undef_var_in_arith",
+            "fn main(): int {\n    let x: int = 10\n    x + y * 2\n}\n",
+            "undefined variable `y`",
+        ),
+        (
+            "undef_var_in_init_arith",
+            "fn main(): int {\n    let x: int = 10\n    let y: int = x + z\n    y\n}\n",
+            "undefined variable `z`",
+        ),
+        (
+            "var_init_overflow",
+            "fn main(): int {\n    let x: int = 2147483648\n    x\n}\n",
+            "out of range for `int`",
+        ),
+        (
+            "assign_rhs_missing",
+            "fn main(): int {\n    let x: int = 10\n    x = \n}\n",
+            "expected expression, found `}`",
+        ),
     ] {
         let err = compile_source_expect_err(name, src);
         assert!(
