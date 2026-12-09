@@ -524,3 +524,372 @@ fn main(): int {
         71
     );
 }
+
+#[test]
+fn qbe_parallel_phi_swaps_and_high_iteration_stack_stability() {
+    assert_eq!(
+        compile_source_and_run(
+            "qbe_cyclic_phi_swaps_reinit_and_100k_iters",
+            "\
+fn cyclic_rotate_6(): int {
+    let a: int = 1
+    let b: int = 2
+    let c: int = 3
+    let d: int = 4
+    let e: int = 5
+    let f: int = 6
+
+    for i: int in 0..7 {
+        let t: int = a
+        a = b
+        b = c
+        c = d
+        d = e
+        e = f
+        f = t
+    }
+
+    if a == 2 && b == 3 && c == 4 && d == 5 && e == 6 && f == 1 {
+        1
+    } else {
+        0
+    }
+}
+
+fn fib_iter(n: int): int {
+    let a: int = 0
+    let b: int = 1
+    for i: int in 0..n {
+        let next: int = a + b
+        a = b
+        b = next
+    }
+    a
+}
+
+fn loop_local_reinit(): int {
+    let sum: int = 0
+    for i: int in 0..5 {
+        let local: int = i * 2
+        if i == 2 {
+            local += 100
+        }
+        sum += local
+    }
+    sum
+}
+
+fn high_iter_constant_stack(): int {
+    let acc: int = 0
+    for i: int in 0..100000 {
+        let step: int = if i % 2 == 0 && i >= 0 { 1 } else { 0 }
+        for j: int in 0..2 {
+            acc += step
+        }
+    }
+    acc
+}
+
+fn main(): int {
+    let ok: int = 0
+    if cyclic_rotate_6() == 1 { ok += 1 }
+    if fib_iter(10) == 55 && fib_iter(11) == 89 { ok += 2 }
+    if loop_local_reinit() == 120 { ok += 4 }
+    if high_iter_constant_stack() == 100000 { ok += 8 }
+    ok
+}
+"
+        ),
+        15
+    );
+}
+
+#[test]
+fn exclusive_range_counter_i32_max_wrap_guard_and_complex_bounds() {
+    assert_eq!(
+        compile_source_and_run(
+            "range_i32_max_counter_mutation_rewind_and_complex_bounds",
+            "\
+fn add(a: int, b: int): int {
+    a + b
+}
+
+fn mutate_to_i32_max_exclusive(): int {
+    let count: int = 0
+    for i: int in 0..10 {
+        count += 1
+        i = 2147483647
+    }
+    for i: int in 0..2147483647 {
+        count += 1
+        i = 2147483647
+    }
+    count
+}
+
+fn mutate_to_i32_max_inclusive(): int {
+    let count: int = 0
+    for i: int in 0..=10 {
+        count += 1
+        i = 2147483647
+    }
+    count
+}
+
+fn rewind_counter_once(): int {
+    let rewound: bool = false
+    let count: int = 0
+    for i: int in 0..5 {
+        count += 1
+        if i == 2 && !rewound {
+            rewound = true
+            i = 0
+        }
+    }
+    count
+}
+
+fn complex_and_compact_ranges(): int {
+    let s: int = 0
+    for i: int in 0..-1 {
+        s += 99
+    }
+    for i: int in (if true { 1 } else { 9 })..(add(2, 3) + 1) {
+        s += i
+    }
+    for{break}
+    let a:int=0
+    for a<3{a+=1}
+    for i:int in 0..4{s+=i}
+    for i:int in 0..=4{s+=i}
+    s + a
+}
+
+fn main(): int {
+    let ok: int = 0
+    if mutate_to_i32_max_exclusive() == 2 { ok += 1 }
+    if mutate_to_i32_max_inclusive() == 1 { ok += 2 }
+    if rewind_counter_once() == 7 { ok += 4 }
+    if complex_and_compact_ranges() == 34 { ok += 8 }
+    ok
+}
+"
+        ),
+        15
+    );
+}
+
+#[test]
+fn control_flow_inside_conditions_bounds_ret_and_call_args() {
+    assert_eq!(
+        compile_source_and_run(
+            "break_cont_ret_in_subexpressions_bounds_and_calls",
+            "\
+fn add(a: int, b: int): int {
+    a + b
+}
+
+fn break_in_inner_cond_breaks_outer(): int {
+    let sum: int = 0
+    for i: int in 0..5 {
+        for ({
+            if i == 3 {
+                break
+            }
+            false
+        }) {
+            sum += 100
+        }
+        sum += i
+    }
+    sum
+}
+
+fn cont_in_inner_bound_continues_outer(): int {
+    let sum: int = 0
+    for i: int in 0..5 {
+        for j: int in 0..({
+            if i == 2 {
+                cont
+            }
+            2
+        }) {
+            sum += 1
+        }
+    }
+    sum
+}
+
+fn break_inside_ret_expr(): int {
+    for i: int in 0..5 {
+        ret {
+            if i == 0 {
+                break
+            }
+            i + 10
+        }
+    }
+    99
+}
+
+fn cont_inside_ret_expr(): int {
+    for i: int in 0..5 {
+        ret {
+            if i < 3 {
+                cont
+            }
+            i * 10
+        }
+    }
+    99
+}
+
+fn ret_in_call_args(x: int): int {
+    add(
+        {
+            if x == 0 {
+                ret 100
+            }
+            x
+        },
+        {
+            if x == 1 {
+                ret 200
+            }
+            x * 2
+        }
+    )
+}
+
+fn ret_in_binary_and_logical(flag: bool): int {
+    let skipped: bool = false && {
+        ret 99
+    }
+    let a: int = 10 + {
+        if flag {
+            ret 77
+        }
+        5
+    }
+    if skipped { 0 } else { a }
+}
+
+fn ret_in_logical_rhs(flag: bool): int {
+    let ok: bool = true && {
+        if flag {
+            ret 88
+        }
+        true
+    }
+    if ok { 1 } else { 0 }
+}
+
+fn nested_ret(): int {
+    ret {
+        ret 42
+    }
+}
+
+fn main(): int {
+    let ok: int = 0
+    if break_in_inner_cond_breaks_outer() == 3 { ok += 1 }
+    if cont_in_inner_bound_continues_outer() == 8 { ok += 2 }
+    if break_inside_ret_expr() == 99 { ok += 4 }
+    if cont_inside_ret_expr() == 30 { ok += 8 }
+    if ret_in_call_args(0) == 100 && ret_in_call_args(1) == 200 && ret_in_call_args(5) == 15 {
+        ok += 16
+    }
+    if ret_in_binary_and_logical(true) == 77 && ret_in_binary_and_logical(false) == 15 {
+        ok += 32
+    }
+    if ret_in_logical_rhs(true) == 88 && ret_in_logical_rhs(false) == 1 { ok += 64 }
+    if nested_ret() == 42 { ok += 128 }
+    ok
+}
+"
+        ),
+        255
+    );
+}
+
+#[test]
+fn critical_edges_multi_exit_loops_and_inferred_ret_only() {
+    assert_eq!(
+        compile_source_and_run(
+            "critical_edges_nested_inf_and_newline_unary_after_for",
+            "\
+fn multi_exit(limit: int, skip_ret: bool): int {
+    let a: int = 0
+    let b: int = 0
+    for i: int in 0..limit {
+        if i % 4 == 0 {
+            a += 1
+            cont
+        } else if i % 4 == 1 {
+            b += 2
+            cont
+        } else if i == 10 {
+            a += 10
+            break
+        } else if i == 7 && !skip_ret {
+            ret a * 10 + b
+        } else {
+            a += 3
+            b += 1
+        }
+    }
+    a * 10 + b
+}
+
+fn nested_infinite_break_inner_ret_outer(): int {
+    let x: int = 0
+    for {
+        for {
+            x += 7
+            break
+        }
+        ret x * 6
+    }
+}
+
+fn inferred_ret_only(x: int) {
+    if x > 0 {
+        ret 10
+    } else {
+        ret 20
+    }
+}
+
+fn ret_neg_and_bare_ret_newline(x: int): int {
+    ret -x
+}
+
+fn bare_ret_then_dead_neg(x: int): [] {
+    ret
+    -x
+}
+
+fn unary_after_for(): int {
+    let x: int = 0
+    for i: int in 0..4 {
+        x += i
+    }
+    -x + 50
+}
+
+fn main(): int {
+    bare_ret_then_dead_neg(5)
+    let ok: int = 0
+    if multi_exit(12, false) == 117 { ok += 1 }
+    if multi_exit(12, true) == 260 && multi_exit(6, false) == 86 { ok += 2 }
+    if nested_infinite_break_inner_ret_outer() == 42 { ok += 4 }
+    if inferred_ret_only(1) == 10 && inferred_ret_only(0) == 20 { ok += 8 }
+    if ret_neg_and_bare_ret_newline(-15) == 15 { ok += 16 }
+    if unary_after_for() == 44 { ok += 32 }
+    ok
+}
+"
+        ),
+        63
+    );
+}

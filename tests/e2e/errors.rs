@@ -1116,6 +1116,51 @@ fn loop_and_ret_errors() {
             "fn f(x: int): int {\n    if x > 0 {\n        ret 1\n    }\n}\nfn main(): int { f(1) }\n",
             "function `f` expects return type `int`, got `[]`",
         ),
+        (
+            "break_in_for_cond_outside_outer_loop",
+            "fn main(): int {\n    for ({ break }) {}\n    0\n}\n",
+            "`break` outside of a loop",
+        ),
+        (
+            "cont_in_for_cond_outside_outer_loop",
+            "fn main(): int {\n    for ({ cont }) {}\n    0\n}\n",
+            "`cont` outside of a loop",
+        ),
+        (
+            "break_in_range_bound_outside_outer_loop",
+            "fn main(): int {\n    for i: int in 0..({ break }) {}\n    0\n}\n",
+            "`break` outside of a loop",
+        ),
+        (
+            "break_in_callee_does_not_escape_to_caller_loop",
+            "fn helper(): [] { break }\nfn main(): int {\n    for i: int in 0..5 { helper() }\n    0\n}\n",
+            "`break` outside of a loop",
+        ),
+        (
+            "non_exhaustive_range_loop_ret",
+            "fn f(): int {\n    for i: int in 0..10 {\n        ret i\n    }\n}\nfn main(): int { f() }\n",
+            "function `f` expects return type `int`, got `[]`",
+        ),
+        (
+            "non_exhaustive_cond_loop_ret",
+            "fn f(): int {\n    for true {\n        ret 1\n    }\n}\nfn main(): int { f() }\n",
+            "function `f` expects return type `int`, got `[]`",
+        ),
+        (
+            "inferred_ret_missing_fallthrough",
+            "fn f(x: int) {\n    if x > 0 {\n        ret 1\n    }\n}\nfn main(): int { 0 }\n",
+            "expected `int`, found `[]`",
+        ),
+        (
+            "dead_code_after_ret_still_typechecked",
+            "fn main(): int {\n    ret 1\n    nope\n}\n",
+            "undefined variable `nope`",
+        ),
+        (
+            "dead_code_after_break_still_typechecked",
+            "fn main(): int {\n    for {\n        break\n        1 + true\n    }\n    0\n}\n",
+            "expected `int`, found `bool`",
+        ),
     ] {
         let err = compile_source_expect_err(name, src);
         assert!(
