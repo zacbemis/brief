@@ -191,6 +191,37 @@ fn lexes_compound_assignment_tokens_and_spacing() {
 }
 
 #[test]
+fn lexes_commas_in_params_and_calls() {
+    let tokens = lex("fn add(x: int, y: int) { add(x, y) }").unwrap();
+    let kinds: Vec<TokenKind> = tokens.into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::Fn,
+            TokenKind::Ident("add".to_string()),
+            TokenKind::LParen,
+            TokenKind::Ident("x".to_string()),
+            TokenKind::Colon,
+            TokenKind::Ident("int".to_string()),
+            TokenKind::Comma,
+            TokenKind::Ident("y".to_string()),
+            TokenKind::Colon,
+            TokenKind::Ident("int".to_string()),
+            TokenKind::RParen,
+            TokenKind::LBrace,
+            TokenKind::Ident("add".to_string()),
+            TokenKind::LParen,
+            TokenKind::Ident("x".to_string()),
+            TokenKind::Comma,
+            TokenKind::Ident("y".to_string()),
+            TokenKind::RParen,
+            TokenKind::RBrace,
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
 fn rejects_unexpected_character() {
     let source = "fn main(): int { 1 @ 2 }";
     let err = lex(source).unwrap_err();

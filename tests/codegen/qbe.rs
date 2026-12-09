@@ -152,3 +152,50 @@ export function w $main() {
 "
     );
 }
+
+#[test]
+fn emits_functions_params_and_calls() {
+    let qbe = compile_to_qbe(
+        Path::new("add.brf"),
+        "\
+fn add(x: int, y: int) {
+    x + y
+}
+
+fn main() {
+    let x: int = 10
+    let y: int = 10
+    add(x, y)
+}
+",
+    )
+    .unwrap();
+    assert_eq!(
+        qbe,
+        "\
+function w $add(w %p0, w %p1) {
+@start
+    %l0 =l alloc4 4
+    %l1 =l alloc4 4
+    storew %p0, %l0
+    storew %p1, %l1
+    %t0 =w loadw %l0
+    %t1 =w loadw %l1
+    %t2 =w add %t0, %t1
+    ret %t2
+}
+
+export function w $main() {
+@start
+    %l0 =l alloc4 4
+    %l1 =l alloc4 4
+    storew 10, %l0
+    storew 10, %l1
+    %t0 =w loadw %l0
+    %t1 =w loadw %l1
+    %t2 =w call $add(w %t0, w %t1)
+    ret %t2
+}
+"
+    );
+}

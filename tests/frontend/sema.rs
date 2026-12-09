@@ -132,3 +132,77 @@ fn checks_variable_scoping_and_errors() {
         "got: {bad_var_type}"
     );
 }
+
+#[test]
+fn checks_functions_calls_and_return_inference() {
+    // Forward call with inferred return type succeeds.
+    let typed =
+        compile("fn main() {\n    add(10, 20)\n}\nfn add(x: int, y: int) {\n    x + y\n}\n")
+            .unwrap();
+    assert_eq!(typed.functions.len(), 2);
+    assert_eq!(typed.functions[1].params.len(), 2);
+
+    // Explicit return type allows recursive calls to type-check.
+    assert!(
+        compile("fn loop_fn(x: int): int {\n    loop_fn(x)\n}\nfn main() {\n    1\n}\n").is_ok()
+    );
+
+    for (name, src, expected) in [
+        (
+            "dup_param",
+            "fn add(x: int, x: int) { x }\nfn main() { 1 }",
+            "duplicate parameter `x` in function `add`",
+        ),
+        (
+            "unknown_param_type",
+            "fn add(x: nope) { 1 }\nfn main() { 1 }",
+            "unknown type `nope`",
+        ),
+        (
+            "main_with_params",
+            "fn main(x: int) { x }",
+            "`main` function cannot take parameters",
+        ),
+        (
+            "shadow_param_same_scope",
+            "fn f(x: int) {\n    let x: int = 1\n    x\n}\nfn main() { f(2) }",
+            "duplicate variable `x` in the same scope",
+        ),
+        (
+            "undef_fn",
+            "fn main() { missing(1) }",
+            "undefined function `missing`",
+        ),
+        (
+            "too_few_args",
+            "fn add(x: int, y: int) { x + y }\nfn main() { add(1) }",
+            "function `add` expects 2 argument(s), got 1",
+        ),
+        (
+            "too_many_args",
+            "fn add(x: int, y: int) { x + y }\nfn main() { add(1, 2, 3) }",
+            "function `add` expects 2 argument(s), got 3",
+        ),
+        (
+            "call_local_var",
+            "fn add(x: int) { x }\nfn main() {\n    let add: int = 5\n    add(1)\n}",
+            "cannot call local variable `add` as a function",
+        ),
+        (
+            "unannotated_recursion",
+            "fn f(x: int) { f(x) }\nfn main() { 1 }",
+            "cannot infer return type of recursive function `f`",
+        ),
+        (
+            "unannotated_mutual_recursion",
+            "fn a(x: int) { b(x) }\nfn b(x: int) { a(x) }\nfn main() { 1 }",
+            "cannot infer return type of recursive function `a`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}

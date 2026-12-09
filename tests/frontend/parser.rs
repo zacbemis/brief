@@ -98,14 +98,26 @@ fn rejects_malformed_function_syntax() {
 
     let unclosed_params = parse_source("fn main(: int { 1 }").unwrap_err();
     assert!(
-        unclosed_params.contains("expected `)`"),
+        unclosed_params.contains("expected parameter name, found `:`"),
         "got: {unclosed_params}"
     );
 
-    let missing_colon = parse_source("fn main() { 1 }").unwrap_err();
+    let unclosed_params_after_arg = parse_source("fn add(x: int { x }").unwrap_err();
     assert!(
-        missing_colon.contains("expected `:`"),
-        "got: {missing_colon}"
+        unclosed_params_after_arg.contains("expected `)`, found `{`"),
+        "got: {unclosed_params_after_arg}"
+    );
+
+    let missing_ret_type = parse_source("fn main(): { 1 }").unwrap_err();
+    assert!(
+        missing_ret_type.contains("expected return type, found `{`"),
+        "got: {missing_ret_type}"
+    );
+
+    let ret_without_colon = parse_source("fn main() int { 1 }").unwrap_err();
+    assert!(
+        ret_without_colon.contains("expected `{`, found identifier `int`"),
+        "got: {ret_without_colon}"
     );
 }
 
@@ -224,12 +236,17 @@ fn validates_paired_delimiters() {
         (
             "param_missing_rparen",
             "fn main(: int { 1 }",
-            "expected `)`, found `:`",
+            "expected parameter name, found `:`",
+        ),
+        (
+            "param_with_arg_missing_rparen",
+            "fn add(x: int { x }",
+            "expected `)`, found `{`",
         ),
         (
             "param_nested_parens",
             "fn main(()): int { 1 }",
-            "expected `)`, found `(`",
+            "expected parameter name, found `(`",
         ),
     ] {
         let err = parse_source(src).unwrap_err();
@@ -483,6 +500,109 @@ fn rejects_invalid_assignment_spacing_and_forms() {
             "compound_in_expr",
             "fn main(): int { 1 + += 2 }",
             "expected expression, found `+=`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn parses_function_params_calls_and_inferred_return() {
+    let program = parse_source(
+        "\
+fn add(x: int, y: int) {
+    x + y
+}
+
+fn main() {
+    let x: int = 10
+    let y: int = 10
+    add(x, y)
+}
+",
+    )
+    .unwrap();
+    assert_eq!(program.functions.len(), 2);
+    assert_eq!(program.functions[0].name, "add");
+    assert_eq!(program.functions[0].params.len(), 2);
+    assert!(program.functions[0].return_type.is_none());
+    assert!(program.functions[1].return_type.is_none());
+    assert!(matches!(
+        &program.functions[1].body.tail.kind,
+        ExprKind::Call { callee, args, .. } if callee == "add" && args.len() == 2
+    ));
+
+    // A `(` on a new line after an identifier must NOT be parsed as a function call.
+    let newline_paren =
+        parse_source("fn main() {\n    let x: int = 10\n    let y: int = x\n    (y + 1)\n}\n")
+            .unwrap();
+    assert!(matches!(
+        newline_paren.functions[0].body.tail.kind,
+        ExprKind::Grouping(_)
+    ));
+}
+
+#[test]
+fn rejects_malformed_params_and_calls() {
+    for (name, src, expected) in [
+        (
+            "trailing_param_comma",
+            "fn f(x: int,) { x }",
+            "expected parameter name, found `)`",
+        ),
+        (
+            "leading_param_comma",
+            "fn f(, x: int) { x }",
+            "expected parameter name, found `,`",
+        ),
+        (
+            "param_missing_type",
+            "fn f(x) { x }",
+            "expected `:`, found `)`",
+        ),
+        (
+            "param_missing_comma",
+            "fn f(x: int y: int) { x }",
+            "expected `)`, found identifier `y`",
+        ),
+        (
+            "param_keyword_name",
+            "fn f(fn: int) { 1 }",
+            "expected parameter name, found `fn`",
+        ),
+        (
+            "trailing_call_comma",
+            "fn main() { f(1,) }",
+            "expected expression, found `)`",
+        ),
+        (
+            "leading_call_comma",
+            "fn main() { f(, 1) }",
+            "expected expression, found `,`",
+        ),
+        (
+            "double_call_comma",
+            "fn main() { f(1, , 2) }",
+            "expected expression, found `,`",
+        ),
+        (
+            "missing_call_comma",
+            "fn main() { f(1 2) }",
+            "expected `)`, found integer `2`",
+        ),
+        (
+            "unclosed_call_paren",
+            "fn main() { f(1, 2 }",
+            "expected `)`, found `}`",
+        ),
+        (
+            "call_literal",
+            "fn main() { 1(2) }",
+            "expected `}`, found `(`",
         ),
     ] {
         let err = parse_source(src).unwrap_err();

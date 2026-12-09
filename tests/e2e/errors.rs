@@ -244,7 +244,12 @@ fn paired_delimiter_errors() {
         (
             "param_missing_rparen",
             "fn main(: int { 1 }\n",
-            "expected `)`, found `:`",
+            "expected parameter name, found `:`",
+        ),
+        (
+            "param_with_arg_missing_rparen",
+            "fn add(x: int { x }\nfn main() { 1 }\n",
+            "expected `)`, found `{`",
         ),
     ] {
         let err = compile_source_expect_err(name, src);
@@ -429,6 +434,123 @@ fn assignment_errors() {
             "leading_compound_op",
             "fn main(): int { += 5 }\n",
             "expected expression, found `+=`",
+        ),
+    ] {
+        let err = compile_source_expect_err(name, src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn function_errors() {
+    for (name, src, expected) in [
+        (
+            "param_missing_type",
+            "fn add(x, y: int) { x + y }\nfn main() { add(1, 2) }\n",
+            "expected `:`, found `,`",
+        ),
+        (
+            "param_trailing_comma",
+            "fn add(x: int,) { x }\nfn main() { add(1) }\n",
+            "expected parameter name, found `)`",
+        ),
+        (
+            "param_leading_comma",
+            "fn add(, x: int) { x }\nfn main() { add(1) }\n",
+            "expected parameter name, found `,`",
+        ),
+        (
+            "param_missing_comma",
+            "fn add(x: int y: int) { x + y }\nfn main() { add(1, 2) }\n",
+            "expected `)`, found identifier `y`",
+        ),
+        (
+            "call_trailing_comma",
+            "fn add(x: int) { x }\nfn main() { add(1,) }\n",
+            "expected expression, found `)`",
+        ),
+        (
+            "call_leading_comma",
+            "fn add(x: int) { x }\nfn main() { add(, 1) }\n",
+            "expected expression, found `,`",
+        ),
+        (
+            "call_missing_comma",
+            "fn add(x: int, y: int) { x + y }\nfn main() { add(1 2) }\n",
+            "expected `)`, found integer `2`",
+        ),
+        (
+            "call_unclosed_paren",
+            "fn add(x: int) { x }\nfn main() { add(1 }\n",
+            "expected `)`, found `}`",
+        ),
+        (
+            "fn_return_type_missing_colon",
+            "fn main() int { 1 }\n",
+            "expected `{`, found identifier `int`",
+        ),
+        (
+            "fn_colon_without_return_type",
+            "fn main(): { 1 }\n",
+            "expected return type, found `{`",
+        ),
+        (
+            "main_with_params",
+            "fn main(x: int) { x }\n",
+            "`main` function cannot take parameters",
+        ),
+        (
+            "duplicate_param_name",
+            "fn add(x: int, x: int) { x }\nfn main() { add(1, 2) }\n",
+            "duplicate parameter `x`",
+        ),
+        (
+            "unknown_param_type",
+            "fn add(x: float) { 1 }\nfn main() { 0 }\n",
+            "unknown type `float`",
+        ),
+        (
+            "same_scope_param_shadowing",
+            "fn f(x: int) { let x: int = 1\n x }\nfn main() { f(2) }\n",
+            "duplicate variable `x` in the same scope",
+        ),
+        (
+            "undefined_function_call",
+            "fn main() { missing(1, 2) }\n",
+            "undefined function `missing`",
+        ),
+        (
+            "wrong_arity_too_few",
+            "fn add(x: int, y: int) { x + y }\nfn main() { add(1) }\n",
+            "function `add` expects 2 argument(s), got 1",
+        ),
+        (
+            "wrong_arity_too_many",
+            "fn id(x: int) { x }\nfn main() { id(1, 2) }\n",
+            "function `id` expects 1 argument(s), got 2",
+        ),
+        (
+            "call_local_variable",
+            "fn main() { let x: int = 1\n x(2) }\n",
+            "cannot call local variable `x` as a function",
+        ),
+        (
+            "call_local_shadowing_fn",
+            "fn foo(x: int) { x }\nfn main() { let foo: int = 1\n foo(2) }\n",
+            "cannot call local variable `foo` as a function",
+        ),
+        (
+            "unannotated_direct_recursion",
+            "fn rec(x: int) { rec(x) }\nfn main() { 0 }\n",
+            "cannot infer return type of recursive function `rec`",
+        ),
+        (
+            "unannotated_mutual_recursion",
+            "fn a(x: int) { b(x) }\nfn b(x: int) { a(x) }\nfn main() { 0 }\n",
+            "cannot infer return type of recursive function",
         ),
     ] {
         let err = compile_source_expect_err(name, src);
