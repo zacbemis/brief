@@ -6,7 +6,9 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::common::{Type, TypeId, TypeTable};
-use crate::ir::{IrBinOp, IrFunction, IrInst, IrLocal, IrProgram, IrTerminator, IrValue};
+use crate::ir::{
+    BlockId, IrBinOp, IrBlock, IrFunction, IrInst, IrLocal, IrProgram, IrTerminator, IrValue,
+};
 
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -53,6 +55,21 @@ pub fn emit(program: &IrProgram) -> String {
                     let _ = write!(out, "    ret ");
                     emit_value(&mut out, value);
                     out.push('\n');
+                }
+                IrTerminator::Jmp(target) => {
+                    let label = block_label(&func.blocks, target);
+                    let _ = writeln!(out, "    jmp @{label}");
+                }
+                IrTerminator::Jnz {
+                    cond,
+                    then_block,
+                    else_block,
+                } => {
+                    let then_label = block_label(&func.blocks, then_block);
+                    let else_label = block_label(&func.blocks, else_block);
+                    let _ = write!(out, "    jnz ");
+                    emit_value(&mut out, cond);
+                    let _ = writeln!(out, ", @{then_label}, @{else_label}");
                 }
             }
         }
@@ -116,6 +133,12 @@ fn emit_inst(out: &mut String, types: &TypeTable, functions: &[IrFunction], inst
                 IrBinOp::Mul => "mul",
                 IrBinOp::Div => "div",
                 IrBinOp::Rem => "rem",
+                IrBinOp::Eq => "ceqw",
+                IrBinOp::Ne => "cnew",
+                IrBinOp::Lt => "csltw",
+                IrBinOp::Le => "cslew",
+                IrBinOp::Gt => "csgtw",
+                IrBinOp::Ge => "csgew",
             };
             let _ = write!(out, "    %t{} ={qbe_ty} {op_name} ", dst.0);
             emit_value(out, *lhs);
@@ -129,7 +152,22 @@ fn emit_inst(out: &mut String, types: &TypeTable, functions: &[IrFunction], inst
             emit_value(out, *operand);
             out.push('\n');
         }
+        IrInst::Not { dst, ty, operand } => {
+            let qbe_ty = qbe_base_type(types, *ty);
+            let _ = write!(out, "    %t{} ={qbe_ty} ceqw ", dst.0);
+            emit_value(out, *operand);
+            out.push_str(", 0\n");
+        }
     }
+}
+
+fn block_label(blocks: &[IrBlock], id: BlockId) -> &str {
+    blocks
+        .iter()
+        .find(|block| block.id == id)
+        .expect("valid block id")
+        .label
+        .as_str()
 }
 
 fn emit_value(out: &mut String, value: IrValue) {

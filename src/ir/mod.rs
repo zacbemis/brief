@@ -1,7 +1,7 @@
 use crate::common::{FuncId, LocalId, TypeId, TypeTable};
 use crate::frontend::sema::{
-    TypedBinaryOp, TypedBlock, TypedExpr, TypedExprKind, TypedFunction, TypedProgram, TypedStmt,
-    TypedUnaryOp,
+    TypedBinaryOp, TypedBlock, TypedExpr, TypedExprKind, TypedFunction, TypedLogicalOp,
+    TypedProgram, TypedStmt, TypedUnaryOp,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -48,6 +48,12 @@ pub enum IrBinOp {
     Mul,
     Div,
     Rem,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,11 +86,22 @@ pub enum IrInst {
         ty: TypeId,
         operand: IrValue,
     },
+    Not {
+        dst: TempId,
+        ty: TypeId,
+        operand: IrValue,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IrTerminator {
     Ret(IrValue),
+    Jmp(BlockId),
+    Jnz {
+        cond: IrValue,
+        then_block: BlockId,
+        else_block: BlockId,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,7 +126,7 @@ pub fn lower(program: TypedProgram) -> IrProgram {
 }
 
 fn lower_function(func: &TypedFunction, is_exported: bool) -> IrFunction {
-    let params = func
+    let params: Vec<IrLocal> = func
         .params
         .iter()
         .map(|param| IrLocal {
@@ -118,7 +135,7 @@ fn lower_function(func: &TypedFunction, is_exported: bool) -> IrFunction {
         })
         .collect();
 
-    let locals = func
+    let mut locals: Vec<IrLocal> = func
         .locals
         .iter()
         .map(|local| IrLocal {
@@ -127,14 +144,11 @@ fn lower_function(func: &TypedFunction, is_exported: bool) -> IrFunction {
         })
         .collect();
 
-    let mut lowerer = FunctionLowerer::new();
+    let next_local = (params.len() + locals.len()) as u32;
+    let mut lowerer = FunctionLowerer::new(next_local);
     let result = lowerer.lower_block(&func.body);
-    let entry = IrBlock {
-        id: BlockId(0),
-        label: "start".to_string(),
-        instructions: lowerer.instructions,
-        terminator: IrTerminator::Ret(result),
-    };
+    lowerer.seal_block(IrTerminator::Ret(result));
+    locals.extend(lowerer.extra_locals);
 
     IrFunction {
         id: func.id,
@@ -143,20 +157,32 @@ fn lower_function(func: &TypedFunction, is_exported: bool) -> IrFunction {
         return_type: func.return_type,
         is_exported,
         locals,
-        blocks: vec![entry],
+        blocks: lowerer.blocks,
     }
 }
 
 struct FunctionLowerer {
     next_temp: u32,
-    instructions: Vec<IrInst>,
+    next_local: u32,
+    next_block: u32,
+    extra_locals: Vec<IrLocal>,
+    blocks: Vec<IrBlock>,
+    current_id: BlockId,
+    current_label: String,
+    current_insts: Vec<IrInst>,
 }
 
 impl FunctionLowerer {
-    fn new() -> Self {
+    fn new(next_local: u32) -> Self {
         Self {
             next_temp: 0,
-            instructions: Vec::new(),
+            next_local,
+            next_block: 1,
+            extra_locals: Vec::new(),
+            blocks: Vec::new(),
+            current_id: BlockId(0),
+            current_label: "start".to_string(),
+            current_insts: Vec::new(),
         }
     }
 
@@ -164,6 +190,33 @@ impl FunctionLowerer {
         let id = TempId(self.next_temp);
         self.next_temp += 1;
         id
+    }
+
+    fn alloc_local(&mut self, ty: TypeId) -> LocalId {
+        let id = LocalId::new(self.next_local);
+        self.next_local += 1;
+        self.extra_locals.push(IrLocal { id, ty });
+        id
+    }
+
+    fn alloc_block(&mut self) -> (BlockId, String) {
+        let id = BlockId(self.next_block);
+        self.next_block += 1;
+        (id, format!("b{}", id.0))
+    }
+
+    fn seal_block(&mut self, terminator: IrTerminator) {
+        self.blocks.push(IrBlock {
+            id: self.current_id,
+            label: std::mem::take(&mut self.current_label),
+            instructions: std::mem::take(&mut self.current_insts),
+            terminator,
+        });
+    }
+
+    fn switch_block(&mut self, id: BlockId, label: String) {
+        self.current_id = id;
+        self.current_label = label;
     }
 
     fn lower_block(&mut self, block: &TypedBlock) -> IrValue {
@@ -177,7 +230,7 @@ impl FunctionLowerer {
         match stmt {
             TypedStmt::Init { local, value } | TypedStmt::Assign { local, value } => {
                 let lowered = self.lower_expr(value);
-                self.instructions.push(IrInst::Store {
+                self.current_insts.push(IrInst::Store {
                     ty: value.ty,
                     value: lowered,
                     local: *local,
@@ -195,7 +248,7 @@ impl FunctionLowerer {
             TypedExprKind::BoolLit(v) => IrValue::ConstBool(*v),
             TypedExprKind::Local(local) => {
                 let dst = self.alloc_temp();
-                self.instructions.push(IrInst::Load {
+                self.current_insts.push(IrInst::Load {
                     dst,
                     ty: expr.ty,
                     local: *local,
@@ -208,7 +261,7 @@ impl FunctionLowerer {
                     .map(|arg| (arg.ty, self.lower_expr(arg)))
                     .collect();
                 let dst = self.alloc_temp();
-                self.instructions.push(IrInst::Call {
+                self.current_insts.push(IrInst::Call {
                     dst,
                     ty: expr.ty,
                     callee: *callee,
@@ -218,17 +271,24 @@ impl FunctionLowerer {
             }
             TypedExprKind::Unary { op, operand } => {
                 let value = self.lower_expr(operand);
+                let dst = self.alloc_temp();
                 match op {
                     TypedUnaryOp::Neg => {
-                        let dst = self.alloc_temp();
-                        self.instructions.push(IrInst::Neg {
+                        self.current_insts.push(IrInst::Neg {
                             dst,
                             ty: expr.ty,
                             operand: value,
                         });
-                        IrValue::Temp(dst)
+                    }
+                    TypedUnaryOp::Not => {
+                        self.current_insts.push(IrInst::Not {
+                            dst,
+                            ty: expr.ty,
+                            operand: value,
+                        });
                     }
                 }
+                IrValue::Temp(dst)
             }
             TypedExprKind::Binary { op, lhs, rhs } => {
                 let lhs_val = self.lower_expr(lhs);
@@ -239,14 +299,64 @@ impl FunctionLowerer {
                     TypedBinaryOp::Mul => IrBinOp::Mul,
                     TypedBinaryOp::Div => IrBinOp::Div,
                     TypedBinaryOp::Rem => IrBinOp::Rem,
+                    TypedBinaryOp::Eq => IrBinOp::Eq,
+                    TypedBinaryOp::Ne => IrBinOp::Ne,
+                    TypedBinaryOp::Lt => IrBinOp::Lt,
+                    TypedBinaryOp::Le => IrBinOp::Le,
+                    TypedBinaryOp::Gt => IrBinOp::Gt,
+                    TypedBinaryOp::Ge => IrBinOp::Ge,
                 };
                 let dst = self.alloc_temp();
-                self.instructions.push(IrInst::Binary {
+                self.current_insts.push(IrInst::Binary {
                     dst,
                     ty: expr.ty,
                     op: ir_op,
                     lhs: lhs_val,
                     rhs: rhs_val,
+                });
+                IrValue::Temp(dst)
+            }
+            TypedExprKind::Logical { op, lhs, rhs } => {
+                let result_slot = self.alloc_local(TypeId::BOOL);
+                let (rhs_id, rhs_label) = self.alloc_block();
+                let (end_id, end_label) = self.alloc_block();
+
+                let lhs_val = self.lower_expr(lhs);
+                self.current_insts.push(IrInst::Store {
+                    ty: TypeId::BOOL,
+                    value: lhs_val,
+                    local: result_slot,
+                });
+
+                let branch = match op {
+                    TypedLogicalOp::And => IrTerminator::Jnz {
+                        cond: lhs_val,
+                        then_block: rhs_id,
+                        else_block: end_id,
+                    },
+                    TypedLogicalOp::Or => IrTerminator::Jnz {
+                        cond: lhs_val,
+                        then_block: end_id,
+                        else_block: rhs_id,
+                    },
+                };
+                self.seal_block(branch);
+
+                self.switch_block(rhs_id, rhs_label);
+                let rhs_val = self.lower_expr(rhs);
+                self.current_insts.push(IrInst::Store {
+                    ty: TypeId::BOOL,
+                    value: rhs_val,
+                    local: result_slot,
+                });
+                self.seal_block(IrTerminator::Jmp(end_id));
+
+                self.switch_block(end_id, end_label);
+                let dst = self.alloc_temp();
+                self.current_insts.push(IrInst::Load {
+                    dst,
+                    ty: TypeId::BOOL,
+                    local: result_slot,
                 });
                 IrValue::Temp(dst)
             }

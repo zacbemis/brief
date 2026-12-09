@@ -25,6 +25,15 @@ pub enum TokenKind {
     StarEq,
     SlashEq,
     PercentEq,
+    Bang,
+    EqEq,
+    BangEq,
+    Lt,
+    LtEq,
+    Gt,
+    GtEq,
+    AndAnd,
+    OrOr,
     Eof,
 }
 
@@ -53,16 +62,22 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
         }
 
         let next = bytes.get(pos + 1).copied();
-        let compound = match (ch, next) {
+        let double = match (ch, next) {
             (b'+', Some(b'=')) => Some(TokenKind::PlusEq),
             (b'-', Some(b'=')) => Some(TokenKind::MinusEq),
             (b'*', Some(b'=')) => Some(TokenKind::StarEq),
             (b'/', Some(b'=')) => Some(TokenKind::SlashEq),
             (b'%', Some(b'=')) => Some(TokenKind::PercentEq),
+            (b'=', Some(b'=')) => Some(TokenKind::EqEq),
+            (b'!', Some(b'=')) => Some(TokenKind::BangEq),
+            (b'<', Some(b'=')) => Some(TokenKind::LtEq),
+            (b'>', Some(b'=')) => Some(TokenKind::GtEq),
+            (b'&', Some(b'&')) => Some(TokenKind::AndAnd),
+            (b'|', Some(b'|')) => Some(TokenKind::OrOr),
             _ => None,
         };
 
-        if let Some(kind) = compound {
+        if let Some(kind) = double {
             tokens.push(Token {
                 kind,
                 span: Span::new(pos, pos + 2),
@@ -86,6 +101,9 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
             b'*' => Some(TokenKind::Star),
             b'/' => Some(TokenKind::Slash),
             b'%' => Some(TokenKind::Percent),
+            b'!' => Some(TokenKind::Bang),
+            b'<' => Some(TokenKind::Lt),
+            b'>' => Some(TokenKind::Gt),
             _ => None,
         };
 

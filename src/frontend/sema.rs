@@ -52,6 +52,7 @@ pub struct TypedExpr {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypedUnaryOp {
     Neg,
+    Not,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +62,18 @@ pub enum TypedBinaryOp {
     Mul,
     Div,
     Rem,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypedLogicalOp {
+    And,
+    Or,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,6 +91,11 @@ pub enum TypedExprKind {
     },
     Binary {
         op: TypedBinaryOp,
+        lhs: Box<TypedExpr>,
+        rhs: Box<TypedExpr>,
+    },
+    Logical {
+        op: TypedLogicalOp,
         lhs: Box<TypedExpr>,
         rhs: Box<TypedExpr>,
     },
@@ -557,38 +575,114 @@ impl<'a> Checker<'a> {
                     });
                 }
                 let typed_operand = self.check_expr(fn_scope, operand)?;
-                self.expect_type(typed_operand.ty, TypeId::INT, operand.span)?;
                 match op {
-                    UnaryOp::Neg => Ok(TypedExpr {
-                        kind: TypedExprKind::Unary {
-                            op: TypedUnaryOp::Neg,
-                            operand: Box::new(typed_operand),
-                        },
-                        ty: TypeId::INT,
-                    }),
-                    UnaryOp::Pos => Ok(typed_operand),
+                    UnaryOp::Neg => {
+                        self.expect_type(typed_operand.ty, TypeId::INT, operand.span)?;
+                        Ok(TypedExpr {
+                            kind: TypedExprKind::Unary {
+                                op: TypedUnaryOp::Neg,
+                                operand: Box::new(typed_operand),
+                            },
+                            ty: TypeId::INT,
+                        })
+                    }
+                    UnaryOp::Pos => {
+                        self.expect_type(typed_operand.ty, TypeId::INT, operand.span)?;
+                        Ok(typed_operand)
+                    }
+                    UnaryOp::Not => {
+                        self.expect_type(typed_operand.ty, TypeId::BOOL, operand.span)?;
+                        Ok(TypedExpr {
+                            kind: TypedExprKind::Unary {
+                                op: TypedUnaryOp::Not,
+                                operand: Box::new(typed_operand),
+                            },
+                            ty: TypeId::BOOL,
+                        })
+                    }
                 }
             }
             ExprKind::Binary { op, lhs, rhs } => {
                 let typed_lhs = self.check_expr(fn_scope, lhs)?;
                 let typed_rhs = self.check_expr(fn_scope, rhs)?;
-                self.expect_type(typed_lhs.ty, TypeId::INT, lhs.span)?;
-                self.expect_type(typed_rhs.ty, TypeId::INT, rhs.span)?;
-                let typed_op = match op {
-                    BinaryOp::Add => TypedBinaryOp::Add,
-                    BinaryOp::Sub => TypedBinaryOp::Sub,
-                    BinaryOp::Mul => TypedBinaryOp::Mul,
-                    BinaryOp::Div => TypedBinaryOp::Div,
-                    BinaryOp::Rem => TypedBinaryOp::Rem,
-                };
-                Ok(TypedExpr {
-                    kind: TypedExprKind::Binary {
-                        op: typed_op,
-                        lhs: Box::new(typed_lhs),
-                        rhs: Box::new(typed_rhs),
-                    },
-                    ty: TypeId::INT,
-                })
+                match op {
+                    BinaryOp::Add
+                    | BinaryOp::Sub
+                    | BinaryOp::Mul
+                    | BinaryOp::Div
+                    | BinaryOp::Rem => {
+                        self.expect_type(typed_lhs.ty, TypeId::INT, lhs.span)?;
+                        self.expect_type(typed_rhs.ty, TypeId::INT, rhs.span)?;
+                        let typed_op = match op {
+                            BinaryOp::Add => TypedBinaryOp::Add,
+                            BinaryOp::Sub => TypedBinaryOp::Sub,
+                            BinaryOp::Mul => TypedBinaryOp::Mul,
+                            BinaryOp::Div => TypedBinaryOp::Div,
+                            BinaryOp::Rem => TypedBinaryOp::Rem,
+                            _ => unreachable!(),
+                        };
+                        Ok(TypedExpr {
+                            kind: TypedExprKind::Binary {
+                                op: typed_op,
+                                lhs: Box::new(typed_lhs),
+                                rhs: Box::new(typed_rhs),
+                            },
+                            ty: TypeId::INT,
+                        })
+                    }
+                    BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
+                        self.expect_type(typed_lhs.ty, TypeId::INT, lhs.span)?;
+                        self.expect_type(typed_rhs.ty, TypeId::INT, rhs.span)?;
+                        let typed_op = match op {
+                            BinaryOp::Lt => TypedBinaryOp::Lt,
+                            BinaryOp::Le => TypedBinaryOp::Le,
+                            BinaryOp::Gt => TypedBinaryOp::Gt,
+                            BinaryOp::Ge => TypedBinaryOp::Ge,
+                            _ => unreachable!(),
+                        };
+                        Ok(TypedExpr {
+                            kind: TypedExprKind::Binary {
+                                op: typed_op,
+                                lhs: Box::new(typed_lhs),
+                                rhs: Box::new(typed_rhs),
+                            },
+                            ty: TypeId::BOOL,
+                        })
+                    }
+                    BinaryOp::Eq | BinaryOp::Ne => {
+                        self.expect_type(typed_rhs.ty, typed_lhs.ty, rhs.span)?;
+                        let typed_op = match op {
+                            BinaryOp::Eq => TypedBinaryOp::Eq,
+                            BinaryOp::Ne => TypedBinaryOp::Ne,
+                            _ => unreachable!(),
+                        };
+                        Ok(TypedExpr {
+                            kind: TypedExprKind::Binary {
+                                op: typed_op,
+                                lhs: Box::new(typed_lhs),
+                                rhs: Box::new(typed_rhs),
+                            },
+                            ty: TypeId::BOOL,
+                        })
+                    }
+                    BinaryOp::And | BinaryOp::Or => {
+                        self.expect_type(typed_lhs.ty, TypeId::BOOL, lhs.span)?;
+                        self.expect_type(typed_rhs.ty, TypeId::BOOL, rhs.span)?;
+                        let typed_op = match op {
+                            BinaryOp::And => TypedLogicalOp::And,
+                            BinaryOp::Or => TypedLogicalOp::Or,
+                            _ => unreachable!(),
+                        };
+                        Ok(TypedExpr {
+                            kind: TypedExprKind::Logical {
+                                op: typed_op,
+                                lhs: Box::new(typed_lhs),
+                                rhs: Box::new(typed_rhs),
+                            },
+                            ty: TypeId::BOOL,
+                        })
+                    }
+                }
             }
             ExprKind::Grouping(inner) => self.check_expr(fn_scope, inner),
             ExprKind::Block(block) => {

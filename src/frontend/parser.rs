@@ -4,7 +4,7 @@ use crate::frontend::ast::{
 };
 use crate::frontend::lexer::{Token, TokenKind};
 
-const PREFIX_BP: u8 = 5;
+const PREFIX_BP: u8 = 13;
 
 pub fn parse(tokens: Vec<Token>) -> Result<Program, CompileError> {
     let mut parser = Parser {
@@ -279,12 +279,13 @@ impl Parser {
                     })
                 }
             }
-            TokenKind::Minus | TokenKind::Plus => {
+            TokenKind::Minus | TokenKind::Plus | TokenKind::Bang => {
                 self.pos += 1;
-                let op = if token.kind == TokenKind::Minus {
-                    UnaryOp::Neg
-                } else {
-                    UnaryOp::Pos
+                let op = match token.kind {
+                    TokenKind::Minus => UnaryOp::Neg,
+                    TokenKind::Plus => UnaryOp::Pos,
+                    TokenKind::Bang => UnaryOp::Not,
+                    _ => unreachable!(),
                 };
                 let operand = self.parse_expr_bp(PREFIX_BP)?;
                 let span = token.span.merge(operand.span);
@@ -398,11 +399,19 @@ fn assign_op(kind: &TokenKind) -> Option<AssignOp> {
 
 fn infix_binding_power(kind: &TokenKind) -> Option<(BinaryOp, u8, u8)> {
     match kind {
-        TokenKind::Plus => Some((BinaryOp::Add, 1, 2)),
-        TokenKind::Minus => Some((BinaryOp::Sub, 1, 2)),
-        TokenKind::Star => Some((BinaryOp::Mul, 3, 4)),
-        TokenKind::Slash => Some((BinaryOp::Div, 3, 4)),
-        TokenKind::Percent => Some((BinaryOp::Rem, 3, 4)),
+        TokenKind::OrOr => Some((BinaryOp::Or, 1, 2)),
+        TokenKind::AndAnd => Some((BinaryOp::And, 3, 4)),
+        TokenKind::EqEq => Some((BinaryOp::Eq, 5, 6)),
+        TokenKind::BangEq => Some((BinaryOp::Ne, 5, 6)),
+        TokenKind::Lt => Some((BinaryOp::Lt, 7, 8)),
+        TokenKind::LtEq => Some((BinaryOp::Le, 7, 8)),
+        TokenKind::Gt => Some((BinaryOp::Gt, 7, 8)),
+        TokenKind::GtEq => Some((BinaryOp::Ge, 7, 8)),
+        TokenKind::Plus => Some((BinaryOp::Add, 9, 10)),
+        TokenKind::Minus => Some((BinaryOp::Sub, 9, 10)),
+        TokenKind::Star => Some((BinaryOp::Mul, 11, 12)),
+        TokenKind::Slash => Some((BinaryOp::Div, 11, 12)),
+        TokenKind::Percent => Some((BinaryOp::Rem, 11, 12)),
         _ => None,
     }
 }
@@ -432,6 +441,15 @@ fn describe_token(kind: &TokenKind) -> String {
         TokenKind::StarEq => "`*=`".to_string(),
         TokenKind::SlashEq => "`/=`".to_string(),
         TokenKind::PercentEq => "`%=`".to_string(),
+        TokenKind::Bang => "`!`".to_string(),
+        TokenKind::EqEq => "`==`".to_string(),
+        TokenKind::BangEq => "`!=`".to_string(),
+        TokenKind::Lt => "`<`".to_string(),
+        TokenKind::LtEq => "`<=`".to_string(),
+        TokenKind::Gt => "`>`".to_string(),
+        TokenKind::GtEq => "`>=`".to_string(),
+        TokenKind::AndAnd => "`&&`".to_string(),
+        TokenKind::OrOr => "`||`".to_string(),
         TokenKind::Eof => "end of file".to_string(),
     }
 }
