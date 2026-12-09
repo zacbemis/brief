@@ -1,4 +1,4 @@
-use brief::frontend::ast::{BinaryOp, ExprKind, Stmt, UnaryOp};
+use brief::frontend::ast::{AssignOp, BinaryOp, ExprKind, Stmt, UnaryOp};
 use brief::frontend::lexer::lex;
 use brief::frontend::parser::parse;
 
@@ -317,6 +317,172 @@ fn rejects_malformed_variable_statements() {
             "assign_to_literal",
             "fn main(): int {\n    1 = 2\n    1\n}",
             "expected `}`, found `=`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn parses_all_assignment_operators_and_rhs_precedence() {
+    let program = parse_source(
+        "\
+fn main(): int {
+    let x: int = 1
+    x = 2
+    x += 3
+    x -= 4
+    x *= 5 + 6
+    x /= 7
+    x %= 8
+    x
+}
+",
+    )
+    .unwrap();
+    let stmts = &program.functions[0].body.stmts;
+    assert_eq!(stmts.len(), 7);
+    assert!(matches!(
+        &stmts[1],
+        Stmt::Assign {
+            op: AssignOp::Assign,
+            ..
+        }
+    ));
+    assert!(matches!(
+        &stmts[2],
+        Stmt::Assign {
+            op: AssignOp::Add,
+            ..
+        }
+    ));
+    assert!(matches!(
+        &stmts[3],
+        Stmt::Assign {
+            op: AssignOp::Sub,
+            ..
+        }
+    ));
+    assert!(matches!(
+        &stmts[4],
+        Stmt::Assign {
+            op: AssignOp::Mul,
+            value,
+            ..
+        } if matches!(value.kind, ExprKind::Binary { op: BinaryOp::Add, .. })
+    ));
+    assert!(matches!(
+        &stmts[5],
+        Stmt::Assign {
+            op: AssignOp::Div,
+            ..
+        }
+    ));
+    assert!(matches!(
+        &stmts[6],
+        Stmt::Assign {
+            op: AssignOp::Rem,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn rejects_invalid_assignment_spacing_and_forms() {
+    for (name, src, expected) in [
+        (
+            "split_plus_eq",
+            "fn main(): int {\n    let x: int = 1\n    x + = 2\n    x\n}",
+            "expected expression, found `=`",
+        ),
+        (
+            "split_minus_eq",
+            "fn main(): int {\n    let x: int = 1\n    x - = 2\n    x\n}",
+            "expected expression, found `=`",
+        ),
+        (
+            "split_star_eq",
+            "fn main(): int {\n    let x: int = 1\n    x * = 2\n    x\n}",
+            "expected expression, found `=`",
+        ),
+        (
+            "split_slash_eq",
+            "fn main(): int {\n    let x: int = 1\n    x / = 2\n    x\n}",
+            "expected expression, found `=`",
+        ),
+        (
+            "split_percent_eq",
+            "fn main(): int {\n    let x: int = 1\n    x % = 2\n    x\n}",
+            "expected expression, found `=`",
+        ),
+        (
+            "plus_eq_eq",
+            "fn main(): int {\n    let x: int = 1\n    x +== 2\n    x\n}",
+            "expected expression, found `=`",
+        ),
+        (
+            "newline_before_eq",
+            "fn main(): int {\n    let x: int = 1\n    x\n    = 2\n    x\n}",
+            "expected expression, found `=`",
+        ),
+        (
+            "newline_before_plus_eq",
+            "fn main(): int {\n    let x: int = 1\n    x\n    += 2\n    x\n}",
+            "expected expression, found `+=`",
+        ),
+        (
+            "let_with_plus_eq",
+            "fn main(): int {\n    let x: int += 2\n    x\n}",
+            "expected `=`, found `+=`",
+        ),
+        (
+            "literal_plus_eq",
+            "fn main(): int {\n    1 += 2\n    1\n}",
+            "expected `}`, found `+=`",
+        ),
+        (
+            "paren_target_eq",
+            "fn main(): int {\n    let x: int = 1\n    (x) = 2\n    x\n}",
+            "expected `}`, found `=`",
+        ),
+        (
+            "paren_target_plus_eq",
+            "fn main(): int {\n    let x: int = 1\n    (x) += 2\n    x\n}",
+            "expected `}`, found `+=`",
+        ),
+        (
+            "chained_assign",
+            "fn main(): int {\n    let x: int = 1\n    let y: int = 2\n    x = y = 3\n    x\n}",
+            "expected newline or `}`, found `=`",
+        ),
+        (
+            "chained_compound_assign",
+            "fn main(): int {\n    let x: int = 1\n    let y: int = 2\n    x += y += 3\n    x\n}",
+            "expected newline or `}`, found `+=`",
+        ),
+        (
+            "same_line_two_assigns",
+            "fn main(): int {\n    let x: int = 1\n    x = 2 x += 3\n    x\n}",
+            "expected newline or `}`, found identifier `x`",
+        ),
+        (
+            "missing_tail_after_compound",
+            "fn main(): int {\n    let x: int = 1\n    x += 2\n}",
+            "expected expression, found `}`",
+        ),
+        (
+            "leading_compound_op",
+            "fn main(): int { += 5 }",
+            "expected expression, found `+=`",
+        ),
+        (
+            "compound_in_expr",
+            "fn main(): int { 1 + += 2 }",
+            "expected expression, found `+=`",
         ),
     ] {
         let err = parse_source(src).unwrap_err();

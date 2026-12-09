@@ -126,4 +126,29 @@ export function w $main() {
 }
 "
     );
+
+    let compound = compile_to_qbe(
+        Path::new("compound.brf"),
+        "fn main(): int {\n    let x: int = 10\n    x += 5\n    x *= 2 + 1\n    x\n}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        compound,
+        "\
+export function w $main() {
+@start
+    %l0 =l alloc4 4
+    storew 10, %l0
+    %t0 =w loadw %l0
+    %t1 =w add %t0, 5
+    storew %t1, %l0
+    %t2 =w loadw %l0
+    %t3 =w add 2, 1
+    %t4 =w mul %t2, %t3
+    storew %t4, %l0
+    %t5 =w loadw %l0
+    ret %t5
+}
+"
+    );
 }

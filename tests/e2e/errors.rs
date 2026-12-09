@@ -328,6 +328,118 @@ fn variable_errors() {
 }
 
 #[test]
+fn assignment_errors() {
+    for (name, src, expected) in [
+        (
+            "split_plus_eq",
+            "fn main(): int {\n    let x: int = 1\n    x + = 2\n    x\n}\n",
+            "expected expression, found `=`",
+        ),
+        (
+            "split_minus_eq",
+            "fn main(): int {\n    let x: int = 1\n    x - = 2\n    x\n}\n",
+            "expected expression, found `=`",
+        ),
+        (
+            "split_star_eq",
+            "fn main(): int {\n    let x: int = 1\n    x * = 2\n    x\n}\n",
+            "expected expression, found `=`",
+        ),
+        (
+            "split_slash_eq",
+            "fn main(): int {\n    let x: int = 1\n    x / = 2\n    x\n}\n",
+            "expected expression, found `=`",
+        ),
+        (
+            "split_percent_eq",
+            "fn main(): int {\n    let x: int = 1\n    x % = 2\n    x\n}\n",
+            "expected expression, found `=`",
+        ),
+        (
+            "plus_eq_eq",
+            "fn main(): int {\n    let x: int = 1\n    x +== 2\n    x\n}\n",
+            "expected expression, found `=`",
+        ),
+        (
+            "newline_before_eq",
+            "fn main(): int {\n    let x: int = 1\n    x\n    = 2\n    x\n}\n",
+            "expected expression, found `=`",
+        ),
+        (
+            "newline_before_plus_eq",
+            "fn main(): int {\n    let x: int = 1\n    x\n    += 2\n    x\n}\n",
+            "expected expression, found `+=`",
+        ),
+        (
+            "let_with_compound",
+            "fn main(): int {\n    let x: int += 2\n    x\n}\n",
+            "expected `=`, found `+=`",
+        ),
+        (
+            "undef_compound_target",
+            "fn main(): int {\n    x += 2\n    1\n}\n",
+            "undefined variable `x`",
+        ),
+        (
+            "undef_compound_rhs",
+            "fn main(): int {\n    let x: int = 1\n    x += y\n    x\n}\n",
+            "undefined variable `y`",
+        ),
+        (
+            "literal_compound_target",
+            "fn main(): int {\n    1 += 2\n    1\n}\n",
+            "expected `}`, found `+=`",
+        ),
+        (
+            "paren_assign_target",
+            "fn main(): int {\n    let x: int = 1\n    (x) = 2\n    x\n}\n",
+            "expected `}`, found `=`",
+        ),
+        (
+            "paren_compound_target",
+            "fn main(): int {\n    let x: int = 1\n    (x) += 2\n    x\n}\n",
+            "expected `}`, found `+=`",
+        ),
+        (
+            "chained_plain_assign",
+            "fn main(): int {\n    let x: int = 1\n    let y: int = 2\n    x = y = 3\n    x\n}\n",
+            "expected newline or `}`, found `=`",
+        ),
+        (
+            "chained_compound_assign",
+            "fn main(): int {\n    let x: int = 1\n    let y: int = 2\n    x += y += 3\n    x\n}\n",
+            "expected newline or `}`, found `+=`",
+        ),
+        (
+            "same_line_assigns",
+            "fn main(): int {\n    let x: int = 1\n    x = 2 x += 3\n    x\n}\n",
+            "expected newline or `}`, found identifier `x`",
+        ),
+        (
+            "missing_tail_after_compound",
+            "fn main(): int {\n    let x: int = 1\n    x += 2\n}\n",
+            "expected expression, found `}`",
+        ),
+        (
+            "compound_rhs_missing",
+            "fn main(): int {\n    let x: int = 1\n    x +=\n}\n",
+            "expected expression, found `}`",
+        ),
+        (
+            "leading_compound_op",
+            "fn main(): int { += 5 }\n",
+            "expected expression, found `+=`",
+        ),
+    ] {
+        let err = compile_source_expect_err(name, src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
 fn missing_input_file() {
     let missing_path =
         std::env::temp_dir().join(format!("brief_nonexistent_{}.brf", std::process::id()));

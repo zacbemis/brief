@@ -115,6 +115,82 @@ fn lexes_let_and_assignment_tokens() {
 }
 
 #[test]
+fn lexes_compound_assignment_tokens_and_spacing() {
+    let tokens = lex("x=1\nx+=2\nx-=3\nx*=4\nx/=5\nx%=6").unwrap();
+    let kinds: Vec<TokenKind> = tokens.iter().map(|t| t.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::Ident("x".to_string()),
+            TokenKind::Eq,
+            TokenKind::IntLit(1),
+            TokenKind::Ident("x".to_string()),
+            TokenKind::PlusEq,
+            TokenKind::IntLit(2),
+            TokenKind::Ident("x".to_string()),
+            TokenKind::MinusEq,
+            TokenKind::IntLit(3),
+            TokenKind::Ident("x".to_string()),
+            TokenKind::StarEq,
+            TokenKind::IntLit(4),
+            TokenKind::Ident("x".to_string()),
+            TokenKind::SlashEq,
+            TokenKind::IntLit(5),
+            TokenKind::Ident("x".to_string()),
+            TokenKind::PercentEq,
+            TokenKind::IntLit(6),
+            TokenKind::Eof,
+        ]
+    );
+    // Compound operator spans are 2 bytes wide.
+    assert_eq!(tokens[4].span.end - tokens[4].span.start, 2);
+    assert_eq!(tokens[7].span.end - tokens[7].span.start, 2);
+    assert_eq!(tokens[10].span.end - tokens[10].span.start, 2);
+    assert_eq!(tokens[13].span.end - tokens[13].span.start, 2);
+    assert_eq!(tokens[16].span.end - tokens[16].span.start, 2);
+
+    // Space between operator and `=` must NOT form a compound operator.
+    let split = lex("x + = 1").unwrap();
+    let split_kinds: Vec<TokenKind> = split.into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        split_kinds,
+        vec![
+            TokenKind::Ident("x".to_string()),
+            TokenKind::Plus,
+            TokenKind::Eq,
+            TokenKind::IntLit(1),
+            TokenKind::Eof,
+        ]
+    );
+
+    // Compact unary RHS and `=+` / `=-` combinations.
+    let compact = lex("x+=-5\nx=-5\nx=+5\nx+==5").unwrap();
+    let compact_kinds: Vec<TokenKind> = compact.into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        compact_kinds,
+        vec![
+            TokenKind::Ident("x".to_string()),
+            TokenKind::PlusEq,
+            TokenKind::Minus,
+            TokenKind::IntLit(5),
+            TokenKind::Ident("x".to_string()),
+            TokenKind::Eq,
+            TokenKind::Minus,
+            TokenKind::IntLit(5),
+            TokenKind::Ident("x".to_string()),
+            TokenKind::Eq,
+            TokenKind::Plus,
+            TokenKind::IntLit(5),
+            TokenKind::Ident("x".to_string()),
+            TokenKind::PlusEq,
+            TokenKind::Eq,
+            TokenKind::IntLit(5),
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
 fn rejects_unexpected_character() {
     let source = "fn main(): int { 1 @ 2 }";
     let err = lex(source).unwrap_err();
