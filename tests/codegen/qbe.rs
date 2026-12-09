@@ -630,15 +630,19 @@ export function w $main() {
     jmp @b3
 @b3
     %t10 =w loadw %l1
-    %t11 =w add %t10, 1
-    storew %t11, %l1
+    %t11 =w loadw %l2
+    %t12 =w csltw %t10, %t11
+    jnz %t12, @b9, @b4
+@b9
+    %t13 =w add %t10, 1
+    storew %t13, %l1
     jmp @b1
 @b4
-    %t12 =w loadw %l0
-    %t13 =w loadw %l0
-    %t14 =w call $pick(w %t13)
-    %t15 =w add %t12, %t14
-    ret %t15
+    %t14 =w loadw %l0
+    %t15 =w loadw %l0
+    %t16 =w call $pick(w %t15)
+    %t17 =w add %t14, %t16
+    ret %t17
 }
 "
     );

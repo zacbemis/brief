@@ -526,6 +526,7 @@ impl FunctionLowerer {
 
                     let frame = self.loop_stack.pop().expect("active loop frame");
                     if body_fell_through || frame.continued {
+                        let (inc_id, inc_label) = self.alloc_block();
                         self.switch_block(step_id, step_label);
                         let cur_step = self.alloc_temp();
                         self.current_insts.push(IrInst::Load {
@@ -533,6 +534,27 @@ impl FunctionLowerer {
                             ty: TypeId::INT,
                             local: *var,
                         });
+                        let lim_step = self.alloc_temp();
+                        self.current_insts.push(IrInst::Load {
+                            dst: lim_step,
+                            ty: TypeId::INT,
+                            local: end_local,
+                        });
+                        let can_inc = self.alloc_temp();
+                        self.current_insts.push(IrInst::Binary {
+                            dst: can_inc,
+                            ty: TypeId::BOOL,
+                            op: IrBinOp::Lt,
+                            lhs: IrValue::Temp(cur_step),
+                            rhs: IrValue::Temp(lim_step),
+                        });
+                        self.seal_block(IrTerminator::Jnz {
+                            cond: IrValue::Temp(can_inc),
+                            then_block: inc_id,
+                            else_block: exit_id,
+                        });
+
+                        self.switch_block(inc_id, inc_label);
                         let next_val = self.alloc_temp();
                         self.current_insts.push(IrInst::Binary {
                             dst: next_val,
