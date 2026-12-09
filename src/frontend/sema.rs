@@ -32,7 +32,7 @@ pub struct TypedFunction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedBlock {
     pub stmts: Vec<TypedStmt>,
-    pub tail: Box<TypedExpr>,
+    pub tail: Option<Box<TypedExpr>>,
     pub ty: TypeId,
 }
 
@@ -103,7 +103,7 @@ pub enum TypedExprKind {
     If {
         condition: Box<TypedExpr>,
         then_branch: TypedBlock,
-        else_branch: Box<TypedExpr>,
+        else_branch: Option<Box<TypedExpr>>,
     },
 }
 
@@ -418,13 +418,15 @@ impl<'a> Checker<'a> {
         for stmt in &block.stmts {
             stmts.push(self.check_stmt(fn_scope, stmt)?);
         }
-        let tail = self.check_expr(fn_scope, &block.tail)?;
-        let ty = tail.ty;
-        Ok(TypedBlock {
-            stmts,
-            tail: Box::new(tail),
-            ty,
-        })
+        let (tail, ty) = match &block.tail {
+            Some(expr) => {
+                let typed = self.check_expr(fn_scope, expr)?;
+                let ty = typed.ty;
+                (Some(Box::new(typed)), ty)
+            }
+            None => (None, TypeId::UNIT),
+        };
+        Ok(TypedBlock { stmts, tail, ty })
     }
 
     fn check_stmt(
@@ -655,6 +657,12 @@ impl<'a> Checker<'a> {
                         })
                     }
                     BinaryOp::Eq | BinaryOp::Ne => {
+                        if typed_lhs.ty == TypeId::UNIT {
+                            return Err(CompileError::new(
+                                "cannot compare values of type `()`",
+                                lhs.span,
+                            ));
+                        }
                         self.expect_type(typed_rhs.ty, typed_lhs.ty, rhs.span)?;
                         let typed_op = match op {
                             BinaryOp::Eq => TypedBinaryOp::Eq,
@@ -706,17 +714,40 @@ impl<'a> Checker<'a> {
                 let typed_cond = self.check_expr(fn_scope, condition)?;
                 self.expect_type(typed_cond.ty, TypeId::BOOL, condition.span)?;
                 let typed_then = self.check_block(fn_scope, then_branch)?;
-                let typed_else = self.check_expr(fn_scope, else_branch)?;
-                self.expect_type(typed_else.ty, typed_then.ty, else_branch.span)?;
-                let ty = typed_then.ty;
-                Ok(TypedExpr {
-                    kind: TypedExprKind::If {
-                        condition: Box::new(typed_cond),
-                        then_branch: typed_then,
-                        else_branch: Box::new(typed_else),
-                    },
-                    ty,
-                })
+                match else_branch {
+                    Some(else_expr) => {
+                        let typed_else = self.check_expr(fn_scope, else_expr)?;
+                        self.expect_type(typed_else.ty, typed_then.ty, else_expr.span)?;
+                        let ty = typed_then.ty;
+                        Ok(TypedExpr {
+                            kind: TypedExprKind::If {
+                                condition: Box::new(typed_cond),
+                                then_branch: typed_then,
+                                else_branch: Some(Box::new(typed_else)),
+                            },
+                            ty,
+                        })
+                    }
+                    None => {
+                        if typed_then.ty != TypeId::UNIT {
+                            return Err(CompileError::new(
+                                format!(
+                                    "`if` without `else` must evaluate to `()`, found `{}`",
+                                    self.types.get(typed_then.ty)
+                                ),
+                                then_branch.span,
+                            ));
+                        }
+                        Ok(TypedExpr {
+                            kind: TypedExprKind::If {
+                                condition: Box::new(typed_cond),
+                                then_branch: typed_then,
+                                else_branch: None,
+                            },
+                            ty: TypeId::UNIT,
+                        })
+                    }
+                }
             }
         }
     }

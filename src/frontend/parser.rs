@@ -100,6 +100,15 @@ impl Parser {
         let mut stmts = Vec::new();
 
         loop {
+            if self.peek().kind == TokenKind::RBrace {
+                let close = self.expect(&TokenKind::RBrace, "`}`")?;
+                return Ok(Block {
+                    stmts,
+                    tail: None,
+                    span: open.merge(close),
+                });
+            }
+
             match &self.peek().kind {
                 TokenKind::Let => {
                     let stmt = self.parse_let_stmt()?;
@@ -120,7 +129,7 @@ impl Parser {
                         let close = self.expect(&TokenKind::RBrace, "`}`")?;
                         return Ok(Block {
                             stmts,
-                            tail: Box::new(expr),
+                            tail: Some(Box::new(expr)),
                             span: open.merge(close),
                         });
                     }
@@ -328,25 +337,31 @@ impl Parser {
         let if_span = self.expect(&TokenKind::If, "`if`")?;
         let condition = self.parse_expr()?;
         let then_branch = self.parse_block()?;
-        self.expect(&TokenKind::Else, "`else`")?;
 
-        let else_branch = if self.peek().kind == TokenKind::If {
-            self.parse_if_expr()?
+        let (else_branch, end_span) = if self.peek().kind == TokenKind::Else {
+            self.pos += 1;
+            let else_expr = if self.peek().kind == TokenKind::If {
+                self.parse_if_expr()?
+            } else {
+                let block = self.parse_block()?;
+                let span = block.span;
+                Expr {
+                    kind: ExprKind::Block(block),
+                    span,
+                }
+            };
+            let span = else_expr.span;
+            (Some(Box::new(else_expr)), span)
         } else {
-            let block = self.parse_block()?;
-            let span = block.span;
-            Expr {
-                kind: ExprKind::Block(block),
-                span,
-            }
+            (None, then_branch.span)
         };
 
-        let span = if_span.merge(else_branch.span);
+        let span = if_span.merge(end_span);
         Ok(Expr {
             kind: ExprKind::If {
                 condition: Box::new(condition),
                 then_branch,
-                else_branch: Box::new(else_branch),
+                else_branch,
             },
             span,
         })

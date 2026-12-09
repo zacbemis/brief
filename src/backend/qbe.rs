@@ -19,9 +19,13 @@ pub fn emit(program: &IrProgram) -> String {
         if idx > 0 {
             out.push('\n');
         }
-        let ret_ty = qbe_abi_type(&program.types, func.return_type);
         let linkage = if func.is_exported { "export " } else { "" };
-        let _ = write!(out, "{linkage}function {ret_ty} ${}(", func.name);
+        if func.return_type == TypeId::UNIT {
+            let _ = write!(out, "{linkage}function ${}(", func.name);
+        } else {
+            let ret_ty = qbe_abi_type(&program.types, func.return_type);
+            let _ = write!(out, "{linkage}function {ret_ty} ${}(", func.name);
+        }
         for (p_idx, param) in func.params.iter().enumerate() {
             if p_idx > 0 {
                 out.push_str(", ");
@@ -51,6 +55,9 @@ pub fn emit(program: &IrProgram) -> String {
                 emit_inst(&mut out, &program.types, &program.functions, inst);
             }
             match block.terminator {
+                IrTerminator::Ret(IrValue::Unit) => {
+                    out.push_str("    ret\n");
+                }
                 IrTerminator::Ret(value) => {
                     let _ = write!(out, "    ret ");
                     emit_value(&mut out, value);
@@ -106,9 +113,16 @@ fn emit_inst(out: &mut String, types: &TypeTable, functions: &[IrFunction], inst
             callee,
             args,
         } => {
-            let qbe_ty = qbe_base_type(types, *ty);
             let callee_name = &functions[callee.index()].name;
-            let _ = write!(out, "    %t{} ={qbe_ty} call ${callee_name}(", dst.0);
+            match dst {
+                Some(dst) => {
+                    let qbe_ty = qbe_base_type(types, *ty);
+                    let _ = write!(out, "    %t{} ={qbe_ty} call ${callee_name}(", dst.0);
+                }
+                None => {
+                    let _ = write!(out, "    call ${callee_name}(");
+                }
+            }
             for (idx, (arg_ty, arg_val)) in args.iter().enumerate() {
                 if idx > 0 {
                     out.push_str(", ");
@@ -178,6 +192,7 @@ fn emit_value(out: &mut String, value: IrValue) {
         IrValue::ConstBool(v) => {
             let _ = write!(out, "{}", u8::from(v));
         }
+        IrValue::Unit => unreachable!("unit value cannot be emitted as a QBE operand"),
         IrValue::Temp(id) => {
             let _ = write!(out, "%t{}", id.0);
         }
@@ -187,6 +202,7 @@ fn emit_value(out: &mut String, value: IrValue) {
 fn qbe_base_type(types: &TypeTable, id: TypeId) -> &'static str {
     match types.get(id) {
         Type::Int | Type::Bool => "w",
+        Type::Unit => unreachable!("unit has no QBE base type"),
     }
 }
 
@@ -194,6 +210,7 @@ fn qbe_abi_type(types: &TypeTable, id: TypeId) -> &'static str {
     match types.get(id) {
         Type::Int => "w",
         Type::Bool => "ub",
+        Type::Unit => unreachable!("unit has no QBE ABI type"),
     }
 }
 
@@ -201,6 +218,7 @@ fn qbe_load_op(types: &TypeTable, id: TypeId) -> &'static str {
     match types.get(id) {
         Type::Int => "loadw",
         Type::Bool => "loadub",
+        Type::Unit => unreachable!("unit cannot be loaded"),
     }
 }
 
@@ -208,6 +226,7 @@ fn qbe_store_op(types: &TypeTable, id: TypeId) -> &'static str {
     match types.get(id) {
         Type::Int => "storew",
         Type::Bool => "storeb",
+        Type::Unit => unreachable!("unit cannot be stored"),
     }
 }
 

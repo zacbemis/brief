@@ -31,7 +31,7 @@ pub struct TypeName {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
     pub stmts: Vec<Stmt>,
-    pub tail: Box<Expr>,
+    pub tail: Option<Box<Expr>>,
     pub span: Span,
 }
 
@@ -118,6 +118,6 @@ pub enum ExprKind {
     If {
         condition: Box<Expr>,
         then_branch: Block,
-        else_branch: Box<Expr>,
+        else_branch: Option<Box<Expr>>,
     },
 }

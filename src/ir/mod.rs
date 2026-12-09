@@ -69,7 +69,7 @@ pub enum IrInst {
         local: LocalId,
     },
     Call {
-        dst: TempId,
+        dst: Option<TempId>,
         ty: TypeId,
         callee: FuncId,
         args: Vec<(TypeId, IrValue)>,
@@ -108,6 +108,7 @@ pub enum IrTerminator {
 pub enum IrValue {
     ConstInt(i32),
     ConstBool(bool),
+    Unit,
     Temp(TempId),
 }
 
@@ -223,7 +224,10 @@ impl FunctionLowerer {
         for stmt in &block.stmts {
             self.lower_stmt(stmt);
         }
-        self.lower_expr(&block.tail)
+        match &block.tail {
+            Some(tail) => self.lower_expr(tail),
+            None => IrValue::Unit,
+        }
     }
 
     fn lower_stmt(&mut self, stmt: &TypedStmt) {
@@ -260,14 +264,24 @@ impl FunctionLowerer {
                     .iter()
                     .map(|arg| (arg.ty, self.lower_expr(arg)))
                     .collect();
-                let dst = self.alloc_temp();
-                self.current_insts.push(IrInst::Call {
-                    dst,
-                    ty: expr.ty,
-                    callee: *callee,
-                    args: lowered_args,
-                });
-                IrValue::Temp(dst)
+                if expr.ty == TypeId::UNIT {
+                    self.current_insts.push(IrInst::Call {
+                        dst: None,
+                        ty: expr.ty,
+                        callee: *callee,
+                        args: lowered_args,
+                    });
+                    IrValue::Unit
+                } else {
+                    let dst = self.alloc_temp();
+                    self.current_insts.push(IrInst::Call {
+                        dst: Some(dst),
+                        ty: expr.ty,
+                        callee: *callee,
+                        args: lowered_args,
+                    });
+                    IrValue::Temp(dst)
+                }
             }
             TypedExprKind::Unary { op, operand } => {
                 let value = self.lower_expr(operand);
@@ -366,6 +380,52 @@ impl FunctionLowerer {
                 then_branch,
                 else_branch,
             } => {
+                if expr.ty == TypeId::UNIT {
+                    let (then_id, then_label) = self.alloc_block();
+                    let cond_val = self.lower_expr(condition);
+
+                    match else_branch {
+                        Some(else_expr) => {
+                            let (else_id, else_label) = self.alloc_block();
+                            let (end_id, end_label) = self.alloc_block();
+                            self.seal_block(IrTerminator::Jnz {
+                                cond: cond_val,
+                                then_block: then_id,
+                                else_block: else_id,
+                            });
+
+                            self.switch_block(then_id, then_label);
+                            let _ = self.lower_block(then_branch);
+                            self.seal_block(IrTerminator::Jmp(end_id));
+
+                            self.switch_block(else_id, else_label);
+                            let _ = self.lower_expr(else_expr);
+                            self.seal_block(IrTerminator::Jmp(end_id));
+
+                            self.switch_block(end_id, end_label);
+                        }
+                        None => {
+                            let (end_id, end_label) = self.alloc_block();
+                            self.seal_block(IrTerminator::Jnz {
+                                cond: cond_val,
+                                then_block: then_id,
+                                else_block: end_id,
+                            });
+
+                            self.switch_block(then_id, then_label);
+                            let _ = self.lower_block(then_branch);
+                            self.seal_block(IrTerminator::Jmp(end_id));
+
+                            self.switch_block(end_id, end_label);
+                        }
+                    }
+
+                    return IrValue::Unit;
+                }
+
+                let else_expr = else_branch
+                    .as_ref()
+                    .expect("non-unit if expression has else branch");
                 let result_slot = self.alloc_local(expr.ty);
                 let (then_id, then_label) = self.alloc_block();
                 let (else_id, else_label) = self.alloc_block();
@@ -388,7 +448,7 @@ impl FunctionLowerer {
                 self.seal_block(IrTerminator::Jmp(end_id));
 
                 self.switch_block(else_id, else_label);
-                let else_val = self.lower_expr(else_branch);
+                let else_val = self.lower_expr(else_expr);
                 self.current_insts.push(IrInst::Store {
                     ty: expr.ty,
                     value: else_val,
