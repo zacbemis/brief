@@ -140,7 +140,7 @@ fn invalid_operations() {
         (
             "eq_return_type_mismatch",
             "fn main(): int { 1 == 2 }",
-            "function `main` expects return type `int`, got `bool`",
+            "function `main` expects return type `int`, got `bln`",
         ),
         (
             "trailing_top_level_op",
@@ -749,93 +749,93 @@ fn bool_errors() {
     for (name, src, expected) in [
         (
             "bool_main_explicit",
-            "fn main(): bool { true }\n",
-            "`main` function must return `int`, got `bool`",
+            "fn main(): bln { true }\n",
+            "`main` function must return `int`, got `bln`",
         ),
         (
             "bool_main_inferred",
             "fn main() { false }\n",
-            "`main` function must return `int`, got `bool`",
+            "`main` function must return `int`, got `bln`",
         ),
         (
             "bool_return_mismatch",
-            "fn is_valid(): bool { 1 }\nfn main(): int { 0 }\n",
-            "function `is_valid` expects return type `bool`, got `int`",
+            "fn is_valid(): bln { 1 }\nfn main(): int { 0 }\n",
+            "function `is_valid` expects return type `bln`, got `int`",
         ),
         (
             "bool_init_mismatch",
-            "fn main(): int {\n    let b: bool = 0\n    0\n}\n",
-            "expected `bool`, found `int`",
+            "fn main(): int {\n    let b: bln = 0\n    0\n}\n",
+            "expected `bln`, found `int`",
         ),
         (
             "int_init_from_bool_fn",
-            "fn is_valid(): bool { true }\nfn main(): int {\n    let x: int = is_valid()\n    x\n}\n",
-            "expected `int`, found `bool`",
+            "fn is_valid(): bln { true }\nfn main(): int {\n    let x: int = is_valid()\n    x\n}\n",
+            "expected `int`, found `bln`",
         ),
         (
             "bool_assign_int",
-            "fn main(): int {\n    let b: bool = true\n    b = 42\n    0\n}\n",
-            "expected `bool`, found `int`",
+            "fn main(): int {\n    let b: bln = true\n    b = 42\n    0\n}\n",
+            "expected `bln`, found `int`",
         ),
         (
             "bool_compound_assign",
-            "fn main(): int {\n    let b: bool = true\n    b += false\n    0\n}\n",
-            "expected `int`, found `bool`",
+            "fn main(): int {\n    let b: bln = true\n    b += false\n    0\n}\n",
+            "expected numeric type, found `bln`",
         ),
         (
             "bool_in_arithmetic",
             "fn main(): int { true + 1 }\n",
-            "expected `int`, found `bool`",
+            "expected numeric type, found `bln`",
         ),
         (
             "bool_unary_neg",
             "fn main(): int { -false\n 0 }\n",
-            "expected `int`, found `bool`",
+            "expected signed numeric type, found `bln`",
         ),
         (
             "bool_arg_mismatch",
-            "fn takes_bool(b: bool) { b }\nfn main(): int { takes_bool(1)\n 0 }\n",
-            "expected `bool`, found `int`",
+            "fn takes_bool(b: bln) { b }\nfn main(): int { takes_bool(1)\n 0 }\n",
+            "expected `bln`, found `int`",
         ),
         (
             "bool_keyword_as_var_name",
-            "fn main(): int { let true: bool = false\n 0 }\n",
+            "fn main(): int { let true: bln = false\n 0 }\n",
             "expected variable name, found `true`",
         ),
         (
             "bool_local_called_as_fn",
-            "fn main(): int { let flag: bool = true\n flag()\n 0 }\n",
+            "fn main(): int { let flag: bln = true\n flag()\n 0 }\n",
             "cannot call local variable `flag` as a function",
         ),
         (
             "bool_not_on_int",
             "fn main(): int { !1\n 0 }\n",
-            "expected `bool`, found `int`",
+            "expected `bln`, found `int`",
         ),
         (
             "bool_and_on_ints",
             "fn main(): int { 1 && 2\n 0 }\n",
-            "expected `bool`, found `int`",
+            "expected `bln`, found `int`",
         ),
         (
             "bool_or_on_bool_and_int",
             "fn main(): int { false || 0\n 0 }\n",
-            "expected `bool`, found `int`",
+            "expected `bln`, found `int`",
         ),
         (
             "bool_relational_on_bools",
             "fn main(): int { true < false\n 0 }\n",
-            "expected `int`, found `bool`",
+            "cannot order values of type `bln`",
         ),
         (
             "bool_eq_int_and_bool",
             "fn main(): int { 1 == true\n 0 }\n",
-            "expected `int`, found `bool`",
+            "expected `int`, found `bln`",
         ),
         (
             "bool_chained_relational",
             "fn main(): int { 1 < 2 < 3\n 0 }\n",
-            "expected `int`, found `bool`",
+            "cannot order values of type `bln`",
         ),
         (
             "bool_single_ampersand",
@@ -870,7 +870,7 @@ fn bool_errors() {
         (
             "bool_dangling_bang",
             "fn main(): int { !\n 0 }\n",
-            "expected `bool`, found `int`",
+            "expected `bln`, found `int`",
         ),
         (
             "bool_missing_and_rhs",
@@ -885,32 +885,32 @@ fn bool_errors() {
         (
             "bool_not_neg_int",
             "fn main(): int { !-1\n 0 }\n",
-            "expected `bool`, found `int`",
+            "expected `bln`, found `int`",
         ),
         (
             "bool_neg_not_bool",
             "fn main(): int { -!true\n 0 }\n",
-            "expected `int`, found `bool`",
+            "expected signed numeric type, found `bln`",
         ),
         (
             "bool_not_tighter_than_eq_on_int",
             "fn main(): int { !1 == 0\n 0 }\n",
-            "expected `bool`, found `int`",
+            "expected `bln`, found `int`",
         ),
         (
             "bool_add_comparison_to_int",
             "fn main(): int { (1 < 2) + 1 }\n",
-            "expected `int`, found `bool`",
+            "expected numeric type, found `bln`",
         ),
         (
             "bool_relational_with_eq_rhs",
             "fn main(): int { 1 < (2 == 2)\n 0 }\n",
-            "expected `int`, found `bool`",
+            "expected `int`, found `bln`",
         ),
         (
             "bool_compound_add_comparison",
             "fn main(): int {\n    let x: int = 1\n    x += 1 < 2\n    x\n}\n",
-            "expected `int`, found `bool`",
+            "expected `int`, found `bln`",
         ),
         (
             "true_assign_target",
@@ -967,7 +967,7 @@ fn if_else_errors() {
         (
             "arith_on_standalone_if",
             "fn main(): int {\n    let x: int = 1\n    if true { x += 1 } + 1\n}\n",
-            "expected `int`, found `[]`",
+            "expected numeric type, found `[]`",
         ),
         (
             "if_double_else",
@@ -992,22 +992,22 @@ fn if_else_errors() {
         (
             "if_non_bool_cond_int",
             "fn main(): int {\n    if 1 {\n        2\n    } else {\n        3\n    }\n}\n",
-            "expected `bool`, found `int`",
+            "expected `bln`, found `int`",
         ),
         (
             "if_non_bool_cond_arith",
             "fn main(): int {\n    if 1 + 2 {\n        2\n    } else {\n        3\n    }\n}\n",
-            "expected `bool`, found `int`",
+            "expected `bln`, found `int`",
         ),
         (
             "if_branch_type_mismatch",
             "fn main(): int {\n    if true {\n        20\n    } else {\n        false\n    }\n}\n",
-            "expected `int`, found `bool`",
+            "expected `int`, found `bln`",
         ),
         (
             "else_if_branch_type_mismatch",
             "fn main(): int {\n    if true {\n        1\n    } else if false {\n        true\n    } else {\n        3\n    }\n}\n",
-            "expected `bool`, found `int`",
+            "expected `bln`, found `int`",
         ),
         (
             "if_missing_cond",
@@ -1052,7 +1052,7 @@ fn if_else_errors() {
         (
             "if_main_returns_bool",
             "fn main() {\n    if 10 > 5 { true } else { false }\n}\n",
-            "`main` function must return `int`, got `bool`",
+            "`main` function must return `int`, got `bln`",
         ),
     ] {
         let err = compile_source_expect_err(name, src);
@@ -1084,17 +1084,17 @@ fn loop_and_ret_errors() {
         (
             "for_non_bool_cond",
             "fn main(): int {\n    for 10 { break }\n    0\n}\n",
-            "expected `bool`, found `int`",
+            "expected `bln`, found `int`",
         ),
         (
             "for_range_non_int_var",
-            "fn main(): int {\n    for b: bool in 0..10 {}\n    0\n}\n",
-            "expected `int`, found `bool`",
+            "fn main(): int {\n    for b: bln in 0..10 {}\n    0\n}\n",
+            "range loop variable must be an integer type, found `bln`",
         ),
         (
             "for_range_non_int_bound",
             "fn main(): int {\n    for i: int in 0..true {}\n    0\n}\n",
-            "expected `int`, found `bool`",
+            "expected `int`, found `bln`",
         ),
         (
             "for_var_out_of_scope",
@@ -1104,7 +1104,7 @@ fn loop_and_ret_errors() {
         (
             "ret_type_mismatch",
             "fn main(): int {\n    ret false\n}\n",
-            "expected `int`, found `bool`",
+            "expected `int`, found `bln`",
         ),
         (
             "bare_ret_in_int_main",
@@ -1159,7 +1159,7 @@ fn loop_and_ret_errors() {
         (
             "dead_code_after_break_still_typechecked",
             "fn main(): int {\n    for {\n        break\n        1 + true\n    }\n    0\n}\n",
-            "expected `int`, found `bool`",
+            "expected `int`, found `bln`",
         ),
     ] {
         let err = compile_source_expect_err(name, src);
@@ -1196,7 +1196,7 @@ fn recursion_errors() {
         (
             "recursive_ret_type_mismatch",
             "fn f(n: int): int {\n    if n <= 0 { ret true }\n    f(n - 1)\n}\nfn main(): int { f(3) }\n",
-            "expected `int`, found `bool`",
+            "expected `int`, found `bln`",
         ),
         (
             "recursive_wrong_arity",
@@ -1206,7 +1206,7 @@ fn recursion_errors() {
         (
             "recursive_wrong_arg_type",
             "fn f(n: int): int {\n    if n <= 0 { ret 0 }\n    f(true)\n}\nfn main(): int { f(3) }\n",
-            "expected `int`, found `bool`",
+            "expected `int`, found `bln`",
         ),
         (
             "local_shadows_self_fn_then_recurses",

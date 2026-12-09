@@ -705,12 +705,12 @@ fn alloc4(x: int) { x }
 fn _start(x: int) { x + 5 }
 fn rax(rsp: int) { rsp + 1 }
 fn rdi(rsi: int) { rsi + 1 }
-fn int(int: int): int { int + 1 }
+fn loadw(int: int): int { int + 1 }
 
 fn main() {
     exit(1) + abs(-2) + puts(3) + malloc(1) + printf(1) +
         div(10, 2) + rem(7, 4) + jmp(1) + call(1) + start(1) +
-        alloc4(1) + _start(1) + rax(1) + rdi(1) + int(1)
+        alloc4(1) + _start(1) + rax(1) + rdi(1) + loadw(1)
 }
 "
         ),
@@ -896,11 +896,11 @@ fn math_and_boolean_operator_combinations() {
         compile_source_and_run(
             "combo_math_bool_short_circuit_guards",
             "\
-fn is_multiple(x: int, k: int): bool {
+fn is_multiple(x: int, k: int): bln {
     k != 0 && x % k == 0
 }
 
-fn safe_div_gt(a: int, b: int, limit: int): bool {
+fn safe_div_gt(a: int, b: int, limit: int): bln {
     b != 0 && !(a == -2147483648 && b == -1) && a / b > limit
 }
 
@@ -950,13 +950,13 @@ fn main(): int {
             "\
 fn add(x: int, y: int) { x + y }
 fn multiply(x: int, y: int): int { x * y }
-fn in_range(x: int, min: int, max: int): bool { x >= min && x <= max }
-fn is_invalid(x: int): bool { x < 0 || x > 100 }
-fn compare(x: int, y: int): bool { x == y }
+fn in_range(x: int, min: int, max: int): bln { x >= min && x <= max }
+fn is_invalid(x: int): bln { x < 0 || x > 100 }
+fn compare(x: int, y: int): bln { x == y }
 
 fn main(): int {
     let x: int = 2
-    let eq_mut: bool = {
+    let eq_mut: bln = {
         x += 3
         x * 2
     } == {
@@ -965,11 +965,11 @@ fn main(): int {
     }
 
     let prod: int = multiply(add(2, 3), add(4, 5))
-    let nested_ok: bool = in_range(prod, 40, 50)
+    let nested_ok: bln = in_range(prod, 40, 50)
         && !is_invalid(prod)
         && compare(prod, 9 * 5)
 
-    let sc: bool = x > 0 && {
+    let sc: bln = x > 0 && {
         x *= 2
         x % 4 == 0
     } || {
@@ -998,23 +998,23 @@ fn main(): int {
         compile_source_and_run(
             "combo_de_morgan_and_relational_identities",
             "\
-fn check_de_morgan(a: bool, b: bool): bool {
+fn check_de_morgan(a: bln, b: bln): bln {
     !(a && b) == (!a || !b) && !(a || b) == (!a && !b)
 }
 
-fn check_rel_neg(x: int, y: int): bool {
+fn check_rel_neg(x: int, y: int): bln {
     !(x < y) == (x >= y)
         && !(x <= y) == (x > y)
         && !(x == y) == (x != y)
 }
 
 fn main(): int {
-    let ok_dm: bool = check_de_morgan(false, false)
+    let ok_dm: bln = check_de_morgan(false, false)
         && check_de_morgan(false, true)
         && check_de_morgan(true, false)
         && check_de_morgan(true, true)
 
-    let ok_rel: bool = check_rel_neg(-2147483648, 2147483647)
+    let ok_rel: bln = check_rel_neg(-2147483648, 2147483647)
         && check_rel_neg(2147483647, -2147483648)
         && check_rel_neg(-5, -5)
         && check_rel_neg(0, 1)
@@ -1035,7 +1035,7 @@ fn main(): int {
         compile_source_and_run(
             "combo_register_pressure_mixed_int_bool_ops",
             "\
-fn check_window(a: int, b: int, c: int, d: int, flag: bool): bool {
+fn check_window(a: int, b: int, c: int, d: int, flag: bln): bln {
     (a + b) * 2 <= c + d && (!flag || d % 2 == 0)
 }
 
@@ -1048,12 +1048,12 @@ fn main(): int {
     let n6: int = 7
     let n7: int = 10
     let n8: int = 14
-    let b1: bool = n1 + n2 == n5
-    let b2: bool = n3 * n4 == 24
-    let b3: bool = n7 < n8 && n6 > n5
-    let b4: bool = check_window(n1, n2, n3, n4, b1)
-    let b5: bool = check_window(n5, n6, n7, n8, b2)
-    let b6: bool = !check_window(n7, n8, n1, n2, b3)
+    let b1: bln = n1 + n2 == n5
+    let b2: bln = n3 * n4 == 24
+    let b3: bln = n7 < n8 && n6 > n5
+    let b4: bln = check_window(n1, n2, n3, n4, b1)
+    let b5: bln = check_window(n5, n6, n7, n8, b2)
+    let b6: bln = !check_window(n7, n8, n1, n2, b3)
 
     let acc: int = n1 + n2 + n3 + n4 + n5 + n6 + n7 + n8
     b1 && b2 && b3 && b4 && b5 && b6 && {
@@ -1072,4 +1072,102 @@ fn main(): int {
         // 51 + 10 = 61
         61
     );
+}
+
+#[test]
+fn symbol_isolation_divergence_str_aliasing_and_piped_driver() {
+    // User functions named like internal QBE data/runtime symbols must not collide.
+    assert_eq!(
+        compile_source_and_run(
+            "symbol_collision_str0_and_rt",
+            "\
+fn str0(): int { 10 }
+fn __brief_str_0(): int { 20 }
+fn __brief_rt_str_eq(): int { 12 }
+
+fn main(): int {
+    let a: str = \"hello\"
+    let b: str = \"hello\"
+    if a == b && a != \"world\" {
+        str0() + __brief_str_0() + __brief_rt_str_eq()
+    } else {
+        0
+    }
+}
+"
+        ),
+        42
+    );
+
+    // Diverging expressions, dead `break` after `ret`, and `str` mutation aliasing.
+    assert_eq!(
+        compile_source_and_run(
+            "divergence_and_str_aliasing",
+            "\
+fn dead_break(): int {
+    for {
+        ret 17
+        break
+    }
+}
+
+fn sink(x: int): [] {}
+
+fn call_div(): int {
+    sink({ ret 19 })
+}
+
+fn if_cond_div(): int {
+    if { ret 6 } {
+        []
+    }
+}
+
+fn take_two(a: str, b: str): bln {
+    a == \"first\" && b == \"second\"
+}
+
+fn main(): int {
+    let s: str = \"first\"
+    let aliased_call: bln = take_two(s, {
+        s = \"second\"
+        s
+    })
+    let t: str = \"alpha\"
+    let aliased_eq: bln = t == {
+        t = \"beta\"
+        \"alpha\"
+    }
+    if aliased_call && aliased_eq && t == \"beta\" {
+        dead_break() + call_div() + if_cond_div()
+    } else {
+        0
+    }
+}
+"
+        ),
+        42
+    );
+
+    // Large program (>128 KB QBE IL) exercises piped `qbe` -> `cc` streaming without pipe deadlock.
+    let mut big = String::from("fn main(): int {\n    let acc: int = 0\n");
+    for i in 0..300 {
+        big.push_str(&format!(
+            "    if \"str_literal_payload_{i:04}\" == \"str_literal_payload_{i:04}\" {{ acc += 1 }}\n"
+        ));
+    }
+    big.push_str("    acc % 100\n}\n");
+    assert_eq!(compile_source_and_run("large_piped_qbe_il", &big), 0);
+
+    // CLI `--help` exits 0 on stdout, and `--` accepts input filenames starting with `-`.
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_brief"))
+        .arg("--help")
+        .output()
+        .expect("run brief --help");
+    assert!(help.status.success(), "help should exit 0");
+    assert!(
+        String::from_utf8_lossy(&help.stdout).contains("usage: brief"),
+        "help should print usage to stdout"
+    );
+    assert!(help.stderr.is_empty(), "help should not write to stderr");
 }

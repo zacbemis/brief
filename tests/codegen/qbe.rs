@@ -173,7 +173,7 @@ fn main() {
     assert_eq!(
         qbe,
         "\
-function w $add(w %p0, w %p1) {
+function w $__brief_fn_add(w %p0, w %p1) {
 @start
     %l0 =l alloc4 4
     %l1 =l alloc4 4
@@ -193,7 +193,7 @@ export function w $main() {
     storew 10, %l1
     %t0 =w loadw %l0
     %t1 =w loadw %l1
-    %t2 =w call $add(w %t0, w %t1)
+    %t2 =w call $__brief_fn_add(w %t0, w %t1)
     ret %t2
 }
 "
@@ -222,7 +222,7 @@ fn main(): int {
     assert_eq!(
         qbe,
         "\
-function w $add(w %p0, w %p1) {
+function w $__brief_fn_add(w %p0, w %p1) {
 @start
     %l0 =l alloc4 4
     %l1 =l alloc4 4
@@ -234,7 +234,7 @@ function w $add(w %p0, w %p1) {
     ret %t2
 }
 
-function w $multiply(w %p0, w %p1) {
+function w $__brief_fn_multiply(w %p0, w %p1) {
 @start
     %l0 =l alloc4 4
     %l1 =l alloc4 4
@@ -248,9 +248,9 @@ function w $multiply(w %p0, w %p1) {
 
 export function w $main() {
 @start
-    %t0 =w call $add(w 2, w 3)
-    %t1 =w call $add(w 4, w 5)
-    %t2 =w call $multiply(w %t0, w %t1)
+    %t0 =w call $__brief_fn_add(w 2, w 3)
+    %t1 =w call $__brief_fn_add(w 4, w 5)
+    %t2 =w call $__brief_fn_multiply(w %t0, w %t1)
     ret %t2
 }
 "
@@ -260,14 +260,14 @@ export function w $main() {
 #[test]
 fn emits_bool_locals_params_and_calls() {
     let qbe = compile_to_qbe(
-        Path::new("bool.brf"),
+        Path::new("bln.brf"),
         "\
-fn is_valid(): bool {
+fn is_valid(): bln {
     true
 }
 
 fn main(): int {
-    let valid: bool = is_valid()
+    let valid: bln = is_valid()
     0
 }
 ",
@@ -276,7 +276,7 @@ fn main(): int {
     assert_eq!(
         qbe,
         "\
-function ub $is_valid() {
+function ub $__brief_fn_is_valid() {
 @start
     ret 1
 }
@@ -284,7 +284,7 @@ function ub $is_valid() {
 export function w $main() {
 @start
     %l0 =l alloc4 1
-    %t0 =w call $is_valid()
+    %t0 =w call $__brief_fn_is_valid()
     storeb %t0, %l0
     ret 0
 }
@@ -294,13 +294,13 @@ export function w $main() {
     let param_qbe = compile_to_qbe(
         Path::new("bool_param.brf"),
         "\
-fn passthrough(flag: bool): bool {
+fn passthrough(flag: bln): bln {
     flag = false
     flag
 }
 
 fn main(): int {
-    let b: bool = passthrough(true)
+    let b: bln = passthrough(true)
     0
 }
 ",
@@ -309,7 +309,7 @@ fn main(): int {
     assert_eq!(
         param_qbe,
         "\
-function ub $passthrough(ub %p0) {
+function ub $__brief_fn_passthrough(ub %p0) {
 @start
     %l0 =l alloc4 1
     storeb %p0, %l0
@@ -321,7 +321,7 @@ function ub $passthrough(ub %p0) {
 export function w $main() {
 @start
     %l0 =l alloc4 1
-    %t0 =w call $passthrough(ub 1)
+    %t0 =w call $__brief_fn_passthrough(ub 1)
     storeb %t0, %l0
     ret 0
 }
@@ -334,19 +334,19 @@ fn emits_comparisons_not_and_short_circuit_logical() {
     let qbe = compile_to_qbe(
         Path::new("bool_ops.brf"),
         "\
-fn in_range(x: int, min: int, max: int): bool {
+fn in_range(x: int, min: int, max: int): bln {
     x >= min && x <= max
 }
 
-fn is_invalid(x: int): bool {
+fn is_invalid(x: int): bln {
     x < 0 || x > 100
 }
 
-fn invert(x: bool): bool {
+fn invert(x: bln): bln {
     !x
 }
 
-fn compare(x: int, y: int): bool {
+fn compare(x: int, y: int): bln {
     x == y
 }
 
@@ -359,7 +359,7 @@ fn main(): int {
     assert_eq!(
         qbe,
         "\
-function ub $in_range(w %p0, w %p1, w %p2) {
+function ub $__brief_fn_in_range(w %p0, w %p1, w %p2) {
 @start
     %l0 =l alloc4 4
     %l1 =l alloc4 4
@@ -384,7 +384,7 @@ function ub $in_range(w %p0, w %p1, w %p2) {
     ret %t6
 }
 
-function ub $is_invalid(w %p0) {
+function ub $__brief_fn_is_invalid(w %p0) {
 @start
     %l0 =l alloc4 4
     %l1 =l alloc4 1
@@ -403,7 +403,7 @@ function ub $is_invalid(w %p0) {
     ret %t4
 }
 
-function ub $invert(ub %p0) {
+function ub $__brief_fn_invert(ub %p0) {
 @start
     %l0 =l alloc4 1
     storeb %p0, %l0
@@ -412,7 +412,7 @@ function ub $invert(ub %p0) {
     ret %t1
 }
 
-function ub $compare(w %p0, w %p1) {
+function ub $__brief_fn_compare(w %p0, w %p1) {
 @start
     %l0 =l alloc4 4
     %l1 =l alloc4 4
@@ -499,7 +499,7 @@ fn main(): int {
     assert_eq!(
         qbe,
         "\
-function $noop(w %p0) {
+function $__brief_fn_noop(w %p0) {
 @start
     %l0 =l alloc4 4
     storew %p0, %l0
@@ -543,7 +543,7 @@ export function w $main() {
     jmp @b5
 @b5
     %t10 =w loadw %l0
-    call $noop(w %t10)
+    call $__brief_fn_noop(w %t10)
     %t11 =w loadw %l0
     ret %t11
 }
@@ -583,7 +583,7 @@ fn main(): int {
     assert_eq!(
         qbe,
         "\
-function w $pick(w %p0) {
+function w $__brief_fn_pick(w %p0) {
 @start
     %l0 =l alloc4 4
     storew %p0, %l0
@@ -640,7 +640,7 @@ export function w $main() {
 @b4
     %t14 =w loadw %l0
     %t15 =w loadw %l0
-    %t16 =w call $pick(w %t15)
+    %t16 =w call $__brief_fn_pick(w %t15)
     %t17 =w add %t14, %t16
     ret %t17
 }
@@ -669,7 +669,7 @@ fn main(): int {
     assert_eq!(
         qbe,
         "\
-function w $fact(w %p0) {
+function w $__brief_fn_fact(w %p0) {
 @start
     %l0 =l alloc4 4
     storew %p0, %l0
@@ -682,16 +682,94 @@ function w $fact(w %p0) {
     %t2 =w loadw %l0
     %t3 =w loadw %l0
     %t4 =w sub %t3, 1
-    %t5 =w call $fact(w %t4)
+    %t5 =w call $__brief_fn_fact(w %t4)
     %t6 =w mul %t2, %t5
     ret %t6
 }
 
 export function w $main() {
 @start
-    %t0 =w call $fact(w 5)
+    %t0 =w call $__brief_fn_fact(w 5)
     ret %t0
 }
 "
     );
+}
+
+#[test]
+fn emits_primitive_widths_floats_conversions_and_strings() {
+    let qbe = compile_to_qbe(
+        Path::new("primitives.brf"),
+        "\
+fn mix(a: byt, b: sht, c: usht, d: uint, e: lng, f: ulng, g: flt, h: dbl, s: str): str {
+    let x: byt = a + 1
+    let y: ulng = f / 2
+    let z: dbl = dbl(g) + h
+    let n: int = int(z)
+    let ok: bln = s == \"hi\" && x > 0 && y >= 0 && n == 0 && b < 0 && c > 0 && d > 0 && e < 0
+    if ok { s } else { \"hi\" }
+}
+
+fn main(): int {
+    let s: str = mix(1, -1, 1, 1, -1, 4, 1.5, 2.5, \"hi\")
+    if s == \"hi\" { 0 } else { 1 }
+}
+",
+    )
+    .unwrap();
+    assert!(qbe.contains("type :str = { l, l }\n"), "qbe:\n{qbe}");
+    assert!(
+        qbe.contains("data $__brief_str_0 = align 1 { b \"hi\", b 0 }\n"),
+        "qbe:\n{qbe}"
+    );
+    // String literal "hi" should be deduplicated into a single $__brief_str_0 symbol.
+    assert!(!qbe.contains("$__brief_str_1"), "qbe:\n{qbe}");
+    // String equality uses a single shared runtime helper rather than inlining loops.
+    assert_eq!(qbe.matches("function w $__brief_rt_str_eq").count(), 1);
+    assert!(
+        qbe.contains("function :str $__brief_fn_mix(ub %p0, sh %p1, uh %p2, w %p3, l %p4, l %p5, s %p6, d %p7, :str %p8)"),
+        "qbe:\n{qbe}"
+    );
+    assert!(qbe.contains("extub"), "qbe:\n{qbe}");
+    assert!(qbe.contains("udiv"), "qbe:\n{qbe}");
+    assert!(qbe.contains("exts"), "qbe:\n{qbe}");
+    assert!(qbe.contains("dtosi"), "qbe:\n{qbe}");
+    assert!(qbe.contains("hlt\n"), "qbe:\n{qbe}");
+}
+
+#[test]
+fn isolates_user_symbols_from_internal_str_symbols_and_avoids_redundant_str_slots() {
+    let qbe = compile_to_qbe(
+        Path::new("sym.brf"),
+        "\
+fn str0(): str {
+    let s: str = \"hi\\n\\\"\\\\\"
+    s
+}
+
+fn main(): int {
+    let a: str = str0()
+    let b: str = a
+    if b == \"hi\\n\\\"\\\\\" { 0 } else { 1 }
+}
+",
+    )
+    .unwrap();
+    assert!(
+        qbe.contains("data $__brief_str_0 = align 1 { b \"hi\", b 10, b \"\\\"\\\\\", b 0 }\n"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("function :str $__brief_fn_str0()"),
+        "qbe:\n{qbe}"
+    );
+    // `let s: str = "..."` + tail `s` should need only a single `%l0` slot in `str0`.
+    let str0_fn = qbe
+        .split("function :str $__brief_fn_str0()")
+        .nth(1)
+        .unwrap()
+        .split("export function w $main()")
+        .next()
+        .unwrap();
+    assert_eq!(str0_fn.matches("alloc8 16").count(), 1, "str0:\n{str0_fn}");
 }

@@ -334,7 +334,7 @@ fn nested_loops_break_cont_and_early_ret() {
 fn count_primes(limit: int): int {
     let primes: int = 0
     for n: int in 2..=limit {
-        let is_prime: bool = true
+        let is_prime: bln = true
         let d: int = 2
         for d * d <= n {
             if n % d == 0 {
@@ -434,7 +434,7 @@ fn dead_code_after_terminators(zero: int): int {
     1 / zero
 }
 
-fn unit_bare_ret(flag: bool): [] {
+fn unit_bare_ret(flag: bln): [] {
     let zero: int = 0
     if flag {
         ret
@@ -637,7 +637,7 @@ fn mutate_to_i32_max_inclusive(): int {
 }
 
 fn rewind_counter_once(): int {
-    let rewound: bool = false
+    let rewound: bln = false
     let count: int = 0
     for i: int in 0..5 {
         count += 1
@@ -761,8 +761,8 @@ fn ret_in_call_args(x: int): int {
     )
 }
 
-fn ret_in_binary_and_logical(flag: bool): int {
-    let skipped: bool = false && {
+fn ret_in_binary_and_logical(flag: bln): int {
+    let skipped: bln = false && {
         ret 99
     }
     let a: int = 10 + {
@@ -774,8 +774,8 @@ fn ret_in_binary_and_logical(flag: bool): int {
     if skipped { 0 } else { a }
 }
 
-fn ret_in_logical_rhs(flag: bool): int {
-    let ok: bool = true && {
+fn ret_in_logical_rhs(flag: bln): int {
+    let ok: bln = true && {
         if flag {
             ret 88
         }
@@ -818,7 +818,7 @@ fn critical_edges_multi_exit_loops_and_inferred_ret_only() {
         compile_source_and_run(
             "critical_edges_nested_inf_and_newline_unary_after_for",
             "\
-fn multi_exit(limit: int, skip_ret: bool): int {
+fn multi_exit(limit: int, skip_ret: bln): int {
     let a: int = 0
     let b: int = 0
     for i: int in 0..limit {

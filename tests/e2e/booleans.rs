@@ -8,12 +8,12 @@ fn base_brf_bool_example() {
         compile_source_and_run(
             "base_is_valid_bool",
             "\
-fn is_valid(): bool {
+fn is_valid(): bln {
     true
 }
 
 fn main(): int {
-    let valid: bool = is_valid()
+    let valid: bln = is_valid()
     0
 }
 "
@@ -29,12 +29,12 @@ fn bool_inferred_return_forward_and_reassignment() {
             "bool_forward_inferred_and_reassign",
             "\
 fn main() {
-    let a: bool = make_true()
-    let b: bool = id_bool(make_false())
+    let a: bln = make_true()
+    let b: bln = id_bool(make_false())
     a = b
     b = true
     a = {
-        let tmp: bool = false
+        let tmp: bln = false
         tmp = a
         tmp
     }
@@ -50,7 +50,7 @@ fn make_false() {
     false
 }
 
-fn id_bool(x: bool) {
+fn id_bool(x: bln) {
     x
 }
 "
@@ -61,15 +61,15 @@ fn id_bool(x: bool) {
 
 #[test]
 fn bool_mixed_with_int_params_and_abi_stack_args() {
-    // Mixes int (w) and bool (ub) params across 10 arguments (6 registers + 4 stack slots)
-    // and mutates bool params inside callee.
+    // Mixes int (w) and bln (ub) params across 10 arguments (6 registers + 4 stack slots)
+    // and mutates bln params inside callee.
     assert_eq!(
         compile_source_and_run(
             "bool_int_mixed_10_args_abi",
             "\
 fn keep_int(
-    a: int, b: bool, c: int, d: bool, e: int,
-    f: bool, g: int, h: bool, i: int, j: bool
+    a: int, b: bln, c: int, d: bln, e: int,
+    f: bln, g: int, h: bln, i: int, j: bln
 ): int {
     b = false
     d = true
@@ -79,14 +79,14 @@ fn keep_int(
     a + c + e + g + i
 }
 
-fn flip_param(x: bool): bool {
+fn flip_param(x: bln): bln {
     x = false
     x
 }
 
 fn main(): int {
-    let flag: bool = true
-    let ignored: bool = flip_param(flag)
+    let flag: bln = true
+    let ignored: bln = flip_param(flag)
     keep_int(1, flag, 2, ignored, 3, true, 4, false, 5, flag)
 }
 "
@@ -97,21 +97,21 @@ fn main(): int {
 
 #[test]
 fn bool_cross_type_shadowing_and_scoping() {
-    // Outer `int` shadowed by inner `bool`, and outer `bool` shadowed by inner `int`.
+    // Outer `int` shadowed by inner `bln`, and outer `bln` shadowed by inner `int`.
     assert_eq!(
         compile_source_and_run(
             "bool_int_cross_type_shadowing",
             "\
-fn consume_bool(b: bool) {
+fn consume_bool(b: bln) {
     b
 }
 
 fn main(): int {
     let x: int = 10
-    let y: bool = true
+    let y: bln = true
 
     consume_bool({
-        let x: bool = y
+        let x: bln = y
         x = false
         x
     })
@@ -136,22 +136,22 @@ fn bool_nested_calls_and_spacing_edge_cases() {
     assert_eq!(
         compile_source_and_run(
             "bool_nested_calls_and_compact",
-            "fn ok():bool{true} fn pass(b:bool):bool{b} fn wrap(a:int,b:bool,c:int){a+c} fn main():int{wrap(20,pass(pass(ok())),22)}\n"
+            "fn ok():bln{true} fn pass(b:bln):bln{b} fn wrap(a:int,b:bln,c:int){a+c} fn main():int{wrap(20,pass(pass(ok())),22)}\n"
         ),
         42
     );
 
     assert_eq!(
         compile_source_and_run(
-            "bool_as_identifier_name",
+            "bln_as_param_and_local_name",
             "\
-fn bool(bool: bool): bool {
-    bool
+fn pass_bln(bln: bln): bln {
+    bln
 }
 
 fn main(): int {
-    let b: bool = bool(true)
-    b = bool(false)
+    let bln: bln = pass_bln(true)
+    bln = pass_bln(false)
     7
 }
 "
@@ -167,11 +167,11 @@ fn base_brf_boolean_operator_examples() {
         compile_source_and_run(
             "base_bool_ops_in_range_and_is_invalid",
             "\
-fn in_range(x: int, min: int, max: int): bool {
+fn in_range(x: int, min: int, max: int): bln {
     x >= min && x <= max
 }
 
-fn is_invalid(x: int): bool {
+fn is_invalid(x: int): bln {
     x < 0 || x > 100
 }
 
@@ -197,11 +197,11 @@ fn main(): int {
         compile_source_and_run(
             "base_bool_ops_invert_and_compare",
             "\
-fn invert(x: bool): bool {
+fn invert(x: bln): bln {
     !x
 }
 
-fn compare(x: int, y: int): bool {
+fn compare(x: int, y: int): bln {
     x == y
 }
 
@@ -300,14 +300,14 @@ fn main(): int {
         compile_source_and_run(
             "bool_compact_and_multiline_ops",
             "\
-fn ok(x:int):bool{x>=0&&x<=10&&x!=-1}
+fn ok(x:int):bln{x>=0&&x<=10&&x!=-1}
 
 fn main(): int {
     let x: int = 5
-    let b: bool = ok(x)
+    let b: bln = ok(x)
         && x + 1 == 6
         || x > 100
-    let not_b: bool = !b
+    let not_b: bln = !b
     let mask: int = 0
     b && { mask += 1\n true }
     !not_b && { mask += 2\n true }
@@ -329,35 +329,35 @@ fn short_circuit_evaluation_and_side_effects() {
 fn main(): int {
     let x: int = 1
     let zero: int = 0
-    let a: bool = false && {
+    let a: bln = false && {
         x += 1 / zero
         true
     }
-    let b: bool = true || {
+    let b: bln = true || {
         x += 1 / zero
         false
     }
-    let c: bool = false && {
+    let c: bln = false && {
         x += 100
         true
     }
-    let d: bool = true || {
+    let d: bln = true || {
         x += 100
         false
     }
-    let e: bool = true && {
+    let e: bln = true && {
         x += 10
         false
     }
-    let f: bool = false || {
+    let f: bln = false || {
         x += 20
         true
     }
-    let g: bool = (false && (1 / 0 == 0)) || (true && {
+    let g: bln = (false && (1 / 0 == 0)) || (true && {
         x += 5
         true
     })
-    let h: bool = (true || {
+    let h: bln = (true || {
         x += 50
         false
     }) && (false || {

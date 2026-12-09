@@ -7,5 +7,6 @@ mod errors;
 mod functions;
 mod harness;
 mod loops;
+mod primitives;
 mod recursion;
 mod variables;

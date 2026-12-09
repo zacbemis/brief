@@ -124,7 +124,7 @@ fn step_c(n: int) {
     3 + step_a(n - 1)
 }
 
-fn is_mult3(n: int): bool {
+fn is_mult3(n: int): bln {
     if n == 0 {
         ret true
     }
@@ -178,7 +178,7 @@ fn isolate(n: int, x: int): int {
 
 fn abi_rec(
     n: int,
-    flag: bool,
+    flag: bln,
     u1: [],
     a: int,
     b: int,
@@ -236,11 +236,11 @@ fn partitions(n: int, max_k: int): int {
     ways
 }
 
-fn infinite_bomb(n: int): bool {
+fn infinite_bomb(n: int): bln {
     infinite_bomb(n + 1)
 }
 
-fn has_mult7(lo: int, hi: int): bool {
+fn has_mult7(lo: int, hi: int): bln {
     if lo > hi {
         ret false
     }
@@ -289,14 +289,14 @@ fn sum_down(n: int): int {
     n + sum_down(n - 1)
 }
 
-fn even_deep(n: int): bool {
+fn even_deep(n: int): bln {
     if n == 0 {
         ret true
     }
     odd_deep(n - 1)
 }
 
-fn odd_deep(n: int): bool {
+fn odd_deep(n: int): bln {
     if n == 0 {
         ret false
     }

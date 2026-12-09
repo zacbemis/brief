@@ -2,12 +2,21 @@ use std::fs;
 #[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, ExitStatus};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TEST_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn unique_temp_stem(prefix: &str, name: &str) -> String {
+    let pid = std::process::id();
+    let seq = TEST_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{prefix}_{name}_{pid}_{seq}")
+}
 
 fn compile_and_run_status(name: &str, source: &str) -> ExitStatus {
     let temp_dir = std::env::temp_dir();
-    let pid = std::process::id();
-    let source_path = temp_dir.join(format!("brief_e2e_{name}_{pid}.brf"));
-    let output_bin = temp_dir.join(format!("brief_e2e_{name}_{pid}"));
+    let stem = unique_temp_stem("brief_e2e", name);
+    let source_path = temp_dir.join(format!("{stem}.brf"));
+    let output_bin = temp_dir.join(&stem);
 
     fs::write(&source_path, source).expect("failed to write temporary .brf source");
 
@@ -55,9 +64,9 @@ pub fn compile_source_expect_signal(name: &str, source: &str) -> i32 {
 
 pub fn compile_source_expect_err(name: &str, source: &str) -> String {
     let temp_dir = std::env::temp_dir();
-    let pid = std::process::id();
-    let source_path = temp_dir.join(format!("brief_e2e_err_{name}_{pid}.brf"));
-    let output_bin = temp_dir.join(format!("brief_e2e_err_{name}_{pid}"));
+    let stem = unique_temp_stem("brief_e2e_err", name);
+    let source_path = temp_dir.join(format!("{stem}.brf"));
+    let output_bin = temp_dir.join(&stem);
 
     fs::write(&source_path, source).expect("failed to write temporary .brf source");
 

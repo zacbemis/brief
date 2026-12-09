@@ -280,7 +280,7 @@ fn handles_empty_unicode_and_crlf_inputs() {
 
 #[test]
 fn lexes_bool_literals_and_adjacent_idents() {
-    let tokens = lex("fn is_valid(): bool { true false true_val false1 }").unwrap();
+    let tokens = lex("fn is_valid(): bln { true false true_val false1 }").unwrap();
     let kinds: Vec<TokenKind> = tokens.into_iter().map(|t| t.kind).collect();
     assert_eq!(
         kinds,
@@ -290,7 +290,7 @@ fn lexes_bool_literals_and_adjacent_idents() {
             TokenKind::LParen,
             TokenKind::RParen,
             TokenKind::Colon,
-            TokenKind::Ident("bool".to_string()),
+            TokenKind::Ident("bln".to_string()),
             TokenKind::LBrace,
             TokenKind::True,
             TokenKind::False,
@@ -426,10 +426,148 @@ fn lexes_loop_keywords_and_range_operators() {
         ]
     );
 
-    let single_dot = lex("0.10").unwrap_err();
+    let single_dot = lex("a.b").unwrap_err();
     assert!(
         single_dot.message.contains("unexpected character `.`"),
         "got: {}",
         single_dot.message
     );
+}
+
+#[test]
+fn lexes_float_char_and_string_literals() {
+    let tokens = lex(
+        "0.0 3.14 1e5 1E-5 2.5e+10 00.5 00e0 1.5+2.5 1e-5+2e+5 0..10 0..=10 18446744073709551615 'a' '\\n' '\\r' '\\t' '\\\\' '\\'' '\\\"' '\"' '\\0' '\\x00' '\\x41' '\\x7F' '\\u{0}' '\\u{000041}' '\\u{D7FF}' '\\u{E000}' '\\u{10FFFF}' '\\u{1F600}' 'é' '🚀' \"\" \"\\\\\" \"a\\\\\" \"\\\"'\" \"hello\\n\\t\\0\\x41\\u{1F600}café\" 'a'=='a' \"\"==\"\"",
+    )
+    .unwrap();
+    let kinds: Vec<TokenKind> = tokens.into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::FloatLit("0.0".to_string()),
+            TokenKind::FloatLit("3.14".to_string()),
+            TokenKind::FloatLit("1e5".to_string()),
+            TokenKind::FloatLit("1E-5".to_string()),
+            TokenKind::FloatLit("2.5e+10".to_string()),
+            TokenKind::FloatLit("00.5".to_string()),
+            TokenKind::FloatLit("00e0".to_string()),
+            TokenKind::FloatLit("1.5".to_string()),
+            TokenKind::Plus,
+            TokenKind::FloatLit("2.5".to_string()),
+            TokenKind::FloatLit("1e-5".to_string()),
+            TokenKind::Plus,
+            TokenKind::FloatLit("2e+5".to_string()),
+            TokenKind::IntLit(0),
+            TokenKind::DotDot,
+            TokenKind::IntLit(10),
+            TokenKind::IntLit(0),
+            TokenKind::DotDotEq,
+            TokenKind::IntLit(10),
+            TokenKind::IntLit(u64::MAX),
+            TokenKind::CharLit('a'),
+            TokenKind::CharLit('\n'),
+            TokenKind::CharLit('\r'),
+            TokenKind::CharLit('\t'),
+            TokenKind::CharLit('\\'),
+            TokenKind::CharLit('\''),
+            TokenKind::CharLit('"'),
+            TokenKind::CharLit('"'),
+            TokenKind::CharLit('\0'),
+            TokenKind::CharLit('\0'),
+            TokenKind::CharLit('A'),
+            TokenKind::CharLit('\x7f'),
+            TokenKind::CharLit('\0'),
+            TokenKind::CharLit('A'),
+            TokenKind::CharLit('\u{D7FF}'),
+            TokenKind::CharLit('\u{E000}'),
+            TokenKind::CharLit('\u{10FFFF}'),
+            TokenKind::CharLit('😀'),
+            TokenKind::CharLit('é'),
+            TokenKind::CharLit('🚀'),
+            TokenKind::StrLit(String::new()),
+            TokenKind::StrLit("\\".to_string()),
+            TokenKind::StrLit("a\\".to_string()),
+            TokenKind::StrLit("\"'".to_string()),
+            TokenKind::StrLit("hello\n\t\0A😀café".to_string()),
+            TokenKind::CharLit('a'),
+            TokenKind::EqEq,
+            TokenKind::CharLit('a'),
+            TokenKind::StrLit(String::new()),
+            TokenKind::EqEq,
+            TokenKind::StrLit(String::new()),
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
+fn rejects_malformed_float_char_and_string_literals() {
+    for (name, src, expected) in [
+        ("trailing_dot_float", "1.", "unexpected character `.`"),
+        ("leading_dot_float", ".5", "unexpected character `.`"),
+        ("dot_after_exponent", "1e2.3", "unexpected character `.`"),
+        ("missing_exp_digits", "1e", "invalid float literal"),
+        ("missing_exp_digits_sign", "1.5e+", "invalid float literal"),
+        ("u64_max_plus_one", "18446744073709551616", "out of range"),
+        ("empty_char", "''", "empty character literal"),
+        ("unterminated_char", "'a", "unterminated character literal"),
+        (
+            "unterminated_char_escape_eof",
+            "'\\",
+            "unterminated escape sequence",
+        ),
+        ("newline_in_char", "'\n'", "unterminated character literal"),
+        ("crlf_in_char", "'\r\n'", "unterminated character literal"),
+        ("multi_char", "'ab'", "unterminated character literal"),
+        ("unknown_escape", "'\\q'", "unknown escape sequence"),
+        ("incomplete_hex", "'\\x4'", "invalid hex escape"),
+        ("short_hex_eof", "'\\x4", "incomplete hex escape"),
+        ("invalid_hex", "'\\xZZ'", "invalid hex escape"),
+        ("utf8_in_hex", "'\\x1é'", "invalid hex escape"),
+        ("non_ascii_hex_80", "'\\x80'", "out of ASCII range"),
+        ("non_ascii_hex_ff", "'\\xFF'", "out of ASCII range"),
+        ("unicode_no_brace", "'\\u41'", "expected `{` after `\\u`"),
+        (
+            "unicode_unterminated",
+            "'\\u{41",
+            "unterminated unicode escape",
+        ),
+        ("unicode_empty", "'\\u{}'", "invalid unicode escape"),
+        (
+            "unicode_too_long",
+            "'\\u{0000041}'",
+            "invalid unicode escape",
+        ),
+        (
+            "unicode_surrogate_low",
+            "'\\u{D800}'",
+            "invalid unicode scalar value",
+        ),
+        (
+            "unicode_surrogate_high",
+            "'\\u{DFFF}'",
+            "invalid unicode scalar value",
+        ),
+        (
+            "unicode_too_large",
+            "'\\u{110000}'",
+            "invalid unicode scalar value",
+        ),
+        ("unterminated_str", "\"abc", "unterminated string literal"),
+        (
+            "unterminated_str_escape_eof",
+            "\"\\",
+            "unterminated escape sequence",
+        ),
+        ("newline_in_str", "\"a\nb\"", "unterminated string literal"),
+        ("crlf_in_str", "\"a\r\nb\"", "unterminated string literal"),
+        ("bad_escape_in_str", "\"\\z\"", "unknown escape sequence"),
+    ] {
+        let err = lex(src).unwrap_err();
+        assert!(
+            err.message.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {}",
+            err.message
+        );
+    }
 }

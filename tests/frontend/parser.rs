@@ -681,13 +681,13 @@ fn main() {
 fn parses_bool_literals_and_rejects_bool_keywords_as_idents() {
     let program = parse_source(
         "\
-fn is_valid(): bool {
+fn is_valid(): bln {
     true
 }
 
 fn main(): int {
-    let valid: bool = is_valid()
-    let nope: bool = false
+    let valid: bln = is_valid()
+    let nope: bln = false
     0
 }
 ",
@@ -697,7 +697,7 @@ fn main(): int {
     assert_eq!(program.functions.len(), 2);
     assert_eq!(
         program.functions[0].return_type.as_ref().unwrap().name,
-        "bool"
+        "bln"
     );
     assert_eq!(
         program.functions[0].body.tail.as_deref().unwrap().kind,
@@ -709,7 +709,7 @@ fn main(): int {
             name, ty, value, ..
         } => {
             assert_eq!(name, "nope");
-            assert_eq!(ty.name, "bool");
+            assert_eq!(ty.name, "bln");
             assert_eq!(value.kind, ExprKind::BoolLit(false));
         }
         other => panic!("expected let stmt, got {other:?}"),
@@ -723,12 +723,12 @@ fn main(): int {
         ),
         (
             "param_named_false",
-            "fn f(false: bool) { 1 }",
+            "fn f(false: bln) { 1 }",
             "expected parameter name, found `false`",
         ),
         (
             "let_named_true",
-            "fn main() { let true: bool = false\n 0 }",
+            "fn main() { let true: bln = false\n 0 }",
             "expected variable name, found `true`",
         ),
     ] {
@@ -743,7 +743,7 @@ fn main(): int {
 #[test]
 fn parses_c_precedence_for_comparisons_and_logical_ops() {
     // `a || b && c` => `a || (b && c)`
-    let or_and = parse_source("fn f(a: bool, b: bool, c: bool): bool { a || b && c }").unwrap();
+    let or_and = parse_source("fn f(a: bln, b: bln, c: bln): bln { a || b && c }").unwrap();
     match &or_and.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::Binary {
             op: BinaryOp::Or,
@@ -764,7 +764,7 @@ fn parses_c_precedence_for_comparisons_and_logical_ops() {
 
     // `x >= min && x <= max` => `(x >= min) && (x <= max)`
     let range =
-        parse_source("fn in_range(x: int, min: int, max: int): bool { x >= min && x <= max }")
+        parse_source("fn in_range(x: int, min: int, max: int): bln { x >= min && x <= max }")
             .unwrap();
     match &range.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::Binary {
@@ -791,7 +791,7 @@ fn parses_c_precedence_for_comparisons_and_logical_ops() {
     }
 
     // `!a && b` => `(!a) && b`
-    let not_and = parse_source("fn f(a: bool, b: bool): bool { !a && b }").unwrap();
+    let not_and = parse_source("fn f(a: bln, b: bln): bln { !a && b }").unwrap();
     match &not_and.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::Binary {
             op: BinaryOp::And,
@@ -811,7 +811,7 @@ fn parses_c_precedence_for_comparisons_and_logical_ops() {
     }
 
     // `a + 1 == b * 2` => `(a + 1) == (b * 2)`
-    let arith_eq = parse_source("fn f(a: int, b: int): bool { a + 1 == b * 2 }").unwrap();
+    let arith_eq = parse_source("fn f(a: int, b: int): bln { a + 1 == b * 2 }").unwrap();
     match &arith_eq.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::Binary {
             op: BinaryOp::Eq,
@@ -837,7 +837,7 @@ fn parses_c_precedence_for_comparisons_and_logical_ops() {
     }
 
     // `a < b == true` => `(a < b) == true` (relational tighter than equality)
-    let rel_eq = parse_source("fn f(a: int, b: int): bool { a < b == true }").unwrap();
+    let rel_eq = parse_source("fn f(a: int, b: int): bln { a < b == true }").unwrap();
     match &rel_eq.functions[0].body.tail.as_deref().unwrap().kind {
         ExprKind::Binary {
             op: BinaryOp::Eq,
@@ -859,8 +859,8 @@ fn parses_c_precedence_for_comparisons_and_logical_ops() {
     // Newline `!b` starts a new tail expression after `let`, while newline `&&` continues.
     let multiline = parse_source(
         "\
-fn f(x: int): bool {
-    let b: bool = x >= 0
+fn f(x: int): bln {
+    let b: bln = x >= 0
         && x <= 10
     !b
 }
@@ -883,7 +883,7 @@ fn parses_full_operator_precedence_ladder_and_overrides() {
     // `a + b * c >= d - e / f && !g || h % i != -j`
     // => `((((a + (b * c)) >= (d - (e / f))) && (!g)) || ((h % i) != (-j)))`
     let full = parse_source(
-        "fn f(a: int, b: int, c: int, d: int, e: int, f: int, g: bool, h: int, i: int, j: int): bool { a + b * c >= d - e / f && !g || h % i != -j }",
+        "fn f(a: int, b: int, c: int, d: int, e: int, f: int, g: bln, h: int, i: int, j: int): bln { a + b * c >= d - e / f && !g || h % i != -j }",
     )
     .unwrap();
 
@@ -965,7 +965,7 @@ fn parses_full_operator_precedence_ladder_and_overrides() {
     }
 
     // `false && true == false` => `false && (true == false)` (`==` tighter than `&&`)
-    let and_eq = parse_source("fn f(): bool { false && true == false }").unwrap();
+    let and_eq = parse_source("fn f(): bln { false && true == false }").unwrap();
     assert!(matches!(
         and_eq.functions[0].body.tail.as_deref().unwrap().kind,
         ExprKind::Binary {
@@ -976,7 +976,7 @@ fn parses_full_operator_precedence_ladder_and_overrides() {
     ));
 
     // Parentheses override `||` vs `&&`: `(a || b) && c`
-    let grouped = parse_source("fn f(a: bool, b: bool, c: bool): bool { (a || b) && c }").unwrap();
+    let grouped = parse_source("fn f(a: bln, b: bln, c: bln): bln { (a || b) && c }").unwrap();
     assert!(matches!(
         grouped.functions[0].body.tail.as_deref().unwrap().kind,
         ExprKind::Binary {
@@ -987,7 +987,7 @@ fn parses_full_operator_precedence_ladder_and_overrides() {
     ));
 
     // Left-associativity of `&&`, `||`, `==`/`!=`.
-    let left_or = parse_source("fn f(a: bool, b: bool, c: bool): bool { a || b || c }").unwrap();
+    let left_or = parse_source("fn f(a: bln, b: bln, c: bln): bln { a || b || c }").unwrap();
     assert!(matches!(
         left_or.functions[0].body.tail.as_deref().unwrap().kind,
         ExprKind::Binary {
@@ -997,7 +997,7 @@ fn parses_full_operator_precedence_ladder_and_overrides() {
         } if matches!(inner.kind, ExprKind::Binary { op: BinaryOp::Or, .. })
     ));
 
-    let left_eq_ne = parse_source("fn f(a: int, b: int, c: bool): bool { a == b != c }").unwrap();
+    let left_eq_ne = parse_source("fn f(a: int, b: int, c: bln): bln { a == b != c }").unwrap();
     assert!(matches!(
         left_eq_ne.functions[0].body.tail.as_deref().unwrap().kind,
         ExprKind::Binary {
@@ -1329,4 +1329,78 @@ fn loops(n: int): int {
             "case `{name}`: expected `{expected}`, got: {err}"
         );
     }
+}
+
+#[test]
+fn parses_primitive_types_literals_and_conversions() {
+    let program = parse_source(
+        "\
+fn take_all(
+    a: byt, b: bln, c: sht, d: usht,
+    e: int, f: uint, g: lng, h: ulng,
+    i: flt, j: dbl, k: chr, l: str
+): str {
+    let x: flt = -1.5e2
+    let c1: chr = 'é'
+    let s1: str = \"hello\"
+    let n: lng = lng(e)
+    for k2: byt in 0..=10 { }
+    s1
+}
+",
+    )
+    .unwrap();
+    let func = &program.functions[0];
+    let param_types: Vec<&str> = func.params.iter().map(|p| p.ty.name.as_str()).collect();
+    assert_eq!(
+        param_types,
+        vec![
+            "byt", "bln", "sht", "usht", "int", "uint", "lng", "ulng", "flt", "dbl", "chr", "str"
+        ]
+    );
+    assert_eq!(func.return_type.as_ref().unwrap().name, "str");
+    assert_eq!(func.body.stmts.len(), 5);
+    assert!(matches!(
+        func.body.tail.as_deref().unwrap().kind,
+        ExprKind::Ident(ref name) if name == "s1"
+    ));
+}
+
+#[test]
+fn rejects_excessive_nesting_and_allows_flat_chains() {
+    let deep_parens = format!(
+        "fn main(): int {{ {}1{} }}",
+        "(".repeat(300),
+        ")".repeat(300)
+    );
+    let err = parse_source(&deep_parens).unwrap_err();
+    assert!(err.contains("maximum depth"), "unexpected err: {err}");
+
+    let deep_blocks = format!(
+        "fn main(): int {{ {}1{} }}",
+        "{ ".repeat(300),
+        " }".repeat(300)
+    );
+    let err = parse_source(&deep_blocks).unwrap_err();
+    assert!(err.contains("maximum depth"), "unexpected err: {err}");
+
+    let deep_unary = format!("fn main(): int {{ {}1 }}", "-".repeat(300));
+    let err = parse_source(&deep_unary).unwrap_err();
+    assert!(err.contains("maximum depth"), "unexpected err: {err}");
+
+    let mut deep_else_if = String::from("fn main(): int { if true { 1 }");
+    for _ in 0..300 {
+        deep_else_if.push_str(" else if false { 2 }");
+    }
+    deep_else_if.push_str(" else { 3 } }");
+    let err = parse_source(&deep_else_if).unwrap_err();
+    assert!(err.contains("maximum depth"), "unexpected err: {err}");
+
+    // Flat left-associative chains should not trip the nesting limit.
+    let mut flat_sum = String::from("fn main(): int { 1");
+    for _ in 0..200 {
+        flat_sum.push_str(" + 1");
+    }
+    flat_sum.push_str(" }");
+    parse_source(&flat_sum).expect("flat 200-term sum should parse");
 }

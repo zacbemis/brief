@@ -43,7 +43,7 @@ fn if_else_with_true_false_and_bool_results() {
         compile_source_and_run(
             "if_true_false_keywords_and_bool_branches",
             "\
-fn pick(cond: bool, a: int, b: int) {
+fn pick(cond: bln, a: int, b: int) {
     if cond {
         a
     } else {
@@ -51,7 +51,7 @@ fn pick(cond: bool, a: int, b: int) {
     }
 }
 
-fn as_bool(x: int): bool {
+fn as_bool(x: int): bln {
     if x > 0 {
         true
     } else {
@@ -63,7 +63,7 @@ fn main(): int {
     let a: int = if true { 10 } else { 99 }
     let b: int = if false { 99 } else { 20 }
     let c: int = if !false { 5 } else { 99 }
-    let flag: bool = if as_bool(3) && !as_bool(0) {
+    let flag: bln = if as_bool(3) && !as_bool(0) {
         true
     } else {
         false
@@ -185,7 +185,7 @@ fn main(): int {
         compile_source_and_run(
             "if_compact_and_newline_unary_after",
             "\
-fn pick(c:bool):int{if c{1}else{2}}
+fn pick(c:bln):int{if c{1}else{2}}
 
 fn main(): int {
     let x: int = pick(true)
@@ -330,12 +330,12 @@ fn main(): int {
         120 + 55 + 6 + 8 // 189
     );
 
-    // Mutual recursion between `is_even` and `is_odd` returning `bool`.
+    // Mutual recursion between `is_even` and `is_odd` returning `bln`.
     assert_eq!(
         compile_source_and_run(
             "if_mutual_recursion_even_odd",
             "\
-fn is_even(n: int): bool {
+fn is_even(n: int): bln {
     if n == 0 {
         true
     } else {
@@ -343,7 +343,7 @@ fn is_even(n: int): bool {
     }
 }
 
-fn is_odd(n: int): bool {
+fn is_odd(n: int): bln {
     if n == 0 {
         false
     } else {
@@ -412,7 +412,7 @@ fn main(): int {
         x %= 6
     }
 
-    let flag: bool = false
+    let flag: bln = false
     if x == 3 {
         flag = true
     }
@@ -588,7 +588,7 @@ fn dangling_else_disambiguation_and_nested_shadowing() {
         compile_source_and_run(
             "dangling_else_outer_vs_inner_binding",
             "\
-fn outer_else(a: bool, b: bool): int {
+fn outer_else(a: bln, b: bln): int {
     let x: int = 1
     if a {
         if b {
@@ -600,7 +600,7 @@ fn outer_else(a: bool, b: bool): int {
     x
 }
 
-fn inner_else(a: bool, b: bool): int {
+fn inner_else(a: bln, b: bln): int {
     let x: int = 1
     if a {
         if b {
