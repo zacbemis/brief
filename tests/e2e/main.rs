@@ -9,5 +9,6 @@ mod multifile;
 mod param_modules;
 mod pointers;
 mod primitives;
+mod std_arr;
 mod std_memory;
 mod structs;

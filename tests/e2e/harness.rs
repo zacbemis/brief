@@ -60,7 +60,12 @@ pub fn compile_sources_and_run(name: &str, source: &str, extra_sources: &[&Path]
 
 #[cfg(unix)]
 pub fn compile_source_expect_signal(name: &str, source: &str) -> i32 {
-    let status = compile_and_run_status(name, source, &[]);
+    compile_sources_expect_signal(name, source, &[])
+}
+
+#[cfg(unix)]
+pub fn compile_sources_expect_signal(name: &str, source: &str, extra_sources: &[&Path]) -> i32 {
+    let status = compile_and_run_status(name, source, extra_sources);
     status.signal().unwrap_or_else(|| {
         panic!(
             "expected `{name}` to terminate with a signal, exited with {:?}",
@@ -70,6 +75,10 @@ pub fn compile_source_expect_signal(name: &str, source: &str) -> i32 {
 }
 
 pub fn compile_source_expect_err(name: &str, source: &str) -> String {
+    compile_sources_expect_err(name, source, &[])
+}
+
+pub fn compile_sources_expect_err(name: &str, source: &str, extra_sources: &[&Path]) -> String {
     let temp_dir = std::env::temp_dir();
     let stem = unique_temp_stem("brief_e2e_err", name);
     let source_path = temp_dir.join(format!("{stem}.brf"));
@@ -79,6 +88,7 @@ pub fn compile_source_expect_err(name: &str, source: &str) -> String {
 
     let compile = Command::new(env!("CARGO_BIN_EXE_brief"))
         .arg(&source_path)
+        .args(extra_sources)
         .arg("-o")
         .arg(&output_bin)
         .output()
