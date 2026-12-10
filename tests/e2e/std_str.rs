@@ -17,7 +17,7 @@ fn dispatches_to_a_user_defined_literal_constructor_without_the_stdlib() {
 mod Tagged: @StrLiteral {
     type t [ first: byt, length_with_tag: ulng ]
 
-    fn from_str(ref data: byt, length: ulng): t {
+    fn @str_literal(ref data: byt, length: ulng): t {
         t[data, length + 1]
     }
 }
@@ -44,7 +44,7 @@ fn main(): int {
     let empty: Str = Str.empty()
     let literal_empty: Str = ""
     let data: byt = 42
-    let zero: Str = Str.from_str(data, 0)
+    let zero: Str = Str.from(data, 0)
     if empty.data.adr != null || !empty.is_empty() || empty.len() != 0 || empty.count() != 0 { ret 1 }
     if literal_empty.data.adr != null || !literal_empty.eq(empty) || zero.data.adr != null { ret 2 }
     if greeting().len() != 5 || greeting().is_empty() || greeting().at(1) != 'e' { ret 3 }
@@ -168,7 +168,6 @@ fn traps_on_invalid_bounds_boundaries_and_null_data() {
         ("slice_end_mid_char", "text.slice(0, 3)"),
         ("slice_empty_mid_char", "text.slice(1, 1)"),
         ("from_null", "Str.from(null, 1)"),
-        ("from_str_null", "Str.from_str(null, 1)"),
     ] {
         let source =
             format!("use std.Str\nfn main(): int {{ let text: Str = \"é🚀\"\n{action}\n0 }}");

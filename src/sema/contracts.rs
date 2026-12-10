@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::diag::CompileError;
+use crate::diag::{CompileError, Span};
 use crate::sema::{Checker, DeclItem, ModuleId, ScopeCtx};
 use crate::syntax::ast::{ContractDecl, ModuleDecl};
 use crate::types::{Callee, TypeId};
@@ -39,6 +39,37 @@ impl ContractKind {
         }
         Ok(kind)
     }
+
+    pub(super) fn from_fn_name(name: &str) -> Option<Self> {
+        match name {
+            "sequence" => Some(Self::Sequence),
+            "str_literal" => Some(Self::StrLiteral),
+            "index" => Some(Self::Index),
+            "eq" => Some(Self::Eq),
+            "ord" => Some(Self::Ord),
+            _ => None,
+        }
+    }
+
+    pub(super) fn contract_name(self) -> &'static str {
+        match self {
+            Self::Sequence => "Sequence",
+            Self::StrLiteral => "StrLiteral",
+            Self::Index => "Index",
+            Self::Eq => "Eq",
+            Self::Ord => "Ord",
+        }
+    }
+
+    pub(super) fn fn_name(self) -> &'static str {
+        match self {
+            Self::Sequence => "sequence",
+            Self::StrLiteral => "str_literal",
+            Self::Index => "index",
+            Self::Eq => "eq",
+            Self::Ord => "ord",
+        }
+    }
 }
 
 #[derive(Default)]
@@ -55,6 +86,13 @@ pub(super) struct ContractEntry<'a> {
     module: ModuleId,
     kind: ContractKind,
     decl: &'a ContractDecl,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ContractFuncEntry {
+    pub(super) module: ModuleId,
+    pub(super) kind: ContractKind,
+    pub(super) span: Span,
 }
 
 fn duplicate(module: &str, decl: &ContractDecl) -> CompileError {
@@ -74,14 +112,25 @@ fn missing_type(module: &str, decl: &ContractDecl) -> CompileError {
     )
 }
 
+fn undeclared_contract_func(module: &str, kind: ContractKind, span: Span) -> CompileError {
+    CompileError::new(
+        format!(
+            "contract function `@{}` requires module `{module}` to declare `@{}`",
+            kind.fn_name(),
+            kind.contract_name(),
+        ),
+        span,
+    )
+}
+
 impl<'a> Checker<'a> {
     pub(super) fn validate_template_contracts(
         &self,
         module: &ModuleDecl,
     ) -> Result<(), CompileError> {
-        let mut seen = HashSet::new();
+        let mut declared = HashSet::new();
         for decl in &module.contracts {
-            if !seen.insert(ContractKind::parse(decl)?) {
+            if !declared.insert(ContractKind::parse(decl)?) {
                 return Err(duplicate(&module.name, decl));
             }
         }
@@ -89,6 +138,30 @@ impl<'a> Checker<'a> {
             && !module.types.iter().any(|ty| ty.name == "t")
         {
             return Err(missing_type(&module.name, decl));
+        }
+        let mut defined_funcs = HashSet::new();
+        for func in &module.functions {
+            if !func.is_contract {
+                continue;
+            }
+            let Some(kind) = ContractKind::from_fn_name(&func.name) else {
+                return Err(CompileError::new(
+                    format!("unknown contract function `@{}`", func.name),
+                    func.name_span,
+                ));
+            };
+            if !defined_funcs.insert(kind) {
+                return Err(CompileError::new(
+                    format!(
+                        "duplicate contract function `@{}` in module `{}`",
+                        func.name, module.name
+                    ),
+                    func.name_span,
+                ));
+            }
+            if !declared.contains(&kind) {
+                return Err(undeclared_contract_func(&module.name, kind, func.name_span));
+            }
         }
         Ok(())
     }
@@ -123,9 +196,25 @@ impl<'a> Checker<'a> {
     }
 
     fn flush_contracts_inner(&mut self) -> Result<(), CompileError> {
-        while let Some(&entry) = self.contract_entries.get(self.next_contract_idx) {
-            self.next_contract_idx += 1;
-            self.check_contract(entry)?;
+        loop {
+            if let Some(&func_entry) = self.contract_func_entries.get(self.next_contract_func_idx) {
+                self.next_contract_func_idx += 1;
+                let scope = &self.modules[func_entry.module.index()];
+                if !scope.declared_contracts.contains(&func_entry.kind) {
+                    return Err(undeclared_contract_func(
+                        &scope.qualified_name,
+                        func_entry.kind,
+                        func_entry.span,
+                    ));
+                }
+                continue;
+            }
+            if let Some(&entry) = self.contract_entries.get(self.next_contract_idx) {
+                self.next_contract_idx += 1;
+                self.check_contract(entry)?;
+                continue;
+            }
+            break;
         }
         Ok(())
     }
@@ -147,7 +236,7 @@ impl<'a> Checker<'a> {
         let module = &self.modules[module.index()];
         let name = &module.qualified_name;
 
-        let (function, expected) = match kind {
+        let expected = match kind {
             Sequence => {
                 let elem = self.types.display(args[0]);
                 if self.types.is_zero_sized(args[0]) {
@@ -158,25 +247,16 @@ impl<'a> Checker<'a> {
                         decl.type_args[0].span,
                     ));
                 }
-                (
-                    "from_seq",
-                    format!("fn from_seq(ref data: {elem}, length: ulng): t"),
-                )
+                format!("fn @sequence(ref data: {elem}, length: ulng): t")
             }
-            StrLiteral => (
-                "from_str",
-                "fn from_str(ref data: byt, length: ulng): t".into(),
-            ),
+            StrLiteral => "fn @str_literal(ref data: byt, length: ulng): t".into(),
             Index => {
                 let key = self.types.display(args[0]);
                 let elem = self.types.display(args[1]);
-                (
-                    "at",
-                    format!("fn at(self: t or ref t, key: {key}): {elem} or ref {elem}"),
-                )
+                format!("fn @index(self: t or ref t, key: {key}): {elem} or ref {elem}")
             }
-            Eq => ("eq", "fn eq(self: t, other: t): bln".into()),
-            Ord => ("cmp", "fn cmp(self: t, other: t): int".into()),
+            Eq => "fn @eq(self: t, other: t): bln".into(),
+            Ord => "fn @ord(self: t, other: t): int".into(),
         };
         let signature_error = || {
             CompileError::new(
@@ -187,9 +267,10 @@ impl<'a> Checker<'a> {
                 decl.span,
             )
         };
-        let Some(&DeclItem::Func(callee)) = module.items.get(function) else {
+        let Some(&func_id) = module.contract_funcs.get(&kind) else {
             return Err(signature_error());
         };
+        let callee = Callee::Defined(func_id);
         let sig = self.callee_sig(callee);
         let [(_, a), (_, b)] = sig.params.as_slice() else {
             return Err(signature_error());

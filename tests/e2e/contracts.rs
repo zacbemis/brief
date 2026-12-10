@@ -68,12 +68,12 @@ use std.Str
 
 mod Map(K: Any, T: Any): @Index(K, T) {
     type t[key: K, value: T]
-    fn at(self: t, key: K): T { self.value }
+    fn @index(self: t, key: K): T { self.value }
 }
 
 mod Record: @Index(ulng, int) {
     type t[int, value: int]
-    fn at(self: t, key: ulng): int { self.value + @convert(int, key) }
+    fn @index(self: t, key: ulng): int { self.value + @convert(int, key) }
 }
 
 fn make(): Record { Record.t[1, 42] }

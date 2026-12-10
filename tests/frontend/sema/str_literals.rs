@@ -9,12 +9,12 @@ fn uses_the_expected_types_owning_module_constructor() {
         r#"
 mod Text: @StrLiteral {
     type t [ length: ulng ]
-    fn from_str(ref data: byt, length: ulng): t { t[length] }
+    fn @str_literal(ref data: byt, length: ulng): t { t[length] }
 }
 
 mod str: @StrLiteral {
     type t [ ref bytes: byt ]
-    fn from_str(ref data: byt, length: ulng): t { t[data] }
+    fn @str_literal(ref data: byt, length: ulng): t { t[data] }
 }
 
 fn make(flag: bln): Text { if flag { "é" } else { "" } }
@@ -76,20 +76,20 @@ fn rejects_missing_context_or_constructor() {
 }
 
 #[test]
-fn rejects_incompatible_from_str_signatures() {
+fn rejects_incompatible_str_literal_signatures() {
     for signature in [
-        "fn from_str(data: byt, length: ulng): t { t[length] }",
-        "fn from_str(ref data: int, length: ulng): t { t[length] }",
-        "fn from_str(ref data: byt, length: int): t { t[0] }",
-        "fn from_str(ref data: byt, length: ulng): ulng { length }",
-        "fn from_str(ref data: byt): t { t[0] }",
+        "fn @str_literal(data: byt, length: ulng): t { t[length] }",
+        "fn @str_literal(ref data: int, length: ulng): t { t[length] }",
+        "fn @str_literal(ref data: byt, length: int): t { t[0] }",
+        "fn @str_literal(ref data: byt, length: ulng): ulng { length }",
+        "fn @str_literal(ref data: byt): t { t[0] }",
     ] {
         let error = check_err(&format!(
             "mod Text: @StrLiteral {{ type t[length: ulng]\n{signature} }}\n\
              fn main(): int {{ 0 }}"
         ));
         assert!(
-            error.contains("module `Text` contract `@StrLiteral` requires `fn from_str("),
+            error.contains("module `Text` contract `@StrLiteral` requires `fn @str_literal("),
             "{error}"
         );
     }

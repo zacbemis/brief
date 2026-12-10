@@ -46,6 +46,34 @@ fn validates_contract_names_arity_and_required_type() {
             "mod M: @Sequence([]) { type t[x: int] }",
             "cannot use zero-sized element type `[]`",
         ),
+        (
+            "fn @eq() {}",
+            "contract function `@eq` must be defined inside a module",
+        ),
+        (
+            "mod M: @Eq { type t[x: int]\n fn @bogus() {} }",
+            "unknown contract function `@bogus`",
+        ),
+        (
+            "mod M(T: Any): @Eq { type t[x: T]\n fn @bogus() {} }",
+            "unknown contract function `@bogus`",
+        ),
+        (
+            "mod M: @Eq { type t[x: int]\n fn @eq(a: t, b: t): bln { true }\n fn @eq(a: t, b: t): bln { false } }",
+            "duplicate contract function `@eq` in module `M`",
+        ),
+        (
+            "mod M(T: Any): @Eq { type t[x: T]\n fn @eq(a: t, b: t): bln { true }\n fn @eq(a: t, b: t): bln { false } }",
+            "duplicate contract function `@eq` in module `M`",
+        ),
+        (
+            "mod M { type t[x: int]\n fn @eq(a: t, b: t): bln { true } }",
+            "contract function `@eq` requires module `M` to declare `@Eq`",
+        ),
+        (
+            "mod M(T: Any) { type t[x: T]\n fn @ord(a: t, b: t): int { 0 } }",
+            "contract function `@ord` requires module `M` to declare `@Ord`",
+        ),
     ] {
         let err = check_err(&format!("{decl}\nfn main(): int {{ 0 }}"));
         assert!(err.contains(expected), "{decl}: {err}");
@@ -57,31 +85,31 @@ fn validates_required_signatures_even_without_operator_use() {
     for (contract, function, wrong) in [
         (
             "Sequence(int)",
-            "from_seq",
-            "fn from_seq(ref data: byt, len: ulng): t { t[0] }",
+            "@sequence",
+            "fn @sequence(ref data: byt, len: ulng): t { t[0] }",
         ),
         (
             "StrLiteral",
-            "from_str",
-            "fn from_str(ref data: byt, len: int): t { t[len] }",
+            "@str_literal",
+            "fn @str_literal(ref data: byt, len: int): t { t[len] }",
         ),
         (
             "Index(int, int)",
-            "at",
-            "fn at(self: t, key: ulng): int { self.val }",
+            "@index",
+            "fn @index(self: t, key: ulng): int { self.val }",
         ),
         (
             "Index(int, int)",
-            "at",
-            "fn at(self: int, key: int): int { self }",
+            "@index",
+            "fn @index(self: int, key: int): int { self }",
         ),
         (
             "Index(int, int)",
-            "at",
-            "fn at(ref self: t, key: int): chr { 'a' }",
+            "@index",
+            "fn @index(ref self: t, key: int): chr { 'a' }",
         ),
-        ("Eq", "eq", "fn eq(ref self: t, other: t): bln { true }"),
-        ("Ord", "cmp", "fn cmp(self: t, other: t): ulng { 0 }"),
+        ("Eq", "@eq", "fn @eq(ref self: t, other: t): bln { true }"),
+        ("Ord", "@ord", "fn @ord(self: t, other: t): ulng { 0 }"),
     ] {
         let name = contract.split('(').next().unwrap();
         for impl_ in ["", wrong] {
@@ -102,7 +130,7 @@ fn validates_required_signatures_even_without_operator_use() {
     ] {
         let err = check_err(&format!("{template}\n{main}"));
         assert!(
-            err.contains("module `M(int)` contract `@Index` requires `fn at("),
+            err.contains("module `M(int)` contract `@Index` requires `fn @index("),
             "{err}"
         );
     }
@@ -117,7 +145,7 @@ fn resolves_merged_contracts_in_the_declaration_files_scope() {
     );
     files.add_file(
         "b.brf",
-        "mod M {\n type t[x: int]\n fn at(self: t, key: Keys.K): int { key.n + self.x }\n}\n\
+        "mod M {\n type t[x: int]\n fn @index(self: t, key: Keys.K): int { key.n + self.x }\n}\n\
          fn main(): int { let m: M = M.t[1]\n m.(Keys.K.t[41]) }",
     );
     check_sources(&files).unwrap();
@@ -131,15 +159,50 @@ fn resolves_merged_contracts_in_the_declaration_files_scope() {
 }
 
 #[test]
+fn contract_functions_do_not_collide_with_ordinary_names_or_type_params() {
+    compile(
+        r#"
+mod M(T: Any): @Sequence(T) & @Index(ulng, T) & @Eq & @Ord {
+    type t[x: T]
+    fn sequence(): int { 1 }
+    fn index(): int { 2 }
+    fn eq(): int { 3 }
+    fn ord(): int { 4 }
+    fn @sequence(ref data: T, length: ulng): t { t[data] }
+    fn @index(self: t, key: ulng): T { self.x }
+    fn @eq(self: t, other: t): bln { true }
+    fn @ord(self: t, other: t): int { 0 }
+}
+
+mod ParamName(index: Any): @Index(ulng, index) {
+    type t[x: index]
+    fn @index(self: t, key: ulng): index { self.x }
+}
+
+fn main(): int {
+    let m: M(int) = [10]
+    let p: ParamName(int) = ParamName(int).t[5]
+    if m == [20] && !(m < [20]) {
+        m.(0) + p.(0) + M(int).sequence() + M(int).index() + M(int).eq() + M(int).ord()
+    } else {
+        0
+    }
+}
+"#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn function_names_alone_do_not_enable_contract_syntax() {
     let module = r#"
 mod M {
     type t[x: int]
-    fn from_seq(ref data: int, len: ulng): t { t[42] }
-    fn from_str(ref data: byt, len: ulng): t { t[42] }
+    fn sequence(ref data: int, len: ulng): t { t[42] }
+    fn str_literal(ref data: byt, len: ulng): t { t[42] }
     fn eq(self: t, other: t): bln { true }
-    fn cmp(self: t, other: t): int { 0 }
-    fn at(self: t, key: ulng): int { self.x }
+    fn ord(self: t, other: t): int { 0 }
+    fn index(self: t, key: ulng): int { self.x }
 }
 "#;
     for (expr, expected) in [
@@ -168,8 +231,8 @@ mod M {
 fn index_checks_access_mode_receiver_and_key() {
     let library = format!(
         "{STR}\n\
-         mod Arr: @Index(ulng, int) {{ type t[ref data: int]\n fn at(ref self: t, key: ulng): ref int {{ self.data.adr + key }} }}\n\
-         mod Map: @Index(std.Str, int) {{ type t[x: int]\n fn at(self: t, key: std.Str): int {{ self.x }} }}\n\
+         mod Arr: @Index(ulng, int) {{ type t[ref data: int]\n fn @index(ref self: t, key: ulng): ref int {{ self.data.adr + key }} }}\n\
+         mod Map: @Index(std.Str, int) {{ type t[x: int]\n fn @index(self: t, key: std.Str): int {{ self.x }} }}\n\
          fn make(): Arr {{ Arr.t[null] }}"
     );
     let vars = r#"
@@ -204,9 +267,9 @@ fn comparisons_infer_literals_on_either_side() {
     let extra = r#"
 mod Bag: @Sequence(int) & @Eq & @Ord {
     type t[len: ulng]
-    fn from_seq(ref data: int, length: ulng): t { t[length] }
-    fn eq(self: t, other: t): bln { self.len == other.len }
-    fn cmp(self: t, other: t): int { @convert(int, self.len) - @convert(int, other.len) }
+    fn @sequence(ref data: int, length: ulng): t { t[length] }
+    fn @eq(self: t, other: t): bln { self.len == other.len }
+    fn @ord(self: t, other: t): int { @convert(int, self.len) - @convert(int, other.len) }
 }
 fn left_diverges_first(s: std.Str): int {
     for {

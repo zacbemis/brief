@@ -38,8 +38,12 @@ mod std {
             v
         }
 
-        fn from_seq(ref data: T, length: ulng): t {
+        fn @sequence(ref data: T, length: ulng): t {
             from(data, length)
+        }
+
+        fn @index(ref self: t, index: ulng): ref T {
+            at(self, index)
         }
 
         fn len(ref self: t): ulng {

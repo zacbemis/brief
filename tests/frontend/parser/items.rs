@@ -4,12 +4,22 @@ use super::parse_source;
 
 #[test]
 fn parses_module_contract_lists() {
-    let source = "mod Text: @Eq { }\nmod Arr(T: Any): @Sequence(T) & @Index(ulng, T) { }";
+    let source = "mod Text: @Eq {\n fn @eq(a: t, b: t): bln { true }\n fn eq(a: t, b: t): bln { true }\n}\nmod Arr(T: Any): @Sequence(T) & @Index(ulng, T) { }";
     let program = parse_source(source).unwrap();
     let eq = &program.modules[0].contracts[0];
     assert_eq!(eq.name, "Eq");
     assert!(eq.type_args.is_empty());
     assert_eq!(&source[eq.span.start as usize..eq.span.end as usize], "@Eq");
+    let contract_fn = &program.modules[0].functions[0];
+    assert!(contract_fn.is_contract);
+    assert_eq!(contract_fn.name, "eq");
+    assert_eq!(
+        &source[contract_fn.name_span.start as usize..contract_fn.name_span.end as usize],
+        "@eq"
+    );
+    let plain_fn = &program.modules[0].functions[1];
+    assert!(!plain_fn.is_contract);
+    assert_eq!(plain_fn.name, "eq");
 
     let arr = &program.modules[1];
     assert_eq!(arr.params[0].name, "T");
@@ -39,6 +49,11 @@ fn rejects_malformed_module_contract_lists() {
         ("mod A: @Eq @Ord {}", "found `@`"),
         ("mod A: @Eq() {}", "expected type"),
         ("mod A: @Index(int,) {}", "expected type"),
+        (
+            "mod A: @Eq { fn @() {} }",
+            "expected contract function name",
+        ),
+        ("extern fn @eq()", "expected function name"),
     ] {
         let err = parse_source(src).unwrap_err();
         assert!(err.contains(expected), "{src}: {err}");

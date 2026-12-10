@@ -11,7 +11,7 @@ mod std {
             t[null, 0]
         }
 
-        fn from_str(ref data: byt, length: ulng): t {
+        fn @str_literal(ref data: byt, length: ulng): t {
             if length == 0 {
                 ret empty()
             }
@@ -19,6 +19,18 @@ mod std {
                 @trap()
             }
             t[data, length]
+        }
+
+        fn @index(self: t, index: ulng): chr {
+            at(self, index)
+        }
+
+        fn @eq(self: t, other: t): bln {
+            eq(self, other)
+        }
+
+        fn @ord(self: t, other: t): int {
+            cmp(self, other)
         }
 
         fn from(ref data: byt, length: ulng): t {

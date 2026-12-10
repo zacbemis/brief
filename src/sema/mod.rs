@@ -10,7 +10,7 @@ pub mod typed;
 use std::collections::{HashMap, HashSet};
 
 use crate::diag::{CompileError, FileId, Span};
-use crate::sema::contracts::{ContractEntry, ContractKind, TypeContracts};
+use crate::sema::contracts::{ContractEntry, ContractFuncEntry, ContractKind, TypeContracts};
 use crate::sema::scope::FunctionScope;
 use crate::syntax::ast::{
     ExternFunction, Function, ModuleAliasDecl, ModuleDecl, Param, Path, PathSegment, Program,
@@ -102,6 +102,7 @@ pub(super) struct ModuleScope {
     pub(super) qualified_name: String,
     declared_files: HashSet<FileId>,
     declared_contracts: HashSet<ContractKind>,
+    contract_funcs: HashMap<ContractKind, FuncId>,
     pub(super) items: HashMap<String, DeclItem>,
     pub(super) instantiation_depth: u32,
 }
@@ -171,6 +172,8 @@ pub(super) struct Checker<'a> {
     type_contracts: HashMap<TypeId, TypeContracts>,
     contract_entries: Vec<ContractEntry<'a>>,
     next_contract_idx: usize,
+    contract_func_entries: Vec<ContractFuncEntry>,
+    next_contract_func_idx: usize,
     flushing_contracts: bool,
     extern_entries: Vec<ExternEntry<'a>>,
     func_entries: Vec<FuncEntry<'a>>,
@@ -201,6 +204,7 @@ impl<'a> Checker<'a> {
                 qualified_name: String::new(),
                 declared_files: HashSet::new(),
                 declared_contracts: HashSet::new(),
+                contract_funcs: HashMap::new(),
                 items: HashMap::new(),
                 instantiation_depth: 0,
             }],
@@ -215,6 +219,8 @@ impl<'a> Checker<'a> {
             type_contracts: HashMap::new(),
             contract_entries: Vec::new(),
             next_contract_idx: 0,
+            contract_func_entries: Vec::new(),
+            next_contract_func_idx: 0,
             flushing_contracts: false,
             extern_entries: Vec::new(),
             func_entries: Vec::new(),
@@ -475,6 +481,7 @@ impl<'a> Checker<'a> {
                         qualified_name,
                         declared_files: HashSet::from([sub.name_span.file]),
                         declared_contracts: HashSet::new(),
+                        contract_funcs: HashMap::new(),
                         items: HashMap::new(),
                         instantiation_depth: parent_depth,
                     });
@@ -548,6 +555,53 @@ impl<'a> Checker<'a> {
         }
 
         for func in functions {
+            if func.is_contract {
+                if module == ModuleId::ROOT {
+                    return Err(CompileError::new(
+                        format!(
+                            "contract function `@{}` must be defined inside a module",
+                            func.name
+                        ),
+                        func.name_span,
+                    ));
+                }
+                let Some(kind) = ContractKind::from_fn_name(&func.name) else {
+                    return Err(CompileError::new(
+                        format!("unknown contract function `@{}`", func.name),
+                        func.name_span,
+                    ));
+                };
+                if self.modules[module.index()]
+                    .contract_funcs
+                    .contains_key(&kind)
+                {
+                    return Err(CompileError::new(
+                        format!(
+                            "duplicate contract function `@{}` in module `{}`",
+                            func.name,
+                            self.modules[module.index()].qualified_name
+                        ),
+                        func.name_span,
+                    ));
+                }
+                let qualified_name = self.qualify_name(module, &format!("@{}", func.name));
+                let id = FuncId::new(self.func_entries.len() as u32);
+                self.modules[module.index()].contract_funcs.insert(kind, id);
+                self.contract_func_entries.push(ContractFuncEntry {
+                    module,
+                    kind,
+                    span: func.name_span,
+                });
+                self.func_entries.push(FuncEntry {
+                    scope: ScopeCtx {
+                        module,
+                        file: func.name_span.file,
+                    },
+                    qualified_name,
+                    decl: func,
+                });
+                continue;
+            }
             self.check_decl_name(module, &func.name, func.name_span, DeclKind::Func)?;
             let qualified_name = self.qualify_name(module, &func.name);
             let id = FuncId::new(self.func_entries.len() as u32);
@@ -650,6 +704,9 @@ impl<'a> Checker<'a> {
             }
         }
         for func in &sub.functions {
+            if func.is_contract {
+                continue;
+            }
             if param_names.contains(func.name.as_str()) {
                 return Err(CompileError::new(
                     format!(
@@ -1369,6 +1426,7 @@ impl<'a> Checker<'a> {
             qualified_name,
             declared_files: HashSet::from([template_file]),
             declared_contracts: HashSet::new(),
+            contract_funcs: HashMap::new(),
             items,
             instantiation_depth: next_depth,
         });

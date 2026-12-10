@@ -145,7 +145,7 @@ fn main(): int {
     // String literal "hi" should be deduplicated into a single $__brief_str_0 symbol.
     assert!(!qbe.contains("$__brief_str_1"), "qbe:\n{qbe}");
     assert!(
-        qbe.contains("call $__brief_mfn_3std_3Str_8from_str(l $__brief_str_0, l 2)"),
+        qbe.contains("call $__brief_gfn_std_2eStr_2e_40str_5fliteral(l $__brief_str_0, l 2)"),
         "qbe:\n{qbe}"
     );
     assert!(
@@ -517,7 +517,7 @@ fn main(): int {
     );
     assert!(!qbe.contains("never_interned"), "qbe:\n{qbe}");
     assert!(
-        !qbe.contains("call $__brief_mfn_3std_3Str_8from_str("),
+        !qbe.contains("call $__brief_gfn_std_2eStr_2e_40str_5fliteral("),
         "qbe:\n{qbe}"
     );
 

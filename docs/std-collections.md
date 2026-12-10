@@ -57,13 +57,16 @@ Standard library data structures (`Arr`, `Vec`, `Set`, `Map`, `Heap`, `Queue`, e
 
 ## Compiler Contracts
 
-Modules opt into syntax on their `type t` with a contract list (`: @Sequence(T) & @Index(ulng, T)`).
-`Arr` and `Vec` use `@Sequence(T)` for list literals (`[1, 2]` and contextual `[]`) via `from_seq`.
-`@Index(K, T)` provides `value.(key)` via `at`; numeric shorthand like `value.0` first looks for a
-positional record field. An `at` returning `ref T` makes the index assignable.
+Modules opt into syntax on their `type t` with a contract list (`: @Sequence(T) & @Index(ulng, T)`)
+and dedicated `@`-prefixed contract functions (`fn @sequence`, `fn @str_literal`, `fn @index`,
+`fn @eq`, `fn @ord`), keeping ordinary method names separate from compiler hooks.
 
-`Str` uses `@StrLiteral` for string literals via `from_str`, `@Index(ulng, chr)` for read-only character
-indexing, `@Eq` for `==` and `!=` via `eq`, and `@Ord` for ordering operators via `cmp`.
+`Arr` and `Vec` implement `@Sequence(T)` for list literals (`[1, 2]` and contextual `[]`) via
+`fn @sequence`, and `@Index(ulng, T)` for `value.(key)` / `value.0` via `fn @index` (numeric
+shorthand first checks positional record fields; returning `ref T` makes the index assignable).
+
+`Str` implements `@StrLiteral` via `fn @str_literal`, `@Index(ulng, chr)` via `fn @index`
+(read-only character indexing), `@Eq` via `fn @eq`, and `@Ord` via `fn @ord`.
 
 ## Invariants
 - Bounds, empty-collection `at`/`first`/`last`/`peek`/`take`/`remove`, and capacity arithmetic overflows trap via `@trap()`.

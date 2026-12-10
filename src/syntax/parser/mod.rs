@@ -321,13 +321,27 @@ impl Parser {
 
     fn parse_function(&mut self) -> Result<Function, CompileError> {
         self.expect(&TokenKind::Fn, "`fn`")?;
-        let (name, name_span) = self.expect_ident("function name")?;
+        let at_span = if self.peek().kind == TokenKind::At {
+            let span = self.peek().span;
+            self.pos += 1;
+            Some(span)
+        } else {
+            None
+        };
+        let expected = if at_span.is_some() {
+            "contract function name"
+        } else {
+            "function name"
+        };
+        let (name, ident_span) = self.expect_ident(expected)?;
+        let name_span = at_span.map_or(ident_span, |at| at.merge(ident_span));
         let (params, _) = self.parse_params()?;
         let return_type = self.parse_optional_return_type()?;
         let body = self.parse_block()?;
 
         Ok(Function {
             name,
+            is_contract: at_span.is_some(),
             name_span,
             params,
             return_type,

@@ -158,6 +158,7 @@ pub struct ExternFunction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
     pub name: String,
+    pub is_contract: bool,
     pub name_span: Span,
     pub params: Vec<Param>,
     pub return_type: Option<ReturnType>,
