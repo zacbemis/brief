@@ -6,6 +6,7 @@ mod functions;
 mod harness;
 mod modules;
 mod multifile;
+mod param_modules;
 mod pointers;
 mod primitives;
 mod std_memory;

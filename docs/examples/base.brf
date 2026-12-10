@@ -275,3 +275,11 @@ fn main(): int {
 }
 
 brief build main.brf std/memory.brf std/io.brf
+
+mod Vec(T: type) {
+    type t [
+        ref data: T
+        len: ulng
+        capacity: ulng
+    ]
+}

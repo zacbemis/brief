@@ -11,11 +11,14 @@ use std::collections::{HashMap, HashSet};
 use crate::diag::{CompileError, FileId, Span};
 use crate::sema::scope::FunctionScope;
 use crate::syntax::ast::{
-    ExternFunction, Function, ModuleDecl, Param, Path, Program, ReturnType, TypeDecl, UseDecl,
+    ExternFunction, Function, ModuleAliasDecl, ModuleDecl, Param, Path, PathSegment, Program,
+    ReturnType, TypeDecl, TypeName, TypeNameKind, UseDecl,
 };
 use crate::types::{Callee, ExternFuncId, FuncId, LocalId, Type, TypeId, TypeTable};
 
 pub use typed::*;
+
+const MAX_INSTANTIATION_DEPTH: u32 = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct ModuleId(u32);
@@ -23,6 +26,15 @@ pub(super) struct ModuleId(u32);
 impl ModuleId {
     pub(super) const ROOT: Self = Self(0);
 
+    pub(super) fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct ParamModuleId(u32);
+
+impl ParamModuleId {
     pub(super) fn index(self) -> usize {
         self.0 as usize
     }
@@ -37,8 +49,24 @@ pub(super) struct ScopeCtx {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DeclItem {
     Module(ModuleId),
+    ParamModule(ParamModuleId),
     Type(TypeId),
     Func(Callee),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum UseTarget {
+    Module(ModuleId),
+    ParamModule(ParamModuleId),
+}
+
+impl UseTarget {
+    fn as_decl_item(self) -> DeclItem {
+        match self {
+            Self::Module(id) => DeclItem::Module(id),
+            Self::ParamModule(id) => DeclItem::ParamModule(id),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +85,13 @@ enum UseLookup {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UseResolution {
-    Resolved(ModuleId),
+    Resolved(UseTarget),
+    Pending,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TypeResolution {
+    Resolved(TypeId),
     Pending,
 }
 
@@ -66,11 +100,24 @@ pub(super) struct ModuleScope {
     pub(super) qualified_name: String,
     declared_files: HashSet<FileId>,
     pub(super) items: HashMap<String, DeclItem>,
+    pub(super) instantiation_depth: u32,
+}
+
+struct ParamModuleTemplate<'a> {
+    parent: ModuleId,
+    file: FileId,
+    qualified_name: String,
+    decl: &'a ModuleDecl,
 }
 
 struct UseEntry<'a> {
     scope: ScopeCtx,
     decl: &'a UseDecl,
+}
+
+struct ModuleAliasEntry<'a> {
+    scope: ScopeCtx,
+    decl: &'a ModuleAliasDecl,
 }
 
 pub(super) struct TypeEntry<'a> {
@@ -110,13 +157,30 @@ pub(super) struct Checker<'a> {
     programs: &'a [Program],
     pub(super) types: TypeTable,
     pub(super) modules: Vec<ModuleScope>,
+    param_modules: Vec<ParamModuleTemplate<'a>>,
+    param_instantiations: HashMap<(ParamModuleId, Vec<TypeId>), ModuleId>,
     use_entries: Vec<UseEntry<'a>>,
-    file_uses: HashMap<ScopeCtx, HashMap<String, ModuleId>>,
+    module_alias_entries: Vec<ModuleAliasEntry<'a>>,
+    file_uses: HashMap<ScopeCtx, HashMap<String, UseTarget>>,
     pub(super) type_entries: Vec<TypeEntry<'a>>,
+    pub(super) struct_index_by_id: HashMap<TypeId, usize>,
     extern_entries: Vec<ExternEntry<'a>>,
     func_entries: Vec<FuncEntry<'a>>,
+    extern_sigs_by_symbol: HashMap<String, (Vec<TypeId>, TypeId)>,
+    typed_externs: Vec<TypedExternFunction>,
     pub(super) extern_functions: Vec<FuncSig>,
     pub(super) functions: Vec<FuncSig>,
+    pub(super) next_layout_idx: usize,
+    next_extern_idx: usize,
+    next_func_sig_idx: usize,
+    resolving_uses: bool,
+    layouts_finalized: bool,
+    externs_finalized: bool,
+    funcs_finalized: bool,
+    pub(super) flushing_layouts: bool,
+    flushing_externs: bool,
+    flushing_funcs: bool,
+    active_instantiation_depth: u32,
 }
 
 impl<'a> Checker<'a> {
@@ -129,14 +193,32 @@ impl<'a> Checker<'a> {
                 qualified_name: String::new(),
                 declared_files: HashSet::new(),
                 items: HashMap::new(),
+                instantiation_depth: 0,
             }],
+            param_modules: Vec::new(),
+            param_instantiations: HashMap::new(),
             use_entries: Vec::new(),
+            module_alias_entries: Vec::new(),
             file_uses: HashMap::new(),
             type_entries: Vec::new(),
+            struct_index_by_id: HashMap::new(),
             extern_entries: Vec::new(),
             func_entries: Vec::new(),
+            extern_sigs_by_symbol: HashMap::new(),
+            typed_externs: Vec::new(),
             extern_functions: Vec::new(),
             functions: Vec::new(),
+            next_layout_idx: 0,
+            next_extern_idx: 0,
+            next_func_sig_idx: 0,
+            resolving_uses: false,
+            layouts_finalized: false,
+            externs_finalized: false,
+            funcs_finalized: false,
+            flushing_layouts: false,
+            flushing_externs: false,
+            flushing_funcs: false,
+            active_instantiation_depth: 0,
         }
     }
 
@@ -146,6 +228,7 @@ impl<'a> Checker<'a> {
             self.collect_module_decls(
                 ModuleId::ROOT,
                 &program.uses,
+                &program.module_aliases,
                 &program.modules,
                 &program.types,
                 &program.extern_functions,
@@ -153,80 +236,20 @@ impl<'a> Checker<'a> {
             )?;
         }
 
-        // Pass 0a.5: validate and resolve module `use` bindings into per-(module, file) scopes.
-        self.resolve_uses()?;
+        // Pass 0a.5: validate and resolve module `use` bindings and `mod Alias = ...` declarations.
+        self.resolve_uses_and_aliases(0, 0)?;
 
         // Pass 0b: resolve struct field types, detect cycles, and compute layouts.
-        self.register_type_layouts()?;
+        self.flush_type_layouts()?;
+        self.layouts_finalized = true;
 
         // Pass 1a: resolve all `extern fn` signatures and validate C FFI types.
-        let mut typed_externs = Vec::with_capacity(self.extern_entries.len());
-        let mut extern_sigs_by_symbol: HashMap<String, (Vec<TypeId>, TypeId)> = HashMap::new();
-        self.extern_functions.reserve(self.extern_entries.len());
-        for idx in 0..self.extern_entries.len() {
-            let scope = self.extern_entries[idx].scope;
-            let id = self.extern_entries[idx].id;
-            let qualified_name = self.extern_entries[idx].qualified_name.clone();
-            let ext = self.extern_entries[idx].decl;
-
-            let params = self.resolve_params(scope, &qualified_name, &ext.params)?;
-            for ((_, param_ty), param) in params.iter().zip(&ext.params) {
-                self.validate_extern_param_type(*param_ty, param.span)?;
-            }
-            let return_type = self.resolve_return_type(scope, ext.return_type.as_ref())?;
-            let ret_span = ext
-                .return_type
-                .as_ref()
-                .map_or(ext.name_span, |ret| ret.span);
-            self.validate_extern_return_type(return_type, ret_span)?;
-
-            let param_types: Vec<TypeId> = params.iter().map(|(_, ty)| *ty).collect();
-            if let Some((prev_params, prev_ret)) = extern_sigs_by_symbol.get(&ext.name) {
-                if prev_params != &param_types || *prev_ret != return_type {
-                    return Err(CompileError::new(
-                        format!(
-                            "conflicting `extern` declaration for `{}`: signature does not match previous declaration",
-                            ext.name
-                        ),
-                        ext.name_span,
-                    ));
-                }
-            } else {
-                extern_sigs_by_symbol.insert(ext.name.clone(), (param_types.clone(), return_type));
-            }
-            self.extern_functions.push(FuncSig {
-                params,
-                return_type,
-            });
-            typed_externs.push(TypedExternFunction {
-                id,
-                name: ext.name.clone(),
-                params: param_types,
-                return_type,
-            });
-        }
+        self.flush_extern_sigs()?;
+        self.externs_finalized = true;
 
         // Pass 1b: resolve all function signatures and validate parameter lists.
-        self.functions.reserve(self.func_entries.len());
-        for idx in 0..self.func_entries.len() {
-            let scope = self.func_entries[idx].scope;
-            let qualified_name = self.func_entries[idx].qualified_name.clone();
-            let func = self.func_entries[idx].decl;
-
-            if scope.module == ModuleId::ROOT && func.name == "main" && !func.params.is_empty() {
-                return Err(CompileError::new(
-                    "`main` function cannot take parameters",
-                    func.params[0].span,
-                ));
-            }
-
-            let params = self.resolve_params(scope, &qualified_name, &func.params)?;
-            let return_type = self.resolve_return_type(scope, func.return_type.as_ref())?;
-            self.functions.push(FuncSig {
-                params,
-                return_type,
-            });
-        }
+        self.flush_func_sigs()?;
+        self.funcs_finalized = true;
 
         let main_id = match self.modules[ModuleId::ROOT.index()]
             .items
@@ -237,7 +260,7 @@ impl<'a> Checker<'a> {
             Some(DeclItem::Func(Callee::Extern(_))) => {
                 unreachable!("extern `main` rejected in pass 0a")
             }
-            Some(DeclItem::Module(_) | DeclItem::Type(_)) | None => {
+            Some(DeclItem::Module(_) | DeclItem::ParamModule(_) | DeclItem::Type(_)) | None => {
                 return Err(CompileError::without_span("missing `main` function"));
             }
         };
@@ -258,25 +281,117 @@ impl<'a> Checker<'a> {
             ));
         }
 
-        // Pass 2: check all function bodies.
-        let mut functions = Vec::with_capacity(self.func_entries.len());
-        for idx in 0..self.func_entries.len() {
+        // Pass 2: check all function bodies (including any monomorphized during checking).
+        let mut functions = Vec::new();
+        let mut idx = 0;
+        while idx < self.func_entries.len() {
             let id = FuncId::new(idx as u32);
             functions.push(self.check_function_body(id)?);
+            idx += 1;
         }
 
         Ok(TypedProgram {
             types: self.types,
-            extern_functions: typed_externs,
+            extern_functions: self.typed_externs,
             functions,
             main_id,
         })
     }
 
+    fn flush_extern_sigs(&mut self) -> Result<(), CompileError> {
+        self.flushing_externs = true;
+        let res = self.flush_extern_sigs_inner();
+        self.flushing_externs = false;
+        res
+    }
+
+    fn flush_extern_sigs_inner(&mut self) -> Result<(), CompileError> {
+        while self.next_extern_idx < self.extern_entries.len() {
+            let idx = self.next_extern_idx;
+            self.next_extern_idx += 1;
+            let scope = self.extern_entries[idx].scope;
+            let id = self.extern_entries[idx].id;
+            let qualified_name = self.extern_entries[idx].qualified_name.clone();
+            let ext = self.extern_entries[idx].decl;
+
+            let params = self.resolve_params(scope, &qualified_name, &ext.params)?;
+            for ((_, param_ty), param) in params.iter().zip(&ext.params) {
+                self.validate_extern_param_type(*param_ty, param.span)?;
+            }
+            let return_type = self.resolve_return_type(scope, ext.return_type.as_ref())?;
+            let ret_span = ext
+                .return_type
+                .as_ref()
+                .map_or(ext.name_span, |ret| ret.span);
+            self.validate_extern_return_type(return_type, ret_span)?;
+
+            let param_types: Vec<TypeId> = params.iter().map(|(_, ty)| *ty).collect();
+            if let Some((prev_params, prev_ret)) = self.extern_sigs_by_symbol.get(&ext.name) {
+                if prev_params != &param_types || *prev_ret != return_type {
+                    return Err(CompileError::new(
+                        format!(
+                            "conflicting `extern` declaration for `{}`: signature does not match previous declaration",
+                            ext.name
+                        ),
+                        ext.name_span,
+                    ));
+                }
+            } else {
+                self.extern_sigs_by_symbol
+                    .insert(ext.name.clone(), (param_types.clone(), return_type));
+            }
+            self.extern_functions.push(FuncSig {
+                params,
+                return_type,
+            });
+            self.typed_externs.push(TypedExternFunction {
+                id,
+                name: ext.name.clone(),
+                params: param_types,
+                return_type,
+            });
+        }
+        Ok(())
+    }
+
+    fn flush_func_sigs(&mut self) -> Result<(), CompileError> {
+        self.flushing_funcs = true;
+        let res = self.flush_func_sigs_inner();
+        self.flushing_funcs = false;
+        res
+    }
+
+    fn flush_func_sigs_inner(&mut self) -> Result<(), CompileError> {
+        while self.next_func_sig_idx < self.func_entries.len() {
+            let idx = self.next_func_sig_idx;
+            self.next_func_sig_idx += 1;
+            let scope = self.func_entries[idx].scope;
+            let qualified_name = self.func_entries[idx].qualified_name.clone();
+            let func = self.func_entries[idx].decl;
+
+            if scope.module == ModuleId::ROOT && func.name == "main" && !func.params.is_empty() {
+                return Err(CompileError::new(
+                    "`main` function cannot take parameters",
+                    func.params[0].span,
+                ));
+            }
+
+            let params = self.resolve_params(scope, &qualified_name, &func.params)?;
+            let return_type = self.resolve_return_type(scope, func.return_type.as_ref())?;
+            self.functions.push(FuncSig {
+                params,
+                return_type,
+            });
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn collect_module_decls(
         &mut self,
         module: ModuleId,
         uses: &'a [UseDecl],
+        module_aliases: &'a [ModuleAliasDecl],
         submodules: &'a [ModuleDecl],
         types: &'a [TypeDecl],
         extern_functions: &'a [ExternFunction],
@@ -292,7 +407,36 @@ impl<'a> Checker<'a> {
             });
         }
 
+        for alias in module_aliases {
+            self.check_decl_name(module, &alias.name, alias.name_span, DeclKind::Module)?;
+            self.module_alias_entries.push(ModuleAliasEntry {
+                scope: ScopeCtx {
+                    module,
+                    file: alias.span.file,
+                },
+                decl: alias,
+            });
+        }
+
+        let parent_depth = self.modules[module.index()].instantiation_depth;
         for sub in submodules {
+            if !sub.params.is_empty() {
+                self.check_decl_name(module, &sub.name, sub.name_span, DeclKind::Module)?;
+                self.validate_param_module_template(sub)?;
+                let qualified_name = self.qualify_name(module, &sub.name);
+                let pid = ParamModuleId(self.param_modules.len() as u32);
+                self.param_modules.push(ParamModuleTemplate {
+                    parent: module,
+                    file: sub.name_span.file,
+                    qualified_name,
+                    decl: sub,
+                });
+                self.modules[module.index()]
+                    .items
+                    .insert(sub.name.clone(), DeclItem::ParamModule(pid));
+                continue;
+            }
+
             let child_id = match self.modules[module.index()].items.get(&sub.name).copied() {
                 Some(DeclItem::Module(existing_id)) => {
                     if !self.modules[existing_id.index()]
@@ -315,6 +459,7 @@ impl<'a> Checker<'a> {
                         qualified_name,
                         declared_files: HashSet::from([sub.name_span.file]),
                         items: HashMap::new(),
+                        instantiation_depth: parent_depth,
                     });
                     self.modules[module.index()]
                         .items
@@ -325,6 +470,7 @@ impl<'a> Checker<'a> {
             self.collect_module_decls(
                 child_id,
                 &sub.uses,
+                &sub.module_aliases,
                 &sub.modules,
                 &sub.types,
                 &sub.extern_functions,
@@ -339,6 +485,8 @@ impl<'a> Checker<'a> {
             self.modules[module.index()]
                 .items
                 .insert(decl.name.clone(), DeclItem::Type(id));
+            let entry_idx = self.type_entries.len();
+            self.struct_index_by_id.insert(id, entry_idx);
             self.type_entries.push(TypeEntry {
                 scope: ScopeCtx {
                     module,
@@ -400,79 +548,281 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    fn resolve_uses(&mut self) -> Result<(), CompileError> {
-        let mut pending_names: HashMap<ScopeCtx, HashSet<String>> = HashMap::new();
-
-        for entry in &self.use_entries {
-            let (bind_name, bind_span) = use_binding(entry.decl);
-            if self.types.lookup_primitive(bind_name).is_some() {
-                return Err(CompileError::new(
-                    format!("cannot bind `use` alias with primitive type name `{bind_name}`"),
-                    bind_span,
-                ));
-            }
-            if let Some(&existing) = self.modules[entry.scope.module.index()]
-                .items
-                .get(bind_name)
-            {
-                let existing_kind = match existing {
-                    DeclItem::Module(_) => "module",
-                    DeclItem::Type(_) => "type",
-                    DeclItem::Func(_) => "function",
-                };
+    fn validate_param_module_template(&self, sub: &ModuleDecl) -> Result<(), CompileError> {
+        let mut param_names = HashSet::new();
+        for param in &sub.params {
+            if self.types.lookup_primitive(&param.name).is_some() {
                 return Err(CompileError::new(
                     format!(
-                        "`use` binding `{bind_name}` conflicts with {existing_kind} `{bind_name}`"
+                        "cannot name type parameter with primitive type name `{}`",
+                        param.name
                     ),
-                    bind_span,
+                    param.name_span,
                 ));
             }
-            if !pending_names
-                .entry(entry.scope)
-                .or_default()
-                .insert(bind_name.to_string())
-            {
+            if !param_names.insert(param.name.as_str()) {
                 return Err(CompileError::new(
-                    format!("duplicate `use` binding `{bind_name}`"),
-                    bind_span,
+                    format!(
+                        "duplicate type parameter `{}` in module `{}`",
+                        param.name, sub.name
+                    ),
+                    param.name_span,
                 ));
             }
         }
 
-        let mut unresolved: Vec<usize> = (0..self.use_entries.len()).collect();
-        while !unresolved.is_empty() {
+        for use_decl in &sub.uses {
+            let (bind_name, bind_span) = use_binding(use_decl);
+            if param_names.contains(bind_name) {
+                return Err(CompileError::new(
+                    format!(
+                        "`use` binding `{bind_name}` conflicts with type parameter `{bind_name}`"
+                    ),
+                    bind_span,
+                ));
+            }
+        }
+        for alias in &sub.module_aliases {
+            if param_names.contains(alias.name.as_str()) {
+                return Err(CompileError::new(
+                    format!(
+                        "cannot define module with type parameter name `{}`",
+                        alias.name
+                    ),
+                    alias.name_span,
+                ));
+            }
+        }
+        for child in &sub.modules {
+            if param_names.contains(child.name.as_str()) {
+                return Err(CompileError::new(
+                    format!(
+                        "cannot define module with type parameter name `{}`",
+                        child.name
+                    ),
+                    child.name_span,
+                ));
+            }
+        }
+        for ty in &sub.types {
+            if param_names.contains(ty.name.as_str()) {
+                return Err(CompileError::new(
+                    format!("cannot define type with type parameter name `{}`", ty.name),
+                    ty.name_span,
+                ));
+            }
+        }
+        for ext in &sub.extern_functions {
+            if param_names.contains(ext.name.as_str()) {
+                return Err(CompileError::new(
+                    format!(
+                        "cannot define function with type parameter name `{}`",
+                        ext.name
+                    ),
+                    ext.name_span,
+                ));
+            }
+        }
+        for func in &sub.functions {
+            if param_names.contains(func.name.as_str()) {
+                return Err(CompileError::new(
+                    format!(
+                        "cannot define function with type parameter name `{}`",
+                        func.name
+                    ),
+                    func.name_span,
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn resolve_uses_and_aliases(
+        &mut self,
+        start_uses: usize,
+        start_aliases: usize,
+    ) -> Result<(), CompileError> {
+        let prev_resolving = self.resolving_uses;
+        self.resolving_uses = true;
+        let res = self.resolve_uses_and_aliases_inner(start_uses, start_aliases);
+        self.resolving_uses = prev_resolving;
+        res
+    }
+
+    fn resolve_uses_and_aliases_inner(
+        &mut self,
+        start_uses: usize,
+        start_aliases: usize,
+    ) -> Result<(), CompileError> {
+        #[derive(Clone, Copy)]
+        enum WorkItem {
+            Alias(usize),
+            Use(usize),
+        }
+
+        let mut pending_aliases: HashMap<ModuleId, HashSet<String>> = HashMap::new();
+        let mut pending_uses: HashMap<ScopeCtx, HashSet<String>> = HashMap::new();
+        let mut unresolved: Vec<WorkItem> = Vec::new();
+        let mut next_alias = start_aliases;
+        let mut next_use = start_uses;
+
+        loop {
+            while next_alias < self.module_alias_entries.len() {
+                let idx = next_alias;
+                next_alias += 1;
+                let scope = self.module_alias_entries[idx].scope;
+                let decl = self.module_alias_entries[idx].decl;
+                self.check_decl_name(scope.module, &decl.name, decl.name_span, DeclKind::Module)?;
+                if !pending_aliases
+                    .entry(scope.module)
+                    .or_default()
+                    .insert(decl.name.clone())
+                {
+                    return Err(CompileError::new(
+                        format!("duplicate module `{}`", decl.name),
+                        decl.name_span,
+                    ));
+                }
+                unresolved.push(WorkItem::Alias(idx));
+            }
+
+            while next_use < self.use_entries.len() {
+                let idx = next_use;
+                next_use += 1;
+                let scope = self.use_entries[idx].scope;
+                let decl = self.use_entries[idx].decl;
+                let (bind_name, bind_span) = use_binding(decl);
+                if self.types.lookup_primitive(bind_name).is_some() {
+                    return Err(CompileError::new(
+                        format!("cannot bind `use` alias with primitive type name `{bind_name}`"),
+                        bind_span,
+                    ));
+                }
+                if let Some(&existing) = self.modules[scope.module.index()].items.get(bind_name) {
+                    let existing_kind = match existing {
+                        DeclItem::Module(_) | DeclItem::ParamModule(_) => "module",
+                        DeclItem::Type(_) => "type",
+                        DeclItem::Func(_) => "function",
+                    };
+                    return Err(CompileError::new(
+                        format!(
+                            "`use` binding `{bind_name}` conflicts with {existing_kind} `{bind_name}`"
+                        ),
+                        bind_span,
+                    ));
+                }
+                if pending_aliases
+                    .get(&scope.module)
+                    .is_some_and(|pending| pending.contains(bind_name))
+                {
+                    return Err(CompileError::new(
+                        format!("`use` binding `{bind_name}` conflicts with module `{bind_name}`"),
+                        bind_span,
+                    ));
+                }
+                if self
+                    .file_uses
+                    .get(&scope)
+                    .is_some_and(|uses| uses.contains_key(bind_name))
+                    || !pending_uses
+                        .entry(scope)
+                        .or_default()
+                        .insert(bind_name.to_string())
+                {
+                    return Err(CompileError::new(
+                        format!("duplicate `use` binding `{bind_name}`"),
+                        bind_span,
+                    ));
+                }
+                unresolved.push(WorkItem::Use(idx));
+            }
+
+            if unresolved.is_empty() {
+                break;
+            }
+
             let mut next_unresolved = Vec::new();
             let mut made_progress = false;
 
-            for idx in unresolved {
-                let scope = self.use_entries[idx].scope;
-                let decl = self.use_entries[idx].decl;
-                match self.try_resolve_use_path(scope, &decl.path, &pending_names)? {
-                    UseResolution::Resolved(target_mod) => {
-                        let (bind_name, _) = use_binding(decl);
-                        pending_names
-                            .get_mut(&scope)
-                            .expect("registered pending scope")
-                            .remove(bind_name);
-                        self.file_uses
-                            .entry(scope)
-                            .or_default()
-                            .insert(bind_name.to_string(), target_mod);
-                        made_progress = true;
+            for item in unresolved {
+                match item {
+                    WorkItem::Alias(idx) => {
+                        let scope = self.module_alias_entries[idx].scope;
+                        let decl = self.module_alias_entries[idx].decl;
+                        match self.try_resolve_use_path(
+                            scope,
+                            &decl.path,
+                            true,
+                            &pending_uses,
+                            &pending_aliases,
+                            next_alias,
+                        )? {
+                            UseResolution::Resolved(target) => {
+                                pending_aliases
+                                    .get_mut(&scope.module)
+                                    .expect("registered pending alias module")
+                                    .remove(&decl.name);
+                                self.modules[scope.module.index()]
+                                    .items
+                                    .insert(decl.name.clone(), target.as_decl_item());
+                                made_progress = true;
+                            }
+                            UseResolution::Pending => {
+                                next_unresolved.push(item);
+                            }
+                        }
                     }
-                    UseResolution::Pending => {
-                        next_unresolved.push(idx);
+                    WorkItem::Use(idx) => {
+                        let scope = self.use_entries[idx].scope;
+                        let decl = self.use_entries[idx].decl;
+                        match self.try_resolve_use_path(
+                            scope,
+                            &decl.path,
+                            false,
+                            &pending_uses,
+                            &pending_aliases,
+                            next_alias,
+                        )? {
+                            UseResolution::Resolved(target) => {
+                                let (bind_name, _) = use_binding(decl);
+                                pending_uses
+                                    .get_mut(&scope)
+                                    .expect("registered pending scope")
+                                    .remove(bind_name);
+                                self.file_uses
+                                    .entry(scope)
+                                    .or_default()
+                                    .insert(bind_name.to_string(), target);
+                                made_progress = true;
+                            }
+                            UseResolution::Pending => {
+                                next_unresolved.push(item);
+                            }
+                        }
                     }
                 }
             }
 
-            if !made_progress {
-                let first_idx = next_unresolved[0];
-                let first_seg = &self.use_entries[first_idx].decl.path.segments[0];
-                return Err(CompileError::new(
-                    format!("cyclic `use` declaration involving `{}`", first_seg.name),
-                    first_seg.span,
-                ));
+            if !made_progress
+                && next_alias == self.module_alias_entries.len()
+                && next_use == self.use_entries.len()
+            {
+                return match next_unresolved[0] {
+                    WorkItem::Use(idx) => {
+                        let first_seg = &self.use_entries[idx].decl.path.segments[0];
+                        Err(CompileError::new(
+                            format!("cyclic `use` declaration involving `{}`", first_seg.name),
+                            first_seg.span,
+                        ))
+                    }
+                    WorkItem::Alias(idx) => {
+                        let decl = self.module_alias_entries[idx].decl;
+                        Err(CompileError::new(
+                            format!("cyclic module alias `{}`", decl.name),
+                            decl.name_span,
+                        ))
+                    }
+                };
             }
 
             unresolved = next_unresolved;
@@ -481,11 +831,28 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
+    fn has_pending_alias(
+        &self,
+        module: ModuleId,
+        name: &str,
+        pending_aliases: &HashMap<ModuleId, HashSet<String>>,
+        next_unvalidated_alias: usize,
+    ) -> bool {
+        pending_aliases
+            .get(&module)
+            .is_some_and(|pending| pending.contains(name))
+            || self.module_alias_entries[next_unvalidated_alias..]
+                .iter()
+                .any(|entry| entry.scope.module == module && entry.decl.name == name)
+    }
+
     fn lookup_for_use(
         &self,
         scope: ScopeCtx,
         name: &str,
-        pending_names: &HashMap<ScopeCtx, HashSet<String>>,
+        pending_uses: &HashMap<ScopeCtx, HashSet<String>>,
+        pending_aliases: &HashMap<ModuleId, HashSet<String>>,
+        next_unvalidated_alias: usize,
     ) -> UseLookup {
         let mut cur = Some(scope.module);
         while let Some(mod_id) = cur {
@@ -496,14 +863,17 @@ impl<'a> Checker<'a> {
             if let Some(&item) = self.modules[mod_id.index()].items.get(name) {
                 return UseLookup::Found(item);
             }
-            if let Some(&used_mod) = self
+            if self.has_pending_alias(mod_id, name, pending_aliases, next_unvalidated_alias) {
+                return UseLookup::Pending;
+            }
+            if let Some(&used) = self
                 .file_uses
                 .get(&cur_scope)
                 .and_then(|uses| uses.get(name))
             {
-                return UseLookup::Found(DeclItem::Module(used_mod));
+                return UseLookup::Found(used.as_decl_item());
             }
-            if pending_names
+            if pending_uses
                 .get(&cur_scope)
                 .is_some_and(|pending| pending.contains(name))
             {
@@ -514,50 +884,208 @@ impl<'a> Checker<'a> {
         UseLookup::NotFound
     }
 
-    fn try_resolve_use_path(
-        &self,
+    fn try_resolve_type_args_for_use(
+        &mut self,
         scope: ScopeCtx,
-        path: &Path,
-        pending_names: &HashMap<ScopeCtx, HashSet<String>>,
-    ) -> Result<UseResolution, CompileError> {
-        let first = &path.segments[0];
-        let is_single = path.segments.len() == 1;
-        let mut cur_mod = match self.lookup_for_use(scope, &first.name, pending_names) {
-            UseLookup::Pending => return Ok(UseResolution::Pending),
-            UseLookup::Found(DeclItem::Module(id)) => id,
-            UseLookup::Found(DeclItem::Type(ty_id)) => {
-                let msg = if is_single {
-                    format!(
-                        "cannot `use` type `{}`; `use` only binds modules",
-                        self.types.display(ty_id)
-                    )
+        type_args: &[TypeName],
+        pending_uses: &HashMap<ScopeCtx, HashSet<String>>,
+        pending_aliases: &HashMap<ModuleId, HashSet<String>>,
+        next_unvalidated_alias: usize,
+    ) -> Result<Option<Vec<TypeId>>, CompileError> {
+        let mut resolved = Vec::with_capacity(type_args.len());
+        for arg in type_args {
+            match self.try_resolve_type_for_use(
+                scope,
+                arg,
+                pending_uses,
+                pending_aliases,
+                next_unvalidated_alias,
+            )? {
+                TypeResolution::Resolved(ty) => resolved.push(ty),
+                TypeResolution::Pending => return Ok(None),
+            }
+        }
+        Ok(Some(resolved))
+    }
+
+    fn try_resolve_type_for_use(
+        &mut self,
+        scope: ScopeCtx,
+        ty: &TypeName,
+        pending_uses: &HashMap<ScopeCtx, HashSet<String>>,
+        pending_aliases: &HashMap<ModuleId, HashSet<String>>,
+        next_unvalidated_alias: usize,
+    ) -> Result<TypeResolution, CompileError> {
+        match &ty.kind {
+            TypeNameKind::Unit => Ok(TypeResolution::Resolved(TypeId::UNIT)),
+            TypeNameKind::Path(path) => {
+                if path.segments.len() == 1 {
+                    let seg = &path.segments[0];
+                    if let Some(prim) = self.types.lookup_primitive(&seg.name) {
+                        if !seg.type_args.is_empty() {
+                            return Err(CompileError::new(
+                                format!(
+                                    "primitive type `{}` does not take type arguments",
+                                    seg.name
+                                ),
+                                seg.span,
+                            ));
+                        }
+                        return Ok(TypeResolution::Resolved(prim));
+                    }
+                    match self.lookup_for_use(
+                        scope,
+                        &seg.name,
+                        pending_uses,
+                        pending_aliases,
+                        next_unvalidated_alias,
+                    ) {
+                        UseLookup::Pending => Ok(TypeResolution::Pending),
+                        UseLookup::Found(DeclItem::Type(id)) => {
+                            if !seg.type_args.is_empty() {
+                                return Err(CompileError::new(
+                                    format!("type `{}` does not take type arguments", seg.name),
+                                    seg.span,
+                                ));
+                            }
+                            Ok(TypeResolution::Resolved(id))
+                        }
+                        UseLookup::Found(DeclItem::Module(_) | DeclItem::ParamModule(_)) => {
+                            Err(CompileError::new(
+                                format!("`{}` is a module, not a type", path.display_name()),
+                                ty.span,
+                            ))
+                        }
+                        UseLookup::Found(DeclItem::Func(_)) => Err(CompileError::new(
+                            format!("`{}` is a function, not a type", seg.name),
+                            ty.span,
+                        )),
+                        UseLookup::NotFound => Err(CompileError::new(
+                            format!("unknown type `{}`", seg.name),
+                            ty.span,
+                        )),
+                    }
                 } else {
-                    format!("`{}` is a type, not a module", self.types.display(ty_id))
+                    let prefix_len = path.segments.len() - 1;
+                    let cur_mod = match self.try_resolve_module_prefix_for_use(
+                        scope,
+                        &path.segments[..prefix_len],
+                        pending_uses,
+                        pending_aliases,
+                        next_unvalidated_alias,
+                    )? {
+                        Some(id) => id,
+                        None => return Ok(TypeResolution::Pending),
+                    };
+                    let last = path.segments.last().unwrap();
+                    let cur_qname = self.modules[cur_mod.index()].qualified_name.clone();
+                    match self.modules[cur_mod.index()].items.get(&last.name).copied() {
+                        Some(DeclItem::Type(id)) => {
+                            if !last.type_args.is_empty() {
+                                return Err(CompileError::new(
+                                    format!(
+                                        "type `{}.{}` does not take type arguments",
+                                        cur_qname, last.name
+                                    ),
+                                    last.span,
+                                ));
+                            }
+                            Ok(TypeResolution::Resolved(id))
+                        }
+                        Some(DeclItem::Module(_) | DeclItem::ParamModule(_)) => {
+                            Err(CompileError::new(
+                                format!("`{}` is a module, not a type", path.display_name()),
+                                ty.span,
+                            ))
+                        }
+                        Some(DeclItem::Func(_)) => Err(CompileError::new(
+                            format!("`{}` is a function, not a type", path.display_name()),
+                            ty.span,
+                        )),
+                        None => {
+                            if self.has_pending_alias(
+                                cur_mod,
+                                &last.name,
+                                pending_aliases,
+                                next_unvalidated_alias,
+                            ) {
+                                Ok(TypeResolution::Pending)
+                            } else {
+                                Err(CompileError::new(
+                                    format!("no item `{}` in module `{cur_qname}`", last.name),
+                                    last.span,
+                                ))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn try_resolve_module_prefix_for_use(
+        &mut self,
+        scope: ScopeCtx,
+        segments: &[PathSegment],
+        pending_uses: &HashMap<ScopeCtx, HashSet<String>>,
+        pending_aliases: &HashMap<ModuleId, HashSet<String>>,
+        next_unvalidated_alias: usize,
+    ) -> Result<Option<ModuleId>, CompileError> {
+        let first = &segments[0];
+        let mut cur_mod = match self.lookup_for_use(
+            scope,
+            &first.name,
+            pending_uses,
+            pending_aliases,
+            next_unvalidated_alias,
+        ) {
+            UseLookup::Pending => return Ok(None),
+            UseLookup::Found(DeclItem::Module(id)) => {
+                if !first.type_args.is_empty() {
+                    return Err(CompileError::new(
+                        format!("module `{}` does not take type arguments", first.name),
+                        first.span,
+                    ));
+                }
+                id
+            }
+            UseLookup::Found(DeclItem::ParamModule(pid)) => {
+                if first.type_args.is_empty() {
+                    return Err(CompileError::new(
+                        format!("module `{}` requires type arguments", first.name),
+                        first.span,
+                    ));
+                }
+                let Some(type_args) = self.try_resolve_type_args_for_use(
+                    scope,
+                    &first.type_args,
+                    pending_uses,
+                    pending_aliases,
+                    next_unvalidated_alias,
+                )?
+                else {
+                    return Ok(None);
                 };
-                return Err(CompileError::new(msg, first.span));
+                self.instantiate_param_module(scope, pid, type_args, first.span)?
+            }
+            UseLookup::Found(DeclItem::Type(ty_id)) => {
+                return Err(CompileError::new(
+                    format!("`{}` is a type, not a module", self.types.display(ty_id)),
+                    first.span,
+                ));
             }
             UseLookup::Found(DeclItem::Func(_)) => {
-                let msg = if is_single {
-                    format!(
-                        "cannot `use` function `{}`; `use` only binds modules",
-                        first.name
-                    )
-                } else {
-                    format!("`{}` is a function, not a module", first.name)
-                };
-                return Err(CompileError::new(msg, first.span));
+                return Err(CompileError::new(
+                    format!("`{}` is a function, not a module", first.name),
+                    first.span,
+                ));
             }
             UseLookup::NotFound => {
                 if self.types.lookup_primitive(&first.name).is_some() {
-                    let msg = if is_single {
-                        format!(
-                            "cannot `use` primitive type `{}`; `use` only binds modules",
-                            first.name
-                        )
-                    } else {
-                        format!("primitive type `{}` is not a module", first.name)
-                    };
-                    return Err(CompileError::new(msg, first.span));
+                    return Err(CompileError::new(
+                        format!("primitive type `{}` is not a module", first.name),
+                        first.span,
+                    ));
                 }
                 return Err(CompileError::new(
                     format!("unknown module `{}`", first.name),
@@ -566,44 +1094,311 @@ impl<'a> Checker<'a> {
             }
         };
 
-        for (idx, seg) in path.segments[1..].iter().enumerate() {
-            let is_last = idx + 1 == path.segments.len() - 1;
-            let cur_scope = &self.modules[cur_mod.index()];
-            match cur_scope.items.get(&seg.name).copied() {
-                Some(DeclItem::Module(next_mod)) => cur_mod = next_mod,
-                Some(DeclItem::Type(ty_id)) => {
-                    let msg = if is_last {
-                        format!(
-                            "cannot `use` type `{}`; `use` only binds modules",
-                            self.types.display(ty_id)
-                        )
-                    } else {
-                        format!("`{}` is a type, not a module", self.types.display(ty_id))
+        for seg in &segments[1..] {
+            let cur_qname = self.modules[cur_mod.index()].qualified_name.clone();
+            match self.modules[cur_mod.index()].items.get(&seg.name).copied() {
+                Some(DeclItem::Module(next_mod)) => {
+                    if !seg.type_args.is_empty() {
+                        return Err(CompileError::new(
+                            format!(
+                                "module `{cur_qname}.{}` does not take type arguments",
+                                seg.name
+                            ),
+                            seg.span,
+                        ));
+                    }
+                    cur_mod = next_mod;
+                }
+                Some(DeclItem::ParamModule(pid)) => {
+                    if seg.type_args.is_empty() {
+                        return Err(CompileError::new(
+                            format!("module `{cur_qname}.{}` requires type arguments", seg.name),
+                            seg.span,
+                        ));
+                    }
+                    let Some(type_args) = self.try_resolve_type_args_for_use(
+                        scope,
+                        &seg.type_args,
+                        pending_uses,
+                        pending_aliases,
+                        next_unvalidated_alias,
+                    )?
+                    else {
+                        return Ok(None);
                     };
-                    return Err(CompileError::new(msg, seg.span));
+                    cur_mod = self.instantiate_param_module(scope, pid, type_args, seg.span)?;
+                }
+                Some(DeclItem::Type(ty_id)) => {
+                    return Err(CompileError::new(
+                        format!("`{}` is a type, not a module", self.types.display(ty_id)),
+                        seg.span,
+                    ));
                 }
                 Some(DeclItem::Func(_)) => {
-                    let qual = format!("{}.{}", cur_scope.qualified_name, seg.name);
-                    let msg = if is_last {
-                        format!("cannot `use` function `{qual}`; `use` only binds modules")
-                    } else {
-                        format!("`{qual}` is a function, not a module")
-                    };
-                    return Err(CompileError::new(msg, seg.span));
+                    return Err(CompileError::new(
+                        format!("`{cur_qname}.{}` is a function, not a module", seg.name),
+                        seg.span,
+                    ));
                 }
                 None => {
+                    if self.has_pending_alias(
+                        cur_mod,
+                        &seg.name,
+                        pending_aliases,
+                        next_unvalidated_alias,
+                    ) {
+                        return Ok(None);
+                    }
                     return Err(CompileError::new(
-                        format!(
-                            "no module `{}` in module `{}`",
-                            seg.name, cur_scope.qualified_name
-                        ),
+                        format!("no module `{}` in module `{cur_qname}`", seg.name),
                         seg.span,
                     ));
                 }
             }
         }
 
-        Ok(UseResolution::Resolved(cur_mod))
+        Ok(Some(cur_mod))
+    }
+
+    fn try_resolve_use_path(
+        &mut self,
+        scope: ScopeCtx,
+        path: &Path,
+        is_alias: bool,
+        pending_uses: &HashMap<ScopeCtx, HashSet<String>>,
+        pending_aliases: &HashMap<ModuleId, HashSet<String>>,
+        next_unvalidated_alias: usize,
+    ) -> Result<UseResolution, CompileError> {
+        let last_idx = path.segments.len() - 1;
+        let last = &path.segments[last_idx];
+        let (target_item, qualifier) = if path.segments.len() == 1 {
+            match self.lookup_for_use(
+                scope,
+                &last.name,
+                pending_uses,
+                pending_aliases,
+                next_unvalidated_alias,
+            ) {
+                UseLookup::Pending => return Ok(UseResolution::Pending),
+                UseLookup::Found(item) => (item, None),
+                UseLookup::NotFound => {
+                    if self.types.lookup_primitive(&last.name).is_some() {
+                        let msg = if is_alias {
+                            format!("cannot alias primitive type `{}` as a module", last.name)
+                        } else {
+                            format!(
+                                "cannot `use` primitive type `{}`; `use` only binds modules",
+                                last.name
+                            )
+                        };
+                        return Err(CompileError::new(msg, last.span));
+                    }
+                    return Err(CompileError::new(
+                        format!("unknown module `{}`", last.name),
+                        last.span,
+                    ));
+                }
+            }
+        } else {
+            let Some(cur_mod) = self.try_resolve_module_prefix_for_use(
+                scope,
+                &path.segments[..last_idx],
+                pending_uses,
+                pending_aliases,
+                next_unvalidated_alias,
+            )?
+            else {
+                return Ok(UseResolution::Pending);
+            };
+            let cur_qname = self.modules[cur_mod.index()].qualified_name.clone();
+            match self.modules[cur_mod.index()].items.get(&last.name).copied() {
+                Some(item) => (item, Some(cur_qname)),
+                None => {
+                    if self.has_pending_alias(
+                        cur_mod,
+                        &last.name,
+                        pending_aliases,
+                        next_unvalidated_alias,
+                    ) {
+                        return Ok(UseResolution::Pending);
+                    }
+                    return Err(CompileError::new(
+                        format!("no module `{}` in module `{cur_qname}`", last.name),
+                        last.span,
+                    ));
+                }
+            }
+        };
+
+        let qual_name = match &qualifier {
+            Some(prefix) => format!("{prefix}.{}", last.name),
+            None => last.name.clone(),
+        };
+
+        match target_item {
+            DeclItem::Module(id) => {
+                if !last.type_args.is_empty() {
+                    return Err(CompileError::new(
+                        format!("module `{qual_name}` does not take type arguments"),
+                        last.span,
+                    ));
+                }
+                Ok(UseResolution::Resolved(UseTarget::Module(id)))
+            }
+            DeclItem::ParamModule(pid) => {
+                if last.type_args.is_empty() {
+                    Ok(UseResolution::Resolved(UseTarget::ParamModule(pid)))
+                } else {
+                    let Some(type_args) = self.try_resolve_type_args_for_use(
+                        scope,
+                        &last.type_args,
+                        pending_uses,
+                        pending_aliases,
+                        next_unvalidated_alias,
+                    )?
+                    else {
+                        return Ok(UseResolution::Pending);
+                    };
+                    let inst_mod =
+                        self.instantiate_param_module(scope, pid, type_args, last.span)?;
+                    Ok(UseResolution::Resolved(UseTarget::Module(inst_mod)))
+                }
+            }
+            DeclItem::Type(ty_id) => {
+                let msg = if is_alias {
+                    format!(
+                        "cannot alias type `{}` as a module",
+                        self.types.display(ty_id)
+                    )
+                } else {
+                    format!(
+                        "cannot `use` type `{}`; `use` only binds modules",
+                        self.types.display(ty_id)
+                    )
+                };
+                Err(CompileError::new(msg, last.span))
+            }
+            DeclItem::Func(_) => {
+                let msg = if is_alias {
+                    format!("cannot alias function `{qual_name}` as a module")
+                } else {
+                    format!("cannot `use` function `{qual_name}`; `use` only binds modules")
+                };
+                Err(CompileError::new(msg, last.span))
+            }
+        }
+    }
+
+    pub(super) fn instantiate_param_module(
+        &mut self,
+        caller_scope: ScopeCtx,
+        pid: ParamModuleId,
+        type_args: Vec<TypeId>,
+        call_span: Span,
+    ) -> Result<ModuleId, CompileError> {
+        let expected = self.param_modules[pid.index()].decl.params.len();
+        if type_args.len() != expected {
+            let qname = &self.param_modules[pid.index()].qualified_name;
+            return Err(CompileError::new(
+                format!(
+                    "module `{qname}` expects {expected} type argument(s), got {}",
+                    type_args.len()
+                ),
+                call_span,
+            ));
+        }
+
+        let key = (pid, type_args.clone());
+        if let Some(&existing) = self.param_instantiations.get(&key) {
+            return Ok(existing);
+        }
+
+        let caller_depth = self.modules[caller_scope.module.index()].instantiation_depth;
+        let next_depth = caller_depth + 1;
+        if next_depth > MAX_INSTANTIATION_DEPTH
+            || self.active_instantiation_depth >= MAX_INSTANTIATION_DEPTH
+        {
+            let qname = &self.param_modules[pid.index()].qualified_name;
+            return Err(CompileError::new(
+                format!(
+                    "module instantiation depth limit ({MAX_INSTANTIATION_DEPTH}) exceeded while instantiating `{qname}`"
+                ),
+                call_span,
+            ));
+        }
+
+        let template_parent = self.param_modules[pid.index()].parent;
+        let template_file = self.param_modules[pid.index()].file;
+        let template_qname = self.param_modules[pid.index()].qualified_name.clone();
+        let formatted_args: Vec<String> =
+            type_args.iter().map(|&ty| self.types.display(ty)).collect();
+        let qualified_name = format!("{template_qname}({})", formatted_args.join(", "));
+
+        let inst_mod = ModuleId(self.modules.len() as u32);
+        let decl = self.param_modules[pid.index()].decl;
+        let mut items = HashMap::new();
+        for (param, &ty_id) in decl.params.iter().zip(&type_args) {
+            items.insert(param.name.clone(), DeclItem::Type(ty_id));
+        }
+
+        self.modules.push(ModuleScope {
+            parent: Some(template_parent),
+            qualified_name,
+            declared_files: HashSet::from([template_file]),
+            items,
+            instantiation_depth: next_depth,
+        });
+        // Register before populating body to support recursive references (e.g. Node(T).t).
+        self.param_instantiations.insert(key, inst_mod);
+
+        self.active_instantiation_depth += 1;
+        let populate_res = self.populate_instantiated_module(inst_mod, decl);
+        self.active_instantiation_depth -= 1;
+        populate_res?;
+
+        self.flush_after_instantiation()?;
+        Ok(inst_mod)
+    }
+
+    fn populate_instantiated_module(
+        &mut self,
+        inst_mod: ModuleId,
+        decl: &'a ModuleDecl,
+    ) -> Result<(), CompileError> {
+        let start_uses = self.use_entries.len();
+        let start_aliases = self.module_alias_entries.len();
+        self.collect_module_decls(
+            inst_mod,
+            &decl.uses,
+            &decl.module_aliases,
+            &decl.modules,
+            &decl.types,
+            &decl.extern_functions,
+            &decl.functions,
+        )?;
+        if !self.resolving_uses
+            && (start_uses < self.use_entries.len()
+                || start_aliases < self.module_alias_entries.len())
+        {
+            self.resolve_uses_and_aliases(start_uses, start_aliases)?;
+        }
+        Ok(())
+    }
+
+    fn flush_after_instantiation(&mut self) -> Result<(), CompileError> {
+        if self.active_instantiation_depth > 0 || self.resolving_uses || self.flushing_layouts {
+            return Ok(());
+        }
+        if self.layouts_finalized {
+            self.flush_type_layouts()?;
+        }
+        if self.externs_finalized && !self.flushing_externs {
+            self.flush_extern_sigs()?;
+        }
+        if self.funcs_finalized && !self.flushing_externs && !self.flushing_funcs {
+            self.flush_func_sigs()?;
+        }
+        Ok(())
     }
 
     fn qualify_name(&self, module: ModuleId, name: &str) -> String {
@@ -635,10 +1430,12 @@ impl<'a> Checker<'a> {
         }
         if let Some(&existing) = self.modules[module.index()].items.get(name) {
             let msg = match (existing, kind) {
-                (DeclItem::Module(_), DeclKind::Module) => format!("duplicate module `{name}`"),
+                (DeclItem::Module(_) | DeclItem::ParamModule(_), DeclKind::Module) => {
+                    format!("duplicate module `{name}`")
+                }
                 (DeclItem::Type(_), DeclKind::Type) => format!("duplicate type `{name}`"),
                 (DeclItem::Func(_), DeclKind::Func) => format!("duplicate function `{name}`"),
-                (DeclItem::Module(_), _) => {
+                (DeclItem::Module(_) | DeclItem::ParamModule(_), _) => {
                     format!("cannot define {kind_label} with module name `{name}`")
                 }
                 (DeclItem::Type(_), _) => {
@@ -660,7 +1457,7 @@ impl<'a> Checker<'a> {
             if let Some(&item) = mod_scope.items.get(name) {
                 return Some(item);
             }
-            if let Some(&used_mod) = self
+            if let Some(&used) = self
                 .file_uses
                 .get(&ScopeCtx {
                     module: mod_id,
@@ -668,22 +1465,52 @@ impl<'a> Checker<'a> {
                 })
                 .and_then(|uses| uses.get(name))
             {
-                return Some(DeclItem::Module(used_mod));
+                return Some(used.as_decl_item());
             }
             cur = mod_scope.parent;
         }
         None
     }
 
+    fn resolve_type_args(
+        &mut self,
+        scope: ScopeCtx,
+        type_args: &[TypeName],
+    ) -> Result<Vec<TypeId>, CompileError> {
+        let mut resolved = Vec::with_capacity(type_args.len());
+        for arg in type_args {
+            resolved.push(self.resolve_type(scope, arg)?);
+        }
+        Ok(resolved)
+    }
+
     pub(super) fn resolve_qualified_path(
-        &self,
+        &mut self,
         scope: ScopeCtx,
         path: &Path,
     ) -> Result<DeclItem, CompileError> {
         debug_assert!(path.segments.len() >= 2);
         let first = &path.segments[0];
         let mut cur_mod = match self.lookup_unqualified(scope, &first.name) {
-            Some(DeclItem::Module(id)) => id,
+            Some(DeclItem::Module(id)) => {
+                if !first.type_args.is_empty() {
+                    return Err(CompileError::new(
+                        format!("module `{}` does not take type arguments", first.name),
+                        first.span,
+                    ));
+                }
+                id
+            }
+            Some(DeclItem::ParamModule(pid)) => {
+                if first.type_args.is_empty() {
+                    return Err(CompileError::new(
+                        format!("module `{}` requires type arguments", first.name),
+                        first.span,
+                    ));
+                }
+                let type_args = self.resolve_type_args(scope, &first.type_args)?;
+                self.instantiate_param_module(scope, pid, type_args, first.span)?
+            }
             Some(DeclItem::Type(ty_id)) => {
                 return Err(CompileError::new(
                     format!("`{}` is a type, not a module", self.types.display(ty_id)),
@@ -711,9 +1538,30 @@ impl<'a> Checker<'a> {
         };
 
         for seg in &path.segments[1..path.segments.len() - 1] {
-            let cur_scope = &self.modules[cur_mod.index()];
-            match cur_scope.items.get(&seg.name).copied() {
-                Some(DeclItem::Module(next_mod)) => cur_mod = next_mod,
+            let cur_qname = self.modules[cur_mod.index()].qualified_name.clone();
+            match self.modules[cur_mod.index()].items.get(&seg.name).copied() {
+                Some(DeclItem::Module(next_mod)) => {
+                    if !seg.type_args.is_empty() {
+                        return Err(CompileError::new(
+                            format!(
+                                "module `{cur_qname}.{}` does not take type arguments",
+                                seg.name
+                            ),
+                            seg.span,
+                        ));
+                    }
+                    cur_mod = next_mod;
+                }
+                Some(DeclItem::ParamModule(pid)) => {
+                    if seg.type_args.is_empty() {
+                        return Err(CompileError::new(
+                            format!("module `{cur_qname}.{}` requires type arguments", seg.name),
+                            seg.span,
+                        ));
+                    }
+                    let type_args = self.resolve_type_args(scope, &seg.type_args)?;
+                    cur_mod = self.instantiate_param_module(scope, pid, type_args, seg.span)?;
+                }
                 Some(DeclItem::Type(ty_id)) => {
                     return Err(CompileError::new(
                         format!("`{}` is a type, not a module", self.types.display(ty_id)),
@@ -722,19 +1570,13 @@ impl<'a> Checker<'a> {
                 }
                 Some(DeclItem::Func(_)) => {
                     return Err(CompileError::new(
-                        format!(
-                            "`{}.{}` is a function, not a module",
-                            cur_scope.qualified_name, seg.name
-                        ),
+                        format!("`{cur_qname}.{}` is a function, not a module", seg.name),
                         seg.span,
                     ));
                 }
                 None => {
                     return Err(CompileError::new(
-                        format!(
-                            "no module `{}` in module `{}`",
-                            seg.name, cur_scope.qualified_name
-                        ),
+                        format!("no module `{}` in module `{cur_qname}`", seg.name),
                         seg.span,
                     ));
                 }
@@ -742,16 +1584,42 @@ impl<'a> Checker<'a> {
         }
 
         let last = path.segments.last().unwrap();
-        let cur_scope = &self.modules[cur_mod.index()];
-        cur_scope.items.get(&last.name).copied().ok_or_else(|| {
-            CompileError::new(
-                format!(
-                    "no item `{}` in module `{}`",
-                    last.name, cur_scope.qualified_name
-                ),
-                last.span,
-            )
-        })
+        let cur_qname = self.modules[cur_mod.index()].qualified_name.clone();
+        let item = self.modules[cur_mod.index()]
+            .items
+            .get(&last.name)
+            .copied()
+            .ok_or_else(|| {
+                CompileError::new(
+                    format!("no item `{}` in module `{cur_qname}`", last.name),
+                    last.span,
+                )
+            })?;
+
+        match item {
+            DeclItem::ParamModule(pid) if !last.type_args.is_empty() => {
+                let type_args = self.resolve_type_args(scope, &last.type_args)?;
+                let inst_mod = self.instantiate_param_module(scope, pid, type_args, last.span)?;
+                Ok(DeclItem::Module(inst_mod))
+            }
+            item => {
+                if !last.type_args.is_empty() {
+                    let kind = match item {
+                        DeclItem::Module(_) | DeclItem::ParamModule(_) => "module",
+                        DeclItem::Type(_) => "type",
+                        DeclItem::Func(_) => "function",
+                    };
+                    return Err(CompileError::new(
+                        format!(
+                            "{kind} `{cur_qname}.{}` does not take type arguments",
+                            last.name
+                        ),
+                        last.span,
+                    ));
+                }
+                Ok(item)
+            }
+        }
     }
 
     fn resolve_local_or_module_err(
@@ -765,7 +1633,7 @@ impl<'a> Checker<'a> {
         }
         if matches!(
             self.lookup_unqualified(fn_scope.scope, name),
-            Some(DeclItem::Module(_))
+            Some(DeclItem::Module(_) | DeclItem::ParamModule(_))
         ) {
             return Err(CompileError::new(
                 format!("cannot use module `{name}` as a value"),

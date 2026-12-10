@@ -1,7 +1,8 @@
 use std::fmt::Write as _;
 
 use crate::backend::qbe::types::{
-    push_mangled_segments, qbe_abi_type, qbe_base_type, qbe_load_op, qbe_store_op,
+    needs_generic_mangle, push_generic_mangled, push_mangled_segments, qbe_abi_type, qbe_base_type,
+    qbe_load_op, qbe_store_op,
 };
 use crate::ir::{
     BlockId, IrBinOp, IrConvOp, IrExternFunction, IrFunction, IrInst, IrLocal, IrValue,
@@ -11,6 +12,9 @@ use crate::types::{Callee, Type, TypeTable};
 pub(super) fn emit_func_symbol(out: &mut String, func: &IrFunction) {
     if func.is_exported {
         out.push_str(&func.name);
+    } else if needs_generic_mangle(&func.name) {
+        out.push_str("__brief_gfn_");
+        push_generic_mangled(out, &func.name);
     } else if func.name.contains('.') {
         out.push_str("__brief_mfn_");
         push_mangled_segments(out, &func.name);

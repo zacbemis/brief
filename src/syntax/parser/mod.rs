@@ -1,10 +1,12 @@
 mod expr;
 mod stmt;
 
+pub(crate) use expr::{expr_to_path, expr_to_type_name};
+
 use crate::diag::{CompileError, Span};
 use crate::syntax::ast::{
-    ExternFunction, FieldDecl, Function, ModuleDecl, Param, Path, PathSegment, Program, ReturnType,
-    TypeDecl, TypeName, TypeNameKind, UseDecl,
+    ExternFunction, FieldDecl, Function, ModuleAliasDecl, ModuleDecl, Param, Path, PathSegment,
+    Program, ReturnType, TypeDecl, TypeName, TypeNameKind, TypeParam, UseDecl,
 };
 use crate::syntax::lexer::{Token, TokenKind};
 
@@ -27,9 +29,15 @@ pub(super) struct Parser {
     pub(super) depth: usize,
 }
 
+enum ParsedModuleItem {
+    Decl(ModuleDecl),
+    Alias(ModuleAliasDecl),
+}
+
 impl Parser {
     fn parse_program(&mut self) -> Result<Program, CompileError> {
         let mut uses = Vec::new();
+        let mut module_aliases = Vec::new();
         let mut modules = Vec::new();
         let mut types = Vec::new();
         let mut extern_functions = Vec::new();
@@ -37,7 +45,10 @@ impl Parser {
         while !self.is_eof() {
             match self.peek().kind {
                 TokenKind::Use => uses.push(self.parse_use_decl()?),
-                TokenKind::Mod => modules.push(self.parse_module_decl()?),
+                TokenKind::Mod => match self.parse_module_item()? {
+                    ParsedModuleItem::Decl(decl) => modules.push(decl),
+                    ParsedModuleItem::Alias(alias) => module_aliases.push(alias),
+                },
                 TokenKind::Type => types.push(self.parse_type_decl()?),
                 TokenKind::Extern => extern_functions.push(self.parse_extern_function()?),
                 TokenKind::Fn => functions.push(self.parse_function()?),
@@ -55,6 +66,7 @@ impl Parser {
         }
         Ok(Program {
             uses,
+            module_aliases,
             modules,
             types,
             extern_functions,
@@ -64,24 +76,8 @@ impl Parser {
 
     fn parse_use_decl(&mut self) -> Result<UseDecl, CompileError> {
         let use_span = self.expect(&TokenKind::Use, "`use`")?;
-        let (first_name, first_span) = self.expect_ident("module path")?;
-        let mut segments = vec![PathSegment {
-            name: first_name,
-            span: first_span,
-        }];
-        while self.peek().kind == TokenKind::Dot {
-            self.pos += 1;
-            let (seg_name, seg_span) = self.expect_ident("module name")?;
-            segments.push(PathSegment {
-                name: seg_name,
-                span: seg_span,
-            });
-        }
-        let path_span = first_span.merge(segments.last().unwrap().span);
-        let path = Path {
-            segments,
-            span: path_span,
-        };
+        let path = self.parse_path("module path", "module name")?;
+        let path_span = path.span;
 
         let alias = if self.peek().kind == TokenKind::As {
             self.pos += 1;
@@ -98,14 +94,52 @@ impl Parser {
         })
     }
 
-    fn parse_module_decl(&mut self) -> Result<ModuleDecl, CompileError> {
+    fn parse_module_item(&mut self) -> Result<ParsedModuleItem, CompileError> {
         let mod_span = self.expect(&TokenKind::Mod, "`mod`")?;
         let (name, name_span) = self.expect_ident("module name")?;
+        if self.peek().kind == TokenKind::Eq {
+            self.pos += 1;
+            let path = self.parse_path("module path", "module name")?;
+            let span = mod_span.merge(path.span);
+            return Ok(ParsedModuleItem::Alias(ModuleAliasDecl {
+                name,
+                name_span,
+                path,
+                span,
+            }));
+        }
+        let params = if self.peek().kind == TokenKind::LParen {
+            self.parse_type_params()?
+        } else {
+            Vec::new()
+        };
         let open = self.expect(&TokenKind::LBrace, "`{`")?;
         self.enter_depth(open)?;
-        let result = self.parse_module_body(mod_span, name, name_span);
+        let result = self.parse_module_body(mod_span, name, name_span, params);
         self.depth -= 1;
-        result
+        result.map(ParsedModuleItem::Decl)
+    }
+
+    fn parse_type_params(&mut self) -> Result<Vec<TypeParam>, CompileError> {
+        self.expect(&TokenKind::LParen, "`(`")?;
+        let mut params = Vec::new();
+        loop {
+            let (name, name_span) = self.expect_ident("type parameter name")?;
+            self.expect(&TokenKind::Colon, "`:`")?;
+            let type_span = self.expect(&TokenKind::Type, "`type`")?;
+            params.push(TypeParam {
+                name,
+                name_span,
+                span: name_span.merge(type_span),
+            });
+            if self.peek().kind == TokenKind::Comma {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        self.expect(&TokenKind::RParen, "`)`")?;
+        Ok(params)
     }
 
     fn parse_module_body(
@@ -113,8 +147,10 @@ impl Parser {
         mod_span: Span,
         name: String,
         name_span: Span,
+        params: Vec<TypeParam>,
     ) -> Result<ModuleDecl, CompileError> {
         let mut uses = Vec::new();
+        let mut module_aliases = Vec::new();
         let mut modules = Vec::new();
         let mut types = Vec::new();
         let mut extern_functions = Vec::new();
@@ -122,7 +158,10 @@ impl Parser {
         while self.peek().kind != TokenKind::RBrace {
             match self.peek().kind {
                 TokenKind::Use => uses.push(self.parse_use_decl()?),
-                TokenKind::Mod => modules.push(self.parse_module_decl()?),
+                TokenKind::Mod => match self.parse_module_item()? {
+                    ParsedModuleItem::Decl(decl) => modules.push(decl),
+                    ParsedModuleItem::Alias(alias) => module_aliases.push(alias),
+                },
                 TokenKind::Type => types.push(self.parse_type_decl()?),
                 TokenKind::Extern => extern_functions.push(self.parse_extern_function()?),
                 TokenKind::Fn => functions.push(self.parse_function()?),
@@ -142,7 +181,9 @@ impl Parser {
         Ok(ModuleDecl {
             name,
             name_span,
+            params,
             uses,
+            module_aliases,
             modules,
             types,
             extern_functions,
@@ -314,24 +355,67 @@ impl Parser {
                 span: open.merge(close),
             });
         }
-        let (first_name, first_span) = self.expect_ident(expected)?;
-        let mut segments = vec![PathSegment {
-            name: first_name,
-            span: first_span,
-        }];
-        while self.peek().kind == TokenKind::Dot {
-            self.pos += 1;
-            let (seg_name, seg_span) = self.expect_ident("type or module name")?;
-            segments.push(PathSegment {
-                name: seg_name,
-                span: seg_span,
-            });
-        }
-        let span = first_span.merge(segments.last().unwrap().span);
+        let path = self.parse_path(expected, "type or module name")?;
+        let span = path.span;
         Ok(TypeName {
-            kind: TypeNameKind::Path(Path { segments, span }),
+            kind: TypeNameKind::Path(path),
             span,
         })
+    }
+
+    fn parse_path(
+        &mut self,
+        first_expected: &str,
+        seg_expected: &str,
+    ) -> Result<Path, CompileError> {
+        let first = self.parse_path_segment(first_expected)?;
+        let mut segments = vec![first];
+        while self.peek().kind == TokenKind::Dot {
+            self.pos += 1;
+            segments.push(self.parse_path_segment(seg_expected)?);
+        }
+        let span = segments[0].span.merge(segments.last().unwrap().span);
+        Ok(Path { segments, span })
+    }
+
+    fn parse_path_segment(&mut self, expected: &str) -> Result<PathSegment, CompileError> {
+        let (name, name_span) = self.expect_ident(expected)?;
+        if self.peek().kind == TokenKind::LParen && !self.peek().newline_before {
+            let (type_args, close) = self.parse_type_args()?;
+            Ok(PathSegment {
+                name,
+                type_args,
+                span: name_span.merge(close),
+            })
+        } else {
+            Ok(PathSegment {
+                name,
+                type_args: Vec::new(),
+                span: name_span,
+            })
+        }
+    }
+
+    fn parse_type_args(&mut self) -> Result<(Vec<TypeName>, Span), CompileError> {
+        let open = self.expect(&TokenKind::LParen, "`(`")?;
+        self.enter_depth(open)?;
+        let result = self.parse_type_args_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_type_args_inner(&mut self) -> Result<(Vec<TypeName>, Span), CompileError> {
+        let mut args = Vec::new();
+        loop {
+            args.push(self.parse_type_name("type")?);
+            if self.peek().kind == TokenKind::Comma {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let close = self.expect(&TokenKind::RParen, "`)`")?;
+        Ok((args, close))
     }
 
     pub(super) fn enter_depth(&mut self, span: Span) -> Result<(), CompileError> {

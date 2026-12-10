@@ -559,3 +559,75 @@ mod Std {
     // Identical string literal across files is interned once.
     assert_eq!(qbe.matches("data $__brief_str_").count(), 1, "qbe:\n{qbe}");
 }
+
+#[test]
+fn emits_valid_injective_qbe_symbols_for_parameterized_modules() {
+    let qbe = compile_to_qbe(
+        Path::new("generics.brf"),
+        r#"
+mod Point {
+    type t [
+        x: int
+        y: int
+    ]
+}
+
+mod Vec(T: type) {
+    type t [
+        ref data: T
+        len: ulng
+    ]
+
+    fn empty(): t {
+        t[null, 0]
+    }
+}
+
+mod Pair(A: type, B: type) {
+    type t [
+        first: A
+        second: B
+    ]
+
+    fn make(a: A, b: B): t {
+        t[a, b]
+    }
+}
+
+mod IntVec = Vec(int)
+
+fn main(): int {
+    let v1: IntVec.t = Vec(int).empty()
+    let v2: Vec(Point.t).t = Vec(Point.t).empty()
+    let p: Pair(int, []).t = Pair(int, []).make(42, [])
+    @convert(int, v1.len + v2.len) + p.first
+}
+"#,
+    )
+    .unwrap();
+
+    // Generic types and functions use injective hex-escaped `__brief_gty_` / `__brief_gfn_` names.
+    assert!(
+        qbe.contains("type :__brief_gty_Vec_28int_29_2et ="),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("type :__brief_gty_Vec_28Point_2et_29_2et ="),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("type :__brief_gty_Pair_28int_2c_20_5b_5d_29_2et ="),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("function :__brief_gty_Vec_28int_29_2et $__brief_gfn_Vec_28int_29_2eempty()"),
+        "qbe:\n{qbe}"
+    );
+    // `IntVec` and `Vec(int)` share one canonical monomorphized definition.
+    assert_eq!(
+        qbe.matches("function :__brief_gty_Vec_28int_29_2et $__brief_gfn_Vec_28int_29_2eempty()")
+            .count(),
+        1,
+        "qbe:\n{qbe}"
+    );
+}

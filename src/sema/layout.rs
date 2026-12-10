@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use crate::diag::{CompileError, Span};
 use crate::sema::{Checker, DeclItem, ScopeCtx};
@@ -13,12 +13,24 @@ enum LayoutState {
 }
 
 impl Checker<'_> {
-    /// Resolves field types for all registered struct declarations across all modules,
-    /// detects recursive value-type cycles, and computes field layouts.
-    pub(super) fn register_type_layouts(&mut self) -> Result<(), CompileError> {
-        let count = self.type_entries.len();
-        let mut raw_fields: Vec<Vec<(Option<String>, TypeId, Span)>> = Vec::with_capacity(count);
-        for idx in 0..count {
+    /// Resolves field types for newly registered struct declarations across all modules,
+    /// detects recursive value-type cycles, and computes field layouts incrementally.
+    pub(super) fn flush_type_layouts(&mut self) -> Result<(), CompileError> {
+        self.flushing_layouts = true;
+        let res = self.flush_type_layouts_inner();
+        self.flushing_layouts = false;
+        res
+    }
+
+    fn flush_type_layouts_inner(&mut self) -> Result<(), CompileError> {
+        let start = self.next_layout_idx;
+        if start == self.type_entries.len() {
+            return Ok(());
+        }
+
+        let mut raw_fields: Vec<Vec<(Option<String>, TypeId, Span)>> = Vec::new();
+        let mut idx = start;
+        while idx < self.type_entries.len() {
             let scope = self.type_entries[idx].scope;
             let qualified_name = self.type_entries[idx].qualified_name.clone();
             let decl = self.type_entries[idx].decl;
@@ -53,17 +65,15 @@ impl Checker<'_> {
                 fields.push((field_name, field_ty, field.ty.span));
             }
             raw_fields.push(fields);
+            idx += 1;
         }
 
-        let struct_index_by_id: HashMap<TypeId, usize> = self
-            .type_entries
-            .iter()
-            .enumerate()
-            .map(|(idx, entry)| (entry.id, idx))
-            .collect();
-        let mut layout_states = vec![LayoutState::Unvisited; count];
-        for idx in 0..count {
-            self.compute_struct_layout(idx, &raw_fields, &struct_index_by_id, &mut layout_states)?;
+        let end = self.type_entries.len();
+        self.next_layout_idx = end;
+
+        let mut layout_states = vec![LayoutState::Unvisited; end - start];
+        for entry_idx in start..end {
+            self.compute_struct_layout(entry_idx, start, &raw_fields, &mut layout_states)?;
         }
 
         for fields in &raw_fields {
@@ -88,11 +98,12 @@ impl Checker<'_> {
     fn compute_struct_layout(
         &mut self,
         idx: usize,
+        start: usize,
         raw_fields: &[Vec<(Option<String>, TypeId, Span)>],
-        struct_index_by_id: &HashMap<TypeId, usize>,
         states: &mut [LayoutState],
     ) -> Result<(), CompileError> {
-        match states[idx] {
+        let local_idx = idx - start;
+        match states[local_idx] {
             LayoutState::Done => return Ok(()),
             LayoutState::Visiting => {
                 let entry = &self.type_entries[idx];
@@ -107,18 +118,21 @@ impl Checker<'_> {
             LayoutState::Unvisited => {}
         }
 
-        states[idx] = LayoutState::Visiting;
-        for &(_, field_ty, _) in &raw_fields[idx] {
-            if let Some(&dep_idx) = struct_index_by_id.get(&field_ty) {
-                self.compute_struct_layout(dep_idx, raw_fields, struct_index_by_id, states)?;
+        states[local_idx] = LayoutState::Visiting;
+        for &(_, field_ty, _) in &raw_fields[local_idx] {
+            let dep_idx = self.struct_index_by_id.get(&field_ty).copied();
+            if let Some(dep_idx) = dep_idx
+                && dep_idx >= start
+            {
+                self.compute_struct_layout(dep_idx, start, raw_fields, states)?;
             }
         }
 
         let entry = &self.type_entries[idx];
         let mut offset = 0u32;
         let mut max_align = 1u32;
-        let mut layout_fields = Vec::with_capacity(raw_fields[idx].len());
-        for (name, field_ty, _) in &raw_fields[idx] {
+        let mut layout_fields = Vec::with_capacity(raw_fields[local_idx].len());
+        for (name, field_ty, _) in &raw_fields[local_idx] {
             let f_ty = self.types.get(*field_ty);
             let f_size = f_ty.size();
             let f_align = f_ty.align();
@@ -166,12 +180,12 @@ impl Checker<'_> {
         let struct_id = self.type_entries[idx].id;
         self.types
             .set_struct_layout(struct_id, layout_fields, size, align);
-        states[idx] = LayoutState::Done;
+        states[local_idx] = LayoutState::Done;
         Ok(())
     }
 
     pub(super) fn resolve_type(
-        &self,
+        &mut self,
         scope: ScopeCtx,
         ty: &TypeName,
     ) -> Result<TypeId, CompileError> {
@@ -179,16 +193,33 @@ impl Checker<'_> {
             TypeNameKind::Unit => Ok(TypeId::UNIT),
             TypeNameKind::Path(path) => {
                 if path.segments.len() == 1 {
-                    let name = &path.segments[0].name;
+                    let seg = &path.segments[0];
+                    let name = &seg.name;
                     if let Some(prim) = self.types.lookup_primitive(name) {
+                        if !seg.type_args.is_empty() {
+                            return Err(CompileError::new(
+                                format!("primitive type `{name}` does not take type arguments"),
+                                seg.span,
+                            ));
+                        }
                         return Ok(prim);
                     }
                     match self.lookup_unqualified(scope, name) {
-                        Some(DeclItem::Type(id)) => Ok(id),
-                        Some(DeclItem::Module(_)) => Err(CompileError::new(
-                            format!("`{name}` is a module, not a type"),
-                            ty.span,
-                        )),
+                        Some(DeclItem::Type(id)) => {
+                            if !seg.type_args.is_empty() {
+                                return Err(CompileError::new(
+                                    format!("type `{name}` does not take type arguments"),
+                                    seg.span,
+                                ));
+                            }
+                            Ok(id)
+                        }
+                        Some(DeclItem::Module(_) | DeclItem::ParamModule(_)) => {
+                            Err(CompileError::new(
+                                format!("`{}` is a module, not a type", path.display_name()),
+                                ty.span,
+                            ))
+                        }
                         Some(DeclItem::Func(_)) => Err(CompileError::new(
                             format!("`{name}` is a function, not a type"),
                             ty.span,
@@ -198,7 +229,7 @@ impl Checker<'_> {
                 } else {
                     match self.resolve_qualified_path(scope, path)? {
                         DeclItem::Type(id) => Ok(id),
-                        DeclItem::Module(_) => Err(CompileError::new(
+                        DeclItem::Module(_) | DeclItem::ParamModule(_) => Err(CompileError::new(
                             format!("`{}` is a module, not a type", path.display_name()),
                             ty.span,
                         )),

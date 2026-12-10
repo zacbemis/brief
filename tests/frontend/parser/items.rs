@@ -858,3 +858,126 @@ fn main(): int { 0 }
         );
     }
 }
+
+#[test]
+fn parses_parameterized_modules_aliases_and_instantiations() {
+    let program = parse_source(
+        "\
+use std.Vec
+use std.Vec(int) as IntVec
+
+mod Vec(T: type) {
+    type t [
+        ref data: T
+        len: ulng
+        capacity: ulng
+    ]
+
+    fn empty(): t {
+        t[null, 0, 0]
+    }
+}
+
+mod Pair(A: type, B: type) {
+    mod Inner(C: type) {
+        type t [
+            a: A
+            b: B
+            c: C
+        ]
+    }
+}
+
+mod LocalIntVec = Vec(int)
+mod V = std.Vec
+
+fn main(): int {
+    let v: Vec(int).t = Vec(int).t[null, 0, 0]
+    let w: LocalIntVec.t = Vec(int).empty()
+    let p: Pair(int, Vec(byt).t).Inner([]).t = Pair(int, Vec(byt).t).Inner([]).t[1, Vec(byt).empty(), []]
+    let s: ulng = @size(Vec(int).t) + @align(Pair(int, byt).Inner(dbl).t)
+    @convert(int, v.len + w.len + s) + p.a
+}
+",
+    )
+    .unwrap();
+
+    assert_eq!(program.uses.len(), 2);
+    assert_eq!(program.uses[0].path.display_name(), "std.Vec");
+    assert_eq!(program.uses[1].path.display_name(), "std.Vec(int)");
+    assert_eq!(
+        program.uses[1].alias.as_ref().map(|(n, _)| n.as_str()),
+        Some("IntVec")
+    );
+
+    assert_eq!(program.modules.len(), 2);
+    assert_eq!(program.modules[0].name, "Vec");
+    assert_eq!(program.modules[0].params.len(), 1);
+    assert_eq!(program.modules[0].params[0].name, "T");
+
+    assert_eq!(program.modules[1].name, "Pair");
+    assert_eq!(program.modules[1].params.len(), 2);
+    assert_eq!(program.modules[1].params[0].name, "A");
+    assert_eq!(program.modules[1].params[1].name, "B");
+    assert_eq!(program.modules[1].modules[0].name, "Inner");
+    assert_eq!(program.modules[1].modules[0].params.len(), 1);
+    assert_eq!(program.modules[1].modules[0].params[0].name, "C");
+
+    assert_eq!(program.module_aliases.len(), 2);
+    assert_eq!(program.module_aliases[0].name, "LocalIntVec");
+    assert_eq!(program.module_aliases[0].path.display_name(), "Vec(int)");
+    assert_eq!(program.module_aliases[1].name, "V");
+    assert_eq!(program.module_aliases[1].path.display_name(), "std.Vec");
+}
+
+#[test]
+fn rejects_malformed_parameterized_module_syntax() {
+    for (name, src, expected) in [
+        (
+            "empty_type_params",
+            "mod Vec() {}\nfn main(): int { 0 }",
+            "expected type parameter name, found `)`",
+        ),
+        (
+            "missing_colon_in_type_param",
+            "mod Vec(T type) {}\nfn main(): int { 0 }",
+            "expected `:`, found `type`",
+        ),
+        (
+            "non_type_kind_param",
+            "mod Vec(T: int) {}\nfn main(): int { 0 }",
+            "expected `type`, found identifier `int`",
+        ),
+        (
+            "trailing_comma_in_type_params",
+            "mod Vec(T: type,) {}\nfn main(): int { 0 }",
+            "expected type parameter name, found `)`",
+        ),
+        (
+            "empty_type_args_in_type_name",
+            "fn main(): int { let x: Vec().t = 0\n 0 }",
+            "expected type, found `)`",
+        ),
+        (
+            "empty_type_args_in_use",
+            "use Vec() as V\nfn main(): int { 0 }",
+            "expected type, found `)`",
+        ),
+        (
+            "missing_alias_target",
+            "mod IntVec =\nfn main(): int { 0 }",
+            "expected module path, found `fn`",
+        ),
+        (
+            "bare_mod_still_expects_brace",
+            "mod Foo\nfn main(): int { 0 }",
+            "expected `{`, found `fn`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}

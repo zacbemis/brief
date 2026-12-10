@@ -159,7 +159,7 @@ impl Checker<'_> {
             }
             match self.lookup_unqualified(fn_scope.scope, &first.name) {
                 Some(DeclItem::Type(id)) => id,
-                Some(DeclItem::Module(_)) => {
+                Some(DeclItem::Module(_) | DeclItem::ParamModule(_)) => {
                     return Err(CompileError::new(
                         format!("cannot construct module `{}` with `[...]`", first.name),
                         first.span,
@@ -181,7 +181,7 @@ impl Checker<'_> {
         } else {
             match self.resolve_qualified_path(fn_scope.scope, path)? {
                 DeclItem::Type(id) => id,
-                DeclItem::Module(_) => {
+                DeclItem::Module(_) | DeclItem::ParamModule(_) => {
                     return Err(CompileError::new(
                         format!(
                             "cannot construct module `{}` with `[...]`",
@@ -202,13 +202,16 @@ impl Checker<'_> {
             }
         };
 
-        let field_count = self
-            .types
-            .get(struct_ty)
-            .as_struct()
-            .expect("registered struct type")
-            .fields
-            .len();
+        let Some(st) = self.types.get(struct_ty).as_struct() else {
+            return Err(CompileError::new(
+                format!(
+                    "cannot construct primitive type `{}` with `[...]`",
+                    self.types.display(struct_ty)
+                ),
+                path.span,
+            ));
+        };
+        let field_count = st.fields.len();
 
         if args.len() != field_count {
             return Err(CompileError::new(
@@ -913,7 +916,18 @@ impl Checker<'_> {
 
             match self.lookup_unqualified(fn_scope.scope, &first.name) {
                 Some(DeclItem::Func(callee_ref)) => callee_ref,
-                Some(DeclItem::Type(_)) => {
+                Some(DeclItem::Type(ty)) => {
+                    if self.types.get(ty).as_struct().is_none() && ty != TypeId::UNIT {
+                        let ty_name = self.types.display(ty);
+                        return self
+                            .check_conversion(fn_scope, &ty_name, ty, args, expr_span, reachable);
+                    }
+                    if ty == TypeId::UNIT {
+                        return Err(CompileError::new(
+                            format!("cannot call type `{}` as a function", first.name),
+                            first.span,
+                        ));
+                    }
                     return Err(CompileError::new(
                         format!(
                             "cannot call type `{}` as a function; use `{}[...]` to construct it",
@@ -922,7 +936,7 @@ impl Checker<'_> {
                         first.span,
                     ));
                 }
-                Some(DeclItem::Module(_)) => {
+                Some(DeclItem::Module(_) | DeclItem::ParamModule(_)) => {
                     return Err(CompileError::new(
                         format!("cannot call module `{}` as a function", first.name),
                         first.span,
@@ -938,8 +952,18 @@ impl Checker<'_> {
         } else {
             match self.resolve_qualified_path(fn_scope.scope, callee)? {
                 DeclItem::Func(callee_ref) => callee_ref,
-                DeclItem::Type(_) => {
+                DeclItem::Type(ty) => {
                     let display = callee.display_name();
+                    if self.types.get(ty).as_struct().is_none() && ty != TypeId::UNIT {
+                        return self
+                            .check_conversion(fn_scope, &display, ty, args, expr_span, reachable);
+                    }
+                    if ty == TypeId::UNIT {
+                        return Err(CompileError::new(
+                            format!("cannot call type `{display}` as a function"),
+                            callee.span,
+                        ));
+                    }
                     return Err(CompileError::new(
                         format!(
                             "cannot call type `{display}` as a function; use `{display}[...]` to construct it",
@@ -947,7 +971,7 @@ impl Checker<'_> {
                         callee.span,
                     ));
                 }
-                DeclItem::Module(_) => {
+                DeclItem::Module(_) | DeclItem::ParamModule(_) => {
                     return Err(CompileError::new(
                         format!(
                             "cannot call module `{}` as a function",

@@ -3,6 +3,7 @@ mod builtins;
 mod control_flow;
 mod modules;
 mod multifile;
+mod param_modules;
 mod pointers;
 mod structs;
 mod types_and_ops;

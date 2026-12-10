@@ -3,6 +3,22 @@ use std::fmt::Write as _;
 
 use crate::types::{StructType, Type, TypeId, TypeTable};
 
+pub(super) fn needs_generic_mangle(qualified_name: &str) -> bool {
+    qualified_name
+        .bytes()
+        .any(|b| !(b.is_ascii_alphanumeric() || b == b'_' || b == b'.'))
+}
+
+pub(super) fn push_generic_mangled(out: &mut String, qualified_name: &str) {
+    for b in qualified_name.bytes() {
+        if b.is_ascii_alphanumeric() {
+            out.push(b as char);
+        } else {
+            let _ = write!(out, "_{b:02x}");
+        }
+    }
+}
+
 pub(super) fn push_mangled_segments(out: &mut String, qualified_name: &str) {
     for (idx, seg) in qualified_name.split('.').enumerate() {
         if idx > 0 {
@@ -13,7 +29,11 @@ pub(super) fn push_mangled_segments(out: &mut String, qualified_name: &str) {
 }
 
 fn qbe_struct_name(name: &str) -> String {
-    if name.contains('.') {
+    if needs_generic_mangle(name) {
+        let mut out = String::from(":__brief_gty_");
+        push_generic_mangled(&mut out, name);
+        out
+    } else if name.contains('.') {
         let mut out = String::from(":__brief_mty_");
         push_mangled_segments(&mut out, name);
         out

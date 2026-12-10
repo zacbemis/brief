@@ -5,6 +5,7 @@ use crate::diag::Span;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
     pub uses: Vec<UseDecl>,
+    pub module_aliases: Vec<ModuleAliasDecl>,
     pub modules: Vec<ModuleDecl>,
     pub types: Vec<TypeDecl>,
     pub extern_functions: Vec<ExternFunction>,
@@ -19,10 +20,27 @@ pub struct UseDecl {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeParam {
+    pub name: String,
+    pub name_span: Span,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModuleAliasDecl {
+    pub name: String,
+    pub name_span: Span,
+    pub path: Path,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleDecl {
     pub name: String,
     pub name_span: Span,
+    pub params: Vec<TypeParam>,
     pub uses: Vec<UseDecl>,
+    pub module_aliases: Vec<ModuleAliasDecl>,
     pub modules: Vec<ModuleDecl>,
     pub types: Vec<TypeDecl>,
     pub extern_functions: Vec<ExternFunction>,
@@ -33,6 +51,7 @@ pub struct ModuleDecl {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathSegment {
     pub name: String,
+    pub type_args: Vec<TypeName>,
     pub span: Span,
 }
 
@@ -50,6 +69,16 @@ impl Path {
                 out.push('.');
             }
             out.push_str(&seg.name);
+            if !seg.type_args.is_empty() {
+                out.push('(');
+                for (arg_idx, arg) in seg.type_args.iter().enumerate() {
+                    if arg_idx > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&arg.display_name());
+                }
+                out.push(')');
+            }
         }
         out
     }

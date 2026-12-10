@@ -1,0 +1,309 @@
+use brief::check_sources;
+use brief::diag::SourceMap;
+
+use super::{check_err, compile};
+
+#[test]
+fn checks_valid_parameterized_modules_aliases_and_builtins() {
+    let program = compile(
+        r#"
+mod Vec(T: type) {
+    type t [
+        ref data: T
+        len: ulng
+        capacity: ulng
+    ]
+
+    fn empty(): t {
+        t[null, 0, 0]
+    }
+
+    fn elem_size(): ulng {
+        @size(T)
+    }
+
+    fn elem_align(): ulng {
+        @align(T)
+    }
+}
+
+mod Box(T: type) {
+    type t [
+        value: T
+    ]
+
+    fn wrap(v: T): t {
+        t[v]
+    }
+}
+
+mod Node(T: type) {
+    type t [
+        value: T
+        ref next: Node(T).t
+    ]
+}
+
+mod IntVec = Vec(int)
+use Vec(int) as SameIntVec
+
+type Point [
+    x: int
+    y: int
+]
+
+fn make_point(a: int): Point {
+    Point[a, a]
+}
+
+fn main(): int {
+    let a: IntVec.t = SameIntVec.empty()
+    let b: Vec(int).t = a
+    let empty_box: Box([]).t = Box([]).wrap([])
+    let n: Node(int).t = Node(int).t[1, null]
+    let x: int = 5
+    // Value call inside @size must not be confused with parameterized module instantiation.
+    let s: ulng = @size(make_point(x).x) + @size(Vec(int).t) + @align(Vec(int).t)
+    let _u: [] = empty_box.value
+    @convert(int, b.len + Vec(int).elem_size() + Vec(int).elem_align() + s) + n.value
+}
+"#,
+    )
+    .unwrap();
+    assert!(program.functions.len() >= 4);
+}
+
+#[test]
+fn rejects_parameterized_module_arity_and_type_arg_errors() {
+    for (name, src, expected) in [
+        (
+            "too_many_type_args",
+            "mod Vec(T: type) { type t [ x: T ] }\nfn main(): int { let v: Vec(int, byt).t = Vec(int).t[1]\n 0 }",
+            "module `Vec` expects 1 type argument(s), got 2",
+        ),
+        (
+            "too_few_type_args",
+            "mod Pair(A: type, B: type) { type t [ a: A, b: B ] }\nfn main(): int { let p: Pair(int).t = Pair(int, int).t[1, 2]\n 0 }",
+            "module `Pair` expects 2 type argument(s), got 1",
+        ),
+        (
+            "missing_type_args_in_type",
+            "mod Vec(T: type) { type t [ x: T ] }\nfn main(): int { let v: Vec.t = Vec(int).t[1]\n 0 }",
+            "module `Vec` requires type arguments",
+        ),
+        (
+            "missing_type_args_in_call",
+            "mod Vec(T: type) { fn id(x: T): T { x } }\nfn main(): int { Vec.id(1) }",
+            "module `Vec` requires type arguments",
+        ),
+        (
+            "type_args_on_plain_module",
+            "mod Plain { type t [ x: int ] }\nfn main(): int { let p: Plain(int).t = Plain.t[1]\n 0 }",
+            "module `Plain` does not take type arguments",
+        ),
+        (
+            "type_args_on_type",
+            "type Box [ x: int ]\nfn main(): int { let b: Box(int) = Box[1]\n 0 }",
+            "type `Box` does not take type arguments",
+        ),
+        (
+            "type_args_on_primitive",
+            "fn main(): int { let x: int(byt) = 1\n x }",
+            "primitive type `int` does not take type arguments",
+        ),
+        (
+            "param_module_as_type",
+            "mod Vec(T: type) { type t [ x: T ] }\nfn main(): int { let v: Vec(int) = 0\n 0 }",
+            "`Vec(int)` is a module, not a type",
+        ),
+        (
+            "param_module_called_directly",
+            "mod Vec(T: type) { type t [ x: T ] }\nfn main(): int { Vec(int)\n 0 }",
+            "cannot call module `Vec` as a function",
+        ),
+        (
+            "param_module_as_value",
+            "mod Vec(T: type) { type t [ x: T ] }\nfn main(): int { let x: int = Vec\n x }",
+            "cannot use module `Vec` as a value",
+        ),
+        (
+            "size_of_param_module",
+            "mod Vec(T: type) { type t [ x: T ] }\nfn main(): int { @convert(int, @size(Vec(int))) }",
+            "`Vec(int)` is a module, not a type or value",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got:\n{err}"
+        );
+    }
+}
+
+#[test]
+fn rejects_invalid_type_parameter_declarations() {
+    for (name, src, expected) in [
+        (
+            "duplicate_type_param",
+            "mod Bad(T: type, T: type) { type t [ x: T ] }\nfn main(): int { 0 }",
+            "duplicate type parameter `T` in module `Bad`",
+        ),
+        (
+            "primitive_type_param",
+            "mod Bad(int: type) { type t [ x: int ] }\nfn main(): int { 0 }",
+            "cannot name type parameter with primitive type name `int`",
+        ),
+        (
+            "type_collides_with_param",
+            "mod Bad(T: type) { type T [ x: int ] }\nfn main(): int { 0 }",
+            "cannot define type with type parameter name `T`",
+        ),
+        (
+            "fn_collides_with_param",
+            "mod Bad(T: type) { fn T(): int { 0 } }\nfn main(): int { 0 }",
+            "cannot define function with type parameter name `T`",
+        ),
+        (
+            "mod_collides_with_param",
+            "mod Bad(T: type) { mod T {} }\nfn main(): int { 0 }",
+            "cannot define module with type parameter name `T`",
+        ),
+        (
+            "alias_collides_with_param",
+            "mod Other {}\nmod Bad(T: type) { mod T = Other }\nfn main(): int { 0 }",
+            "cannot define module with type parameter name `T`",
+        ),
+        (
+            "use_collides_with_param",
+            "mod Other {}\nmod Bad(T: type) { use Other as T }\nfn main(): int { 0 }",
+            "`use` binding `T` conflicts with type parameter `T`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got:\n{err}"
+        );
+    }
+}
+
+#[test]
+fn rejects_instantiation_semantic_errors() {
+    for (name, src, expected) in [
+        (
+            "zst_ref_in_instantiation",
+            "mod Vec(T: type) { type t [ ref data: T, len: ulng ] }\nfn main(): int { let v: Vec([]).t = Vec([]).t[null, 0]\n 0 }",
+            "cannot create reference to zero-sized type `[]`",
+        ),
+        (
+            "zst_struct_ref_in_instantiation",
+            "type Empty []\nmod Vec(T: type) { type t [ ref data: T ] }\nfn main(): int { let v: Vec(Empty).t = Vec(Empty).t[null]\n 0 }",
+            "cannot create reference to zero-sized type `Empty`",
+        ),
+        (
+            "recursive_value_cycle_through_param_module",
+            "mod Box(T: type) { type t [ value: T ] }\ntype Loop [ inner: Box(Loop).t ]\nfn main(): int { 0 }",
+            "recursive type `Loop` has infinite size",
+        ),
+        (
+            "infinite_instantiation_depth",
+            "mod Inf(T: type) { type t [ x: T ]\n fn go(): int { Inf(t).go() } }\nfn main(): int { Inf(int).go() }",
+            "module instantiation depth limit (64) exceeded while instantiating `Inf`",
+        ),
+        (
+            "construct_primitive_type_param_with_brackets",
+            "mod Bad(T: type) { fn make(x: T): T { T[x] } }\nfn main(): int { Bad(int).make(1) }",
+            "cannot construct primitive type `int` with `[...]`",
+        ),
+        (
+            "conflicting_extern_across_instantiations",
+            "mod Ffi(T: type) { extern fn c_sink(x: T)\n fn send(x: T) { c_sink(x) } }\nfn main(): int { Ffi(int).send(1)\n Ffi(dbl).send(1.0)\n 0 }",
+            "conflicting `extern` declaration for `c_sink`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got:\n{err}"
+        );
+    }
+}
+
+#[test]
+fn rejects_invalid_module_aliases() {
+    for (name, src, expected) in [
+        (
+            "cyclic_module_alias",
+            "mod A = B\nmod B = A\nfn main(): int { 0 }",
+            "cyclic module alias `A`",
+        ),
+        (
+            "duplicate_module_alias",
+            "mod Vec(T: type) { type t [ x: T ] }\nmod IntVec = Vec(int)\nmod IntVec = Vec(int)\nfn main(): int { 0 }",
+            "duplicate module `IntVec`",
+        ),
+        (
+            "alias_collides_with_type",
+            "mod Vec(T: type) { type t [ x: T ] }\nmod IntVec = Vec(int)\ntype IntVec [ x: int ]\nfn main(): int { 0 }",
+            "cannot define module with type name `IntVec`",
+        ),
+        (
+            "use_collides_with_module_alias",
+            "mod Vec(T: type) { type t [ x: T ] }\nmod IntVec = Vec(int)\nuse Vec(int) as IntVec\nfn main(): int { 0 }",
+            "`use` binding `IntVec` conflicts with module `IntVec`",
+        ),
+        (
+            "alias_type_as_module",
+            "type Point [ x: int ]\nmod Bad = Point\nfn main(): int { 0 }",
+            "cannot alias type `Point` as a module",
+        ),
+        (
+            "alias_function_as_module",
+            "fn helper(): int { 1 }\nmod Bad = helper\nfn main(): int { 0 }",
+            "cannot alias function `helper` as a module",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got:\n{err}"
+        );
+    }
+}
+
+#[test]
+fn preserves_lexical_use_hygiene_across_files() {
+    let mut sources = SourceMap::new();
+    sources.add_file(
+        "lib.brf",
+        r#"
+mod Helper {
+    fn base(): int { 40 }
+}
+
+use Helper as H
+
+mod Wrap(T: type) {
+    fn plus_base(x: int): int {
+        H.base() + x
+    }
+}
+"#,
+    );
+    sources.add_file(
+        "main.brf",
+        r#"
+mod Wrong {
+    fn base(): int { 0 }
+}
+
+use Wrong as H
+
+fn main(): int {
+    Wrap(byt).plus_base(2)
+}
+"#,
+    );
+
+    check_sources(&sources).unwrap();
+}
