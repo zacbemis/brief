@@ -1,0 +1,511 @@
+use std::path::Path;
+
+#[cfg(unix)]
+use crate::harness::{compile_source_expect_signal, compile_sources_expect_signal};
+use crate::harness::{compile_sources_and_run, compile_sources_expect_err};
+
+const VEC_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/vec.brf");
+const MEMORY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/memory.brf");
+const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
+
+fn vec_sources() -> [&'static Path; 2] {
+    [Path::new(VEC_SOURCE), Path::new(MEMORY_SOURCE)]
+}
+
+fn run(name: &str, source: &str) {
+    assert_eq!(
+        compile_sources_and_run(name, source, &vec_sources()),
+        0,
+        "{name}"
+    );
+}
+
+#[test]
+fn constructs_frees_and_reuses_storage() {
+    run(
+        "std_vec_lifecycle",
+        r#"
+use std.Vec
+use std.Vec(int) as IntVec
+
+fn is_unallocated(ref v: IntVec.t): bln {
+    IntVec.is_empty(v) && IntVec.len(v) == 0 && IntVec.cap(v) == 0 && v.data.adr == null
+}
+
+fn main(): int {
+    let empty: IntVec.t = Vec(int).new()
+    let zero: IntVec.t = IntVec.with_capacity(0)
+    if !is_unallocated(empty) || !is_unallocated(zero) { ret 1 }
+    IntVec.free(empty)
+    if !is_unallocated(empty) { ret 2 }
+
+    let v: IntVec.t = IntVec.with_capacity(3)
+    if !IntVec.is_empty(v) || IntVec.len(v) != 0 || IntVec.cap(v) != 3 || v.data.adr == null { ret 3 }
+    IntVec.push(v, 42)
+    if IntVec.is_empty(v) || IntVec.len(v) != 1 || IntVec.cap(v) != 3 { ret 4 }
+
+    IntVec.free(v)
+    if !is_unallocated(v) { ret 5 }
+    IntVec.free(v)
+    if !is_unallocated(v) { ret 6 }
+
+    IntVec.push(v, 73)
+    if IntVec.len(v) != 1 || IntVec.cap(v) != 4 || IntVec.first(v) != 73 { ret 7 }
+    IntVec.free(v)
+    0
+}
+"#,
+    );
+}
+
+#[test]
+fn grows_geometrically_and_pops_in_lifo_order() {
+    run(
+        "std_vec_growth",
+        r#"
+use std.Vec(int) as IntVec
+
+fn main(): int {
+    let v: IntVec.t = IntVec.new()
+    let expected_cap: ulng = 4
+    for i: ulng in 0..32 {
+        if i == expected_cap { expected_cap *= 2 }
+        IntVec.push(v, @convert(int, i) * 3)
+        if IntVec.len(v) != i + 1 || IntVec.cap(v) != expected_cap { ret 1 }
+    }
+    let i: ulng = 32
+    for i > 0 {
+        i -= 1
+        if IntVec.pop(v) != @convert(int, i) * 3 { ret 2 }
+        if IntVec.len(v) != i || IntVec.cap(v) != 32 { ret 3 }
+    }
+    if !IntVec.is_empty(v) || v.data.adr == null { ret 4 }
+    IntVec.free(v)
+    0
+}
+"#,
+    );
+}
+
+#[test]
+fn returns_writable_element_references() {
+    run(
+        "std_vec_refs",
+        r#"
+use std.Vec(int) as IntVec
+
+fn main(): int {
+    let v: IntVec.t = IntVec.with_capacity(3)
+    IntVec.push(v, 1)
+    IntVec.push(v, 2)
+    IntVec.push(v, 3)
+    IntVec.at(v, 1) = 40
+    IntVec.at(v, 1) += 2
+    ref slot: int = IntVec.at(v, 1)
+    if slot != 42 || slot.adr != v.data.adr + 1 { ret 1 }
+    IntVec.first(v) = 17
+    IntVec.last(v) += 35
+    if IntVec.at(v, 0) != 17 || IntVec.at(v, 2) != 38 { ret 2 }
+    if IntVec.first(v).adr != v.data.adr || IntVec.last(v).adr != v.data.adr + 2 { ret 3 }
+    IntVec.free(v)
+    0
+}
+"#,
+    );
+}
+
+#[test]
+fn reserves_truncates_clears_and_shrinks() {
+    run(
+        "std_vec_capacity",
+        r#"
+use std.Vec(int) as IntVec
+
+fn main(): int {
+    let v: IntVec.t = IntVec.new()
+    IntVec.reserve(v, 0)
+    IntVec.reserve_exact(v, 0)
+    IntVec.shrink_to_fit(v)
+    if IntVec.cap(v) != 0 || v.data.adr != null { ret 1 }
+
+    IntVec.reserve_exact(v, 3)
+    if IntVec.cap(v) != 3 || IntVec.len(v) != 0 { ret 2 }
+    for i: ulng in 0..3 {
+        IntVec.push(v, @convert(int, i) + 1)
+    }
+    IntVec.reserve(v, 1)
+    if IntVec.cap(v) != 6 || IntVec.len(v) != 3 { ret 3 }
+    ref saved: int = v.data.adr
+    IntVec.reserve(v, 3)
+    IntVec.reserve_exact(v, 2)
+    if IntVec.cap(v) != 6 || v.data.adr != saved.adr { ret 4 }
+    IntVec.reserve_exact(v, 4)
+    if IntVec.cap(v) != 7 || IntVec.len(v) != 3 || IntVec.last(v) != 3 { ret 5 }
+
+    IntVec.truncate(v, 10)
+    if IntVec.len(v) != 3 || IntVec.cap(v) != 7 { ret 6 }
+    IntVec.truncate(v, 2)
+    if IntVec.len(v) != 2 || IntVec.cap(v) != 7 { ret 7 }
+    IntVec.shrink_to_fit(v)
+    if IntVec.len(v) != 2 || IntVec.cap(v) != 2 { ret 8 }
+    if IntVec.first(v) != 1 || IntVec.last(v) != 2 { ret 9 }
+
+    saved.adr = v.data.adr
+    IntVec.shrink_to_fit(v)
+    if v.data.adr != saved.adr || IntVec.cap(v) != 2 { ret 10 }
+    IntVec.clear(v)
+    if !IntVec.is_empty(v) || IntVec.cap(v) != 2 || v.data.adr != saved.adr { ret 11 }
+    IntVec.push(v, 99)
+    if IntVec.len(v) != 1 || IntVec.first(v) != 99 || v.data.adr != saved.adr { ret 12 }
+    IntVec.clear(v)
+    IntVec.shrink_to_fit(v)
+    if IntVec.len(v) != 0 || IntVec.cap(v) != 0 || v.data.adr != null { ret 13 }
+    IntVec.free(v)
+    0
+}
+"#,
+    );
+}
+
+#[test]
+fn inserts_and_removes_at_each_position() {
+    run(
+        "std_vec_insert_remove",
+        r#"
+use std.Vec(int) as IntVec
+
+fn main(): int {
+    let v: IntVec.t = IntVec.new()
+    IntVec.insert(v, 0, 20)
+    if IntVec.len(v) != 1 || IntVec.first(v) != 20 { ret 1 }
+    IntVec.insert(v, 0, 10)
+    IntVec.insert(v, 2, 50)
+    IntVec.insert(v, 2, 40)
+    IntVec.insert(v, 2, 30)
+    if IntVec.len(v) != 5 || IntVec.cap(v) != 8 { ret 2 }
+    for i: ulng in 0..5 {
+        if IntVec.at(v, i) != (@convert(int, i) + 1) * 10 { ret 3 }
+    }
+
+    if IntVec.remove(v, 0) != 10 || IntVec.len(v) != 4 { ret 4 }
+    if IntVec.remove(v, 1) != 30 || IntVec.len(v) != 3 { ret 5 }
+    if IntVec.remove(v, 2) != 50 || IntVec.len(v) != 2 { ret 6 }
+    if IntVec.first(v) != 20 || IntVec.last(v) != 40 || IntVec.cap(v) != 8 { ret 7 }
+
+    IntVec.push(v, 60)
+    IntVec.push(v, 80)
+    if IntVec.swap_remove(v, 0) != 20 || IntVec.len(v) != 3 { ret 8 }
+    if IntVec.first(v) != 80 || IntVec.at(v, 1) != 40 || IntVec.last(v) != 60 { ret 9 }
+    if IntVec.swap_remove(v, 1) != 40 || IntVec.len(v) != 2 || IntVec.last(v) != 60 { ret 10 }
+    if IntVec.swap_remove(v, 1) != 60 || IntVec.len(v) != 1 || IntVec.first(v) != 80 { ret 11 }
+    if IntVec.remove(v, 0) != 80 || !IntVec.is_empty(v) || IntVec.cap(v) != 8 { ret 12 }
+    IntVec.free(v)
+    0
+}
+"#,
+    );
+}
+
+#[test]
+fn swaps_and_reverses_empty_singleton_even_and_odd_lengths() {
+    run(
+        "std_vec_reorder",
+        r#"
+use std.Vec(int) as IntVec
+
+fn main(): int {
+    let v: IntVec.t = IntVec.new()
+    IntVec.reverse(v)
+    if !IntVec.is_empty(v) || v.data.adr != null { ret 1 }
+    IntVec.push(v, 1)
+    IntVec.reverse(v)
+    IntVec.swap(v, 0, 0)
+    if IntVec.len(v) != 1 || IntVec.first(v) != 1 { ret 2 }
+    for i: int in 2..=4 {
+        IntVec.push(v, i)
+    }
+    IntVec.swap(v, 1, 2)
+    if IntVec.at(v, 1) != 3 || IntVec.at(v, 2) != 2 { ret 3 }
+    IntVec.swap(v, 2, 1)
+    IntVec.reverse(v)
+    if IntVec.len(v) != 4 { ret 4 }
+    for i: ulng in 0..4 {
+        if IntVec.at(v, i) != 4 - @convert(int, i) { ret 5 }
+    }
+    IntVec.reverse(v)
+    IntVec.push(v, 5)
+    IntVec.reverse(v)
+    if IntVec.len(v) != 5 || IntVec.cap(v) != 8 { ret 6 }
+    for i: ulng in 0..5 {
+        if IntVec.at(v, i) != 5 - @convert(int, i) { ret 7 }
+    }
+    IntVec.free(v)
+    0
+}
+"#,
+    );
+}
+
+#[test]
+fn extends_from_disjoint_empty_and_aliased_vectors() {
+    run(
+        "std_vec_extend",
+        r#"
+use std.Vec(int) as IntVec
+
+fn main(): int {
+    let dst: IntVec.t = IntVec.with_capacity(1)
+    let src: IntVec.t = IntVec.with_capacity(3)
+    IntVec.push(dst, 10)
+    IntVec.extend_from(dst, src)
+    IntVec.extend_from(src, src)
+    if IntVec.len(dst) != 1 || IntVec.cap(dst) != 1 || IntVec.first(dst) != 10 { ret 1 }
+    if !IntVec.is_empty(src) || IntVec.cap(src) != 3 { ret 2 }
+
+    IntVec.push(src, 20)
+    IntVec.push(src, 30)
+    IntVec.extend_from(dst, src)
+    if IntVec.len(dst) != 3 || IntVec.cap(dst) != 4 { ret 3 }
+    if IntVec.len(src) != 2 || IntVec.first(src) != 20 || IntVec.last(src) != 30 { ret 4 }
+    IntVec.free(src)
+
+    IntVec.extend_from(dst, dst)
+    if IntVec.len(dst) != 6 || IntVec.cap(dst) != 8 { ret 5 }
+    for i: ulng in 0..6 {
+        if IntVec.at(dst, i) != (@convert(int, i % 3) + 1) * 10 { ret 6 }
+    }
+    IntVec.reserve_exact(dst, 6)
+    ref saved: int = dst.data.adr
+    IntVec.extend_from(dst, dst)
+    if IntVec.len(dst) != 12 || IntVec.cap(dst) != 12 || dst.data.adr != saved.adr { ret 7 }
+    for i: ulng in 0..12 {
+        if IntVec.at(dst, i) != (@convert(int, i % 3) + 1) * 10 { ret 8 }
+    }
+    IntVec.free(dst)
+    0
+}
+"#,
+    );
+}
+
+#[test]
+fn clones_elements_into_independent_storage_at_exact_capacity() {
+    run(
+        "std_vec_clone",
+        r#"
+use std.Vec(int) as IntVec
+
+fn main(): int {
+    let original: IntVec.t = IntVec.with_capacity(8)
+    let empty: IntVec.t = IntVec.clone(original)
+    if !IntVec.is_empty(empty) || IntVec.cap(empty) != 0 || empty.data.adr != null { ret 1 }
+    if IntVec.cap(original) != 8 || original.data.adr == null { ret 2 }
+    for i: ulng in 0..3 {
+        IntVec.push(original, @convert(int, i) + 1)
+    }
+    let copy: IntVec.t = IntVec.clone(original)
+    if IntVec.len(copy) != 3 || IntVec.cap(copy) != 3 || copy.data.adr == original.data.adr { ret 3 }
+    for i: ulng in 0..3 {
+        if IntVec.at(copy, i) != IntVec.at(original, i) { ret 4 }
+    }
+    IntVec.first(copy) = 27
+    IntVec.last(original) = 99
+    if IntVec.first(original) != 1 || IntVec.last(copy) != 3 { ret 5 }
+    IntVec.free(original)
+    if IntVec.first(copy) != 27 || IntVec.last(copy) != 3 { ret 6 }
+    IntVec.free(copy)
+    0
+}
+"#,
+    );
+}
+
+#[test]
+fn supports_bytes_and_doubles() {
+    run(
+        "std_vec_numeric",
+        r#"
+use std.Vec(byt) as Bytes
+use std.Vec(dbl) as Doubles
+
+fn main(): int {
+    let bytes: Bytes.t = Bytes.new()
+    let doubles: Doubles.t = Doubles.new()
+    for i: ulng in 0..9 {
+        Bytes.push(bytes, @convert(byt, 240 + i))
+        Doubles.push(doubles, @convert(dbl, i) + 0.25)
+    }
+    if Bytes.cap(bytes) != 16 || Doubles.cap(doubles) != 16 { ret 1 }
+    Bytes.reverse(bytes)
+    Doubles.first(doubles) += 1.0
+    Doubles.last(doubles) = 42.5
+    if Doubles.pop(doubles) != 42.5 || Doubles.first(doubles) != 1.25 { ret 2 }
+    for i: ulng in 0..9 {
+        if Bytes.at(bytes, i) != @convert(byt, 248 - i) { ret 3 }
+    }
+    for i: ulng in 1..8 {
+        if Doubles.at(doubles, i) != @convert(dbl, i) + 0.25 { ret 4 }
+    }
+    Bytes.free(bytes)
+    Doubles.free(doubles)
+    0
+}
+"#,
+    );
+}
+
+#[test]
+fn supports_structs_and_strings() {
+    run(
+        "std_vec_struct_and_str",
+        r#"
+type Point[x: int, y: int]
+mod Points = std.Vec(Point)
+use std.Vec(str) as Strings
+
+fn main(): int {
+    let points: Points.t = Points.with_capacity(1)
+    Points.push(points, Point[10, 20])
+    Points.insert(points, 0, Point[30, 40])
+    Points.at(points, 1).x += 5
+    Points.at(points, 1).y = 42
+    Points.swap(points, 0, 1)
+    let removed: Point = Points.remove(points, 0)
+    if removed.x != 15 || removed.y != 42 { ret 1 }
+    Points.push(points, Point[50, 60])
+    let saved: Point = Points.swap_remove(points, 0)
+    if saved.x != 30 || saved.y != 40 { ret 2 }
+    let last: Point = Points.pop(points)
+    if last.x != 50 || last.y != 60 || !Points.is_empty(points) { ret 3 }
+    Points.free(points)
+
+    let strings: Strings.t = Strings.with_capacity(2)
+    Strings.push(strings, "start")
+    Strings.push(strings, "end")
+    Strings.insert(strings, 1, "middle")
+    let copy: Strings.t = Strings.clone(strings)
+    Strings.reverse(copy)
+    if Strings.first(copy) != "end" || Strings.at(copy, 1) != "middle" { ret 4 }
+    if Strings.last(copy) != "start" || Strings.first(strings) != "start" { ret 5 }
+    Strings.last(copy) = "changed"
+    if Strings.remove(copy, 1) != "middle" || Strings.last(copy) != "changed" { ret 6 }
+    if Strings.pop(strings) != "end" || Strings.last(strings) != "middle" { ret 7 }
+    Strings.free(copy)
+    Strings.free(strings)
+    0
+}
+"#,
+    );
+}
+
+#[test]
+fn interoperates_with_arr_in_the_shared_std_module() {
+    assert_eq!(
+        compile_sources_and_run(
+            "std_vec_arr",
+            r#"
+use std.Arr
+use std.Vec(int) as IntVec
+
+fn main(): int {
+    let v: IntVec.t = IntVec.with_capacity(5)
+    IntVec.push(v, 2)
+    IntVec.push(v, 3)
+    let view: Arr(int).t = Arr(int).from(v.data, v.length)
+    if Arr(int).len(view) != 2 || Arr(int).first(view) != 2 { ret 1 }
+    Arr(int).last(view) += 39
+    if IntVec.last(v) != 42 { ret 2 }
+    IntVec.first(v) = 17
+    if Arr(int).first(view) != 17 { ret 3 }
+    IntVec.free(v)
+    0
+}
+"#,
+            &[
+                Path::new(VEC_SOURCE),
+                Path::new(ARR_SOURCE),
+                Path::new(MEMORY_SOURCE),
+            ],
+        ),
+        0
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn invalid_operations_trap() {
+    let trap_signal =
+        compile_source_expect_signal("std_vec_trap_signal", "fn main(): int { @trap() }");
+    for (name, operation) in [
+        ("at_empty", "IntVec.at(empty, 0) = 1"),
+        ("at_len", "IntVec.at(single, 1) = 1"),
+        ("first_empty", "IntVec.first(empty) = 1"),
+        ("last_empty", "IntVec.last(empty) = 1"),
+        ("pop_empty", "IntVec.pop(empty)"),
+        ("insert_oob", "IntVec.insert(single, 2, 1)"),
+        ("remove_oob", "IntVec.remove(single, 1)"),
+        ("swap_remove_oob", "IntVec.swap_remove(single, 1)"),
+        ("swap_a_oob", "IntVec.swap(single, 1, 0)"),
+        ("swap_b_oob", "IntVec.swap(single, 0, 1)"),
+        ("swap_same_oob", "IntVec.swap(single, 1, 1)"),
+        ("reserve_sum_overflow", "IntVec.reserve(single, max)"),
+        (
+            "reserve_exact_sum_overflow",
+            "IntVec.reserve_exact(single, max)",
+        ),
+        ("reserve_growth_overflow", "IntVec.reserve(empty, max)"),
+        (
+            "reserve_exact_size_overflow",
+            "IntVec.reserve_exact(empty, wrap_count)",
+        ),
+        ("with_capacity_overflow", "IntVec.with_capacity(wrap_count)"),
+    ] {
+        let source = format!(
+            r#"
+use std.Vec(int) as IntVec
+
+fn main(): int {{
+    let empty: IntVec.t = IntVec.new()
+    let single: IntVec.t = IntVec.with_capacity(3)
+    IntVec.push(single, 42)
+    let max: ulng = 18446744073709551615
+    // Multiplication by @size(int) would wrap to 4.
+    let wrap_count: ulng = 4611686018427387905
+    {operation}
+    IntVec.free(single)
+    IntVec.free(empty)
+    0
+}}
+"#,
+        );
+        assert_eq!(
+            compile_sources_expect_signal(&format!("std_vec_{name}"), &source, &vec_sources()),
+            trap_signal,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn rejects_zero_sized_elements() {
+    for (name, element) in [("unit", "[]"), ("empty_struct", "Empty")] {
+        let source = format!(
+            r#"
+type Empty[]
+use std.Vec({element}) as ZeroVec
+
+fn main(): int {{
+    let v: ZeroVec.t = ZeroVec.new()
+    0
+}}
+"#,
+        );
+        let err = compile_sources_expect_err(&format!("std_vec_{name}"), &source, &vec_sources());
+        assert!(
+            err.contains(&format!(
+                "cannot create reference to zero-sized type `{element}`"
+            )),
+            "{name}: {err}"
+        );
+    }
+}

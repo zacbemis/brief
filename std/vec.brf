@@ -1,0 +1,225 @@
+mod std {
+    mod Vec(T: type) {
+        type t [
+            ref data: T
+            length: ulng
+            capacity: ulng
+        ]
+
+        fn new(): t {
+            t[null, 0, 0]
+        }
+
+        fn with_capacity(capacity: ulng): t {
+            if capacity == 0 {
+                ret new()
+            }
+            ref raw: byt = memory.alloc_array(capacity, @size(T))
+            if raw.adr == null {
+                @trap()
+            }
+            t[@cast(T, raw.adr), 0, capacity]
+        }
+
+        fn len(ref self: t): ulng {
+            self.length
+        }
+
+        fn cap(ref self: t): ulng {
+            self.capacity
+        }
+
+        fn is_empty(ref self: t): bln {
+            self.length == 0
+        }
+
+        fn at(ref self: t, index: ulng): ref T {
+            if index >= self.length {
+                @trap()
+            }
+            self.data.adr + index
+        }
+
+        fn first(ref self: t): ref T {
+            at(self, 0)
+        }
+
+        fn last(ref self: t): ref T {
+            if self.length == 0 {
+                @trap()
+            }
+            at(self, self.length - 1)
+        }
+
+        fn needed_capacity(ref self: t, additional: ulng): ulng {
+            let max_ulng: ulng = 18446744073709551615
+            if additional > max_ulng - self.length {
+                @trap()
+            }
+            self.length + additional
+        }
+
+        fn reallocate(ref self: t, capacity: ulng) {
+            if capacity < self.length {
+                @trap()
+            }
+            if capacity == 0 {
+                free(self)
+                ret
+            }
+            ref raw: byt = memory.realloc_array(@cast(byt, self.data.adr), capacity, @size(T))
+            if raw.adr == null {
+                @trap()
+            }
+            self.data.adr = @cast(T, raw.adr)
+            self.capacity = capacity
+        }
+
+        fn reserve(ref self: t, additional: ulng) {
+            let needed: ulng = needed_capacity(self, additional)
+            if needed <= self.capacity {
+                ret
+            }
+            let new_cap: ulng = self.capacity
+            if new_cap == 0 {
+                new_cap = 4
+            }
+            let max_ulng: ulng = 18446744073709551615
+            for new_cap < needed {
+                if new_cap > max_ulng / 2 {
+                    new_cap = needed
+                    break
+                }
+                new_cap *= 2
+            }
+            reallocate(self, new_cap)
+        }
+
+        fn reserve_exact(ref self: t, additional: ulng) {
+            let needed: ulng = needed_capacity(self, additional)
+            if needed > self.capacity {
+                reallocate(self, needed)
+            }
+        }
+
+        fn push(ref self: t, value: T) {
+            reserve(self, 1)
+            ref slot: T = self.data.adr + self.length
+            slot = value
+            self.length += 1
+        }
+
+        fn pop(ref self: t): T {
+            if self.length == 0 {
+                @trap()
+            }
+            self.length -= 1
+            ref slot: T = self.data.adr + self.length
+            slot
+        }
+
+        fn insert(ref self: t, index: ulng, value: T) {
+            if index > self.length {
+                @trap()
+            }
+            reserve(self, 1)
+            let i: ulng = self.length
+            for i > index {
+                ref dst: T = self.data.adr + i
+                dst = at(self, i - 1)
+                i -= 1
+            }
+            ref slot: T = self.data.adr + index
+            slot = value
+            self.length += 1
+        }
+
+        fn remove(ref self: t, index: ulng): T {
+            let value: T = at(self, index)
+            for i: ulng in index + 1..self.length {
+                at(self, i - 1) = at(self, i)
+            }
+            self.length -= 1
+            value
+        }
+
+        fn swap_remove(ref self: t, index: ulng): T {
+            let value: T = at(self, index)
+            let last_index: ulng = self.length - 1
+            if index != last_index {
+                at(self, index) = at(self, last_index)
+            }
+            self.length -= 1
+            value
+        }
+
+        fn swap(ref self: t, a: ulng, b: ulng) {
+            if a >= self.length || b >= self.length {
+                @trap()
+            }
+            if a == b {
+                ret
+            }
+            let tmp: T = at(self, a)
+            at(self, a) = at(self, b)
+            at(self, b) = tmp
+        }
+
+        fn reverse(ref self: t) {
+            if self.length < 2 {
+                ret
+            }
+            let left: ulng = 0
+            let right: ulng = self.length - 1
+            for left < right {
+                swap(self, left, right)
+                left += 1
+                right -= 1
+            }
+        }
+
+        fn truncate(ref self: t, new_len: ulng) {
+            if new_len < self.length {
+                self.length = new_len
+            }
+        }
+
+        fn clear(ref self: t) {
+            self.length = 0
+        }
+
+        fn shrink_to_fit(ref self: t) {
+            if self.length != self.capacity {
+                reallocate(self, self.length)
+            }
+        }
+
+        fn extend_from(ref dst: t, ref src: t) {
+            let count: ulng = src.length
+            if count == 0 {
+                ret
+            }
+            let start: ulng = dst.length
+            reserve(dst, count)
+            // Read src through the vector after reserving: it may alias dst.
+            for i: ulng in 0..count {
+                ref slot: T = dst.data.adr + (start + i)
+                slot = at(src, i)
+            }
+            dst.length = start + count
+        }
+
+        fn clone(ref self: t): t {
+            let copy: t = with_capacity(self.length)
+            extend_from(copy, self)
+            copy
+        }
+
+        fn free(ref self: t) {
+            memory.free(@cast(byt, self.data.adr))
+            self.data.adr = null
+            self.length = 0
+            self.capacity = 0
+        }
+    }
+}
