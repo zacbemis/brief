@@ -673,6 +673,25 @@ impl Checker<'_> {
         let cond_diverges = typed_cond.ty == TypeId::NEVER;
         let branch_reachable = reachable && !cond_diverges;
         match else_branch {
+            Some(else_expr) if if_chain_has_no_final_else(else_expr) => {
+                let typed_then =
+                    self.check_discarded_block(fn_scope, then_branch, branch_reachable)?;
+                let typed_else =
+                    self.check_discarded_expr(fn_scope, else_expr, branch_reachable)?;
+                let ty = if cond_diverges {
+                    TypeId::NEVER
+                } else {
+                    TypeId::UNIT
+                };
+                Ok(TypedExpr {
+                    kind: TypedExprKind::If {
+                        condition: Box::new(typed_cond),
+                        then_branch: typed_then,
+                        else_branch: Some(Box::new(typed_else)),
+                    },
+                    ty,
+                })
+            }
             Some(else_expr) => {
                 let (typed_then, typed_else) = if expected.is_some() {
                     let t = self.check_block(fn_scope, then_branch, expected, branch_reachable)?;
@@ -711,16 +730,8 @@ impl Checker<'_> {
                 })
             }
             None => {
-                let typed_then = self.check_block(fn_scope, then_branch, None, branch_reachable)?;
-                if typed_then.ty != TypeId::UNIT && typed_then.ty != TypeId::NEVER {
-                    return Err(CompileError::new(
-                        format!(
-                            "`if` without `else` must evaluate to `[]`, found `{}`",
-                            self.types.display(typed_then.ty)
-                        ),
-                        then_branch.span,
-                    ));
-                }
+                let typed_then =
+                    self.check_discarded_block(fn_scope, then_branch, branch_reachable)?;
                 let ty = if cond_diverges {
                     TypeId::NEVER
                 } else {
@@ -1272,6 +1283,19 @@ impl Checker<'_> {
         }
 
         Ok(arg_diverges)
+    }
+}
+
+fn if_chain_has_no_final_else(else_expr: &Expr) -> bool {
+    match &else_expr.kind {
+        ExprKind::If {
+            else_branch: None, ..
+        } => true,
+        ExprKind::If {
+            else_branch: Some(next),
+            ..
+        } => if_chain_has_no_final_else(next),
+        _ => false,
     }
 }
 

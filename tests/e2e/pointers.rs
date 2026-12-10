@@ -729,16 +729,21 @@ fn maybe_null(): ref int {
     null
 }
 
+fn discard_null_ref(ref nr: int) {
+    nr
+}
+
 fn main(): int {
-    // Discarded null `ref` fields, blocks, `if`/`else`, and `for` tails must not auto-deref.
+    // Discarded null `ref` fields, blocks, `if`/`else`, `for`, and unit-fn tails must not auto-deref.
     ref nr: int = null
     let h: Holder = Holder[null]
+    discard_null_ref(nr)
     h.ptr
     { nr }
     { h.ptr }
     { maybe_null() }
     if true { nr } else { h.ptr }
-    if false { h.ptr } else { null }
+    if true { h.ptr }
     for i: int in 0..2 {
         if i == 0 { h.ptr } else { nr }
     }

@@ -1,6 +1,5 @@
 use crate::diag::CompileError;
 use crate::sema::Checker;
-use crate::sema::expr::{block_tail_is_null, is_null_expr};
 use crate::sema::place::{PlaceOrTemp, unwrap_grouping};
 use crate::sema::scope::FunctionScope;
 use crate::sema::typed::{
@@ -23,7 +22,7 @@ impl Checker<'_> {
         result
     }
 
-    fn check_discarded_block(
+    pub(super) fn check_discarded_block(
         &mut self,
         fn_scope: &mut FunctionScope,
         block: &Block,
@@ -35,7 +34,7 @@ impl Checker<'_> {
         result
     }
 
-    fn check_discarded_block_body(
+    pub(super) fn check_discarded_block_body(
         &mut self,
         fn_scope: &mut FunctionScope,
         block: &Block,
@@ -69,7 +68,7 @@ impl Checker<'_> {
         Ok(TypedBlock { stmts, tail, ty })
     }
 
-    fn check_discarded_expr(
+    pub(super) fn check_discarded_expr(
         &mut self,
         fn_scope: &mut FunctionScope,
         expr: &Expr,
@@ -127,61 +126,15 @@ impl Checker<'_> {
         let cond_diverges = typed_cond.ty == TypeId::NEVER;
         let branch_reachable = reachable && !cond_diverges;
 
-        let (mut typed_then, mut typed_else) = if (fn_scope
-            .block_tail_is_untyped_numeric(then_branch)
-            && !expr_or_block_is_untyped_numeric(fn_scope, else_expr))
-            || (block_tail_is_null(then_branch) && !expr_or_block_is_null(else_expr))
+        let typed_then = self.check_discarded_block(fn_scope, then_branch, branch_reachable)?;
+        let typed_else = self.check_discarded_expr(fn_scope, else_expr, branch_reachable)?;
+        let ty = if cond_diverges
+            || (typed_then.ty == TypeId::NEVER && typed_else.ty == TypeId::NEVER)
         {
-            let e = self.check_discarded_expr(fn_scope, else_expr, branch_reachable)?;
-            let hint = (e.ty != TypeId::NEVER).then_some(e.ty);
-            let t = self.check_block(fn_scope, then_branch, hint, branch_reachable)?;
-            (t, e)
+            TypeId::NEVER
         } else {
-            let t = self.check_discarded_block(fn_scope, then_branch, branch_reachable)?;
-            let e = if expr_or_block_is_null(else_expr)
-                || expr_or_block_is_untyped_numeric(fn_scope, else_expr)
-            {
-                let hint = (t.ty != TypeId::NEVER).then_some(t.ty);
-                self.check_expr(fn_scope, else_expr, hint, branch_reachable)?
-            } else {
-                self.check_discarded_expr(fn_scope, else_expr, branch_reachable)?
-            };
-            (t, e)
+            TypeId::UNIT
         };
-
-        // If one branch is `ref T` and the other is `T` (e.g. `if c { r } else { 1 }`),
-        // dereference the `ref` branch so value-level unification still succeeds.
-        if typed_then.ty != typed_else.ty
-            && typed_then.ty != TypeId::NEVER
-            && typed_else.ty != TypeId::NEVER
-        {
-            if self.types.as_ref(typed_then.ty) == Some(typed_else.ty)
-                && let Some(tail) = typed_then.tail.take()
-            {
-                let deref_ty = typed_else.ty;
-                typed_then.tail = Some(Box::new(TypedExpr {
-                    kind: TypedExprKind::Deref(tail),
-                    ty: deref_ty,
-                }));
-                typed_then.ty = deref_ty;
-            } else if self.types.as_ref(typed_else.ty) == Some(typed_then.ty) {
-                let deref_ty = typed_then.ty;
-                typed_else = TypedExpr {
-                    kind: TypedExprKind::Deref(Box::new(typed_else)),
-                    ty: deref_ty,
-                };
-            }
-        }
-
-        let ty = if typed_then.ty == TypeId::NEVER {
-            typed_else.ty
-        } else if typed_else.ty == TypeId::NEVER {
-            typed_then.ty
-        } else {
-            self.expect_type(typed_else.ty, typed_then.ty, else_expr.span)?;
-            typed_then.ty
-        };
-        let ty = if cond_diverges { TypeId::NEVER } else { ty };
         Ok(TypedExpr {
             kind: TypedExprKind::If {
                 condition: Box::new(typed_cond),
@@ -620,20 +573,6 @@ impl Checker<'_> {
             },
             diverges,
         ))
-    }
-}
-
-fn expr_or_block_is_null(expr: &Expr) -> bool {
-    match &expr.kind {
-        ExprKind::Block(block) => block_tail_is_null(block),
-        _ => is_null_expr(expr),
-    }
-}
-
-fn expr_or_block_is_untyped_numeric(fn_scope: &mut FunctionScope, expr: &Expr) -> bool {
-    match &expr.kind {
-        ExprKind::Block(block) => fn_scope.block_tail_is_untyped_numeric(block),
-        _ => fn_scope.is_untyped_numeric(expr),
     }
 }
 

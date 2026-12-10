@@ -84,11 +84,6 @@ fn main(): int {
             "cannot convert `adr(int)` to `ulng`",
         ),
         (
-            "return_adr_from_unit_fn",
-            "fn f(x: int) { x.adr }\nfn main(): int { 0 }",
-            "function `f` expects return type `[]`, got `adr(int)`",
-        ),
-        (
             "ret_adr_from_unit_fn",
             "fn f(x: int) { ret x.adr }\nfn main(): int { 0 }",
             "expected `[]`, found `adr(int)`",
@@ -465,11 +460,6 @@ fn main(): int {
             "assign_to_grouped_rvalue",
             "fn main(): int { (1 + 2) = 3\n 0 }",
             "invalid assignment target",
-        ),
-        (
-            "discarded_if_else_branch_mismatch",
-            "fn main(): int { if true { 1 } else { false }\n 0 }",
-            "expected `int`, found `bln`",
         ),
     ] {
         let err = check_err(src);

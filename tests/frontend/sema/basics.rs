@@ -190,11 +190,6 @@ fn add(x: int, y: int): int {
             "`main` function must return `int`, got `[]`",
         ),
         (
-            "omitted_return_type_with_tail_value",
-            "fn add(x: int, y: int) { x + y }\nfn main(): int { 0 }",
-            "function `add` expects return type `[]`, got `int`",
-        ),
-        (
             "omitted_return_type_with_ret_value",
             "fn f() { ret 1 }\nfn main(): int { 0 }",
             "expected `[]`, found `int`",

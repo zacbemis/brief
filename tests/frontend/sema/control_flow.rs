@@ -72,14 +72,14 @@ fn main(): int {
             "expected `bln`, found `[]`",
         ),
         (
-            "if_without_else_non_unit",
-            "fn main(): int { if true { 1 }\n 0 }",
-            "`if` without `else` must evaluate to `[]`, found `int`",
+            "if_without_else_used_as_int",
+            "fn main(): int { let x: int = if true { 1 }\n x }",
+            "expected `int`, found `[]`",
         ),
         (
-            "else_if_without_final_else_non_unit",
-            "fn main(): int { if true { 1 } else if false { 2 }\n 0 }",
-            "`if` without `else` must evaluate to `[]`, found `int`",
+            "else_if_without_final_else_used_as_int",
+            "fn main(): int { let x: int = if true { 1 } else if false { 2 }\n x }",
+            "expected `int`, found `[]`",
         ),
         (
             "branch_mismatch_int_bool",
@@ -88,12 +88,12 @@ fn main(): int {
         ),
         (
             "branch_mismatch_unit_int",
-            "fn main(): int { let x: int = 1\n if true { x += 1 } else { 2 }\n x }",
+            "fn main(): int { let x: int = 1\n let y: int = if true { x += 1 } else { 2 }\n y }",
             "expected `[]`, found `int`",
         ),
         (
             "branch_mismatch_int_unit",
-            "fn main(): int { let x: int = 1\n if true { 2 } else { x += 1 }\n x }",
+            "fn main(): int { let x: int = 1\n let y: int = if true { 2 } else { x += 1 }\n y }",
             "expected `int`, found `[]`",
         ),
         (
@@ -126,11 +126,6 @@ fn main(): int {
             "fn main(): int { if true { let a: int = 1\n a } else { 2 }\n a }",
             "undefined variable `a`",
         ),
-        (
-            "omitted_return_type_non_unit_if",
-            "fn fact(n: int) { if n <= 1 { 1 } else { 2 } }\nfn main(): int { 0 }",
-            "function `fact` expects return type `[]`, got `int`",
-        ),
     ] {
         let err = check_err(src);
         assert!(
@@ -138,6 +133,28 @@ fn main(): int {
             "case `{name}`: expected `{expected}`, got: {err}"
         );
     }
+
+    // Discarded contexts (unit functions, statements, `if` without final `else`) drop tail values.
+    compile(
+        r#"
+fn side_effect(n: int): int { n + 1 }
+fn discard_tail(x: int) { side_effect(x) }
+fn discard_if(a: bln, b: bln) {
+    if a { side_effect(1) }
+    if a { side_effect(1) } else if b { side_effect(2) }
+    if a { side_effect(1) } else { discard_tail(2) }
+}
+fn main(): int {
+    discard_tail(1)
+    discard_if(true, false)
+    if true { side_effect(3) }
+    if false { side_effect(3) } else if true { side_effect(4) }
+    if true { side_effect(5) } else { discard_tail(6) }
+    0
+}
+"#,
+    )
+    .unwrap();
 }
 
 #[test]

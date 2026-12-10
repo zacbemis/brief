@@ -1891,7 +1891,18 @@ impl<'a> Checker<'a> {
             fn_scope.define_local(name, *ty, span)?;
         }
 
-        let body = self.check_block_body(&mut fn_scope, &func.body, Some(return_type), true)?;
+        let body = if return_type == TypeId::UNIT {
+            let mut block = self.check_discarded_block_body(&mut fn_scope, &func.body, true)?;
+            if let Some(tail) = block.tail.take() {
+                block.stmts.push(TypedStmt::Expr(*tail));
+            }
+            if block.ty != TypeId::NEVER {
+                block.ty = TypeId::UNIT;
+            }
+            block
+        } else {
+            self.check_block_body(&mut fn_scope, &func.body, Some(return_type), true)?
+        };
         fn_scope.pop_scope();
 
         if body.ty != return_type && body.ty != TypeId::NEVER {

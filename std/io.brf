@@ -12,12 +12,10 @@ mod std {
         fn println(value: Str) {
             print(value)
             C.putchar(10)
-            ret
         }
 
         fn flush() {
             C.fflush(null)
-            ret
         }
     }
 }

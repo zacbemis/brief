@@ -201,16 +201,7 @@ impl Checker<'_> {
                     }
                     None => {
                         let typed_then =
-                            self.check_block(fn_scope, then_branch, None, branch_reachable)?;
-                        if typed_then.ty != TypeId::UNIT && typed_then.ty != TypeId::NEVER {
-                            return Err(CompileError::new(
-                                format!(
-                                    "`if` without `else` must evaluate to `[]`, found `{}`",
-                                    self.types.display(typed_then.ty)
-                                ),
-                                then_branch.span,
-                            ));
-                        }
+                            self.check_discarded_block(fn_scope, then_branch, branch_reachable)?;
                         if cond_diverges {
                             Ok(TypedExpr {
                                 kind: TypedExprKind::If {
