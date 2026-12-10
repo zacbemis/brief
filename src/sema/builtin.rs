@@ -78,6 +78,12 @@ impl Checker<'_> {
                     if let Some(prim) = self.types.lookup_primitive(name) {
                         return Ok(prim);
                     }
+                    if name == "Any" {
+                        return Err(CompileError::new(
+                            "`Any` can only be used as a type parameter constraint",
+                            expr.span,
+                        ));
+                    }
                     let item = self
                         .lookup_unqualified(fn_scope.scope, name)
                         .ok_or_else(|| {

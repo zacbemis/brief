@@ -290,7 +290,7 @@ fn stack_allocates_parameterized_module_types() {
         compile_source_and_run(
             "stack_parameterized",
             r#"
-mod StackBuf(T: type) {
+mod StackBuf(T: Any) {
     fn second(first: T, second: T): T {
         ref buf: T = @stack(T, 2)
         ref last: T = buf.adr + 1

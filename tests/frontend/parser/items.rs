@@ -872,7 +872,7 @@ fn parses_parameterized_modules_aliases_and_instantiations() {
 use std.Vec
 use std.Vec(int) as IntVec
 
-mod Vec(T: type) {
+mod Vec(T: Any) {
     type t [
         ref data: T
         len: ulng
@@ -884,8 +884,8 @@ mod Vec(T: type) {
     }
 }
 
-mod Pair(A: type, B: type) {
-    mod Inner(C: type) {
+mod Pair(A: Any, B: Any) {
+    mod Inner(C: Any) {
         type t [
             a: A
             b: B
@@ -946,17 +946,22 @@ fn rejects_malformed_parameterized_module_syntax() {
         ),
         (
             "missing_colon_in_type_param",
-            "mod Vec(T type) {}\nfn main(): int { 0 }",
-            "expected `:`, found `type`",
+            "mod Vec(T Any) {}\nfn main(): int { 0 }",
+            "expected `:`, found identifier `Any`",
         ),
         (
-            "non_type_kind_param",
+            "lowercase_type_keyword_param",
+            "mod Vec(T: type) {}\nfn main(): int { 0 }",
+            "expected `Any`, found `type`",
+        ),
+        (
+            "non_any_kind_param",
             "mod Vec(T: int) {}\nfn main(): int { 0 }",
-            "expected `type`, found identifier `int`",
+            "expected `Any`, found identifier `int`",
         ),
         (
             "trailing_comma_in_type_params",
-            "mod Vec(T: type,) {}\nfn main(): int { 0 }",
+            "mod Vec(T: Any,) {}\nfn main(): int { 0 }",
             "expected type parameter name, found `)`",
         ),
         (

@@ -204,6 +204,12 @@ impl Checker<'_> {
                         }
                         return Ok(prim);
                     }
+                    if name == "Any" {
+                        return Err(CompileError::new(
+                            "`Any` can only be used as a type parameter constraint",
+                            ty.span,
+                        ));
+                    }
                     let item = self.lookup_unqualified(scope, name).ok_or_else(|| {
                         CompileError::new(format!("unknown type `{name}`"), ty.span)
                     })?;

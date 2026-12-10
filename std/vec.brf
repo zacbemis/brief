@@ -1,5 +1,5 @@
 mod std {
-    mod Vec(T: type) {
+    mod Vec(T: Any) {
         type t [
             ref data: T
             length: ulng

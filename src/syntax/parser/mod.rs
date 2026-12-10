@@ -126,11 +126,24 @@ impl Parser {
         loop {
             let (name, name_span) = self.expect_ident("type parameter name")?;
             self.expect(&TokenKind::Colon, "`:`")?;
-            let type_span = self.expect(&TokenKind::Type, "`type`")?;
+            let kind_span = match &self.peek().kind {
+                TokenKind::Ident(ident) if ident == "Any" => {
+                    let span = self.peek().span;
+                    self.pos += 1;
+                    span
+                }
+                _ => {
+                    let token = self.peek();
+                    return Err(CompileError::new(
+                        format!("expected `Any`, found {}", describe_token(&token.kind)),
+                        token.span,
+                    ));
+                }
+            };
             params.push(TypeParam {
                 name,
                 name_span,
-                span: name_span.merge(type_span),
+                span: name_span.merge(kind_span),
             });
             if self.peek().kind == TokenKind::Comma {
                 self.pos += 1;

@@ -632,7 +632,7 @@ mod Point {
     ]
 }
 
-mod Vec(T: type) {
+mod Vec(T: Any) {
     type t [
         ref data: T
         len: ulng
@@ -643,7 +643,7 @@ mod Vec(T: type) {
     }
 }
 
-mod Pair(A: type, B: type) {
+mod Pair(A: Any, B: Any) {
     type t [
         first: A
         second: B

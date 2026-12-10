@@ -1,5 +1,5 @@
 mod std {
-    mod Arr(T: type) {
+    mod Arr(T: Any) {
         type t [
             ref data: T
             length: ulng

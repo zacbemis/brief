@@ -9,7 +9,7 @@ fn generic_vec_backed_by_std_memory() {
     let source = r#"
 use std.memory as mem
 
-mod Vec(T: type) {
+mod Vec(T: Any) {
     type t [
         ref data: T
         len: ulng
@@ -117,7 +117,7 @@ fn main(): int {
 #[test]
 fn multi_param_nested_and_recursive_parameterized_modules() {
     let source = r#"
-mod Pair(A: type, B: type) {
+mod Pair(A: Any, B: Any) {
     type t [
         first: A
         second: B
@@ -128,8 +128,8 @@ mod Pair(A: type, B: type) {
     }
 }
 
-mod Outer(T: type) {
-    mod Inner(U: type) {
+mod Outer(T: Any) {
+    mod Inner(U: Any) {
         type t [
             left: T
             right: U
@@ -145,7 +145,7 @@ mod Outer(T: type) {
     }
 }
 
-mod Node(T: type) {
+mod Node(T: Any) {
     type t [
         value: T
         ref next: Node(T).t
@@ -162,7 +162,7 @@ mod Node(T: type) {
     }
 }
 
-mod Convert(T: type) {
+mod Convert(T: Any) {
     fn from_double(x: dbl): T {
         @convert(T, x)
     }
@@ -217,7 +217,7 @@ mod LibSecret {
 use LibSecret as S
 
 mod Containers {
-    mod Box(T: type) {
+    mod Box(T: Any) {
         type t [
             value: T
         ]
@@ -271,7 +271,7 @@ fn main(): int {
 #[test]
 fn extern_fn_inside_parameterized_module() {
     let source = r#"
-mod Heap(T: type) {
+mod Heap(T: Any) {
     extern fn malloc(size: ulng): ref byt
     extern fn free(ref ptr: byt)
 

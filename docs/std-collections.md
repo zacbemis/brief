@@ -58,4 +58,4 @@ Standard library data structures (`Arr`, `Vec`, `Set`, `Map`, `Heap`, `Queue`, e
 ## Invariants
 - Bounds, empty-collection `at`/`first`/`last`/`peek`/`take`/`remove`, and capacity arithmetic overflows trap via `@trap()`.
 - Zero-sized element types are rejected.
-- Collection modules do not require `==` or `<` on unconstrained `T: type`; structures needing equality, ordering, or hashing (`Set`, `Map`, `Heap`) will take explicit module-signature parameters (`Eq`, `Ord`, `Hash`).
+- Collection modules do not require `==` or `<` on unconstrained `T: Any`; structures needing equality, ordering, or hashing (`Set`, `Map`, `Heap`) will take explicit module-signature parameters (`Eq`, `Ord`, `Hash`).

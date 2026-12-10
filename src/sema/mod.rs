@@ -563,6 +563,12 @@ impl<'a> Checker<'a> {
                     param.name_span,
                 ));
             }
+            if param.name == "Any" {
+                return Err(CompileError::new(
+                    "cannot name type parameter with built-in name `Any`",
+                    param.name_span,
+                ));
+            }
             if !param_names.insert(param.name.as_str()) {
                 return Err(CompileError::new(
                     format!(
@@ -698,6 +704,12 @@ impl<'a> Checker<'a> {
                 if self.types.lookup_primitive(bind_name).is_some() {
                     return Err(CompileError::new(
                         format!("cannot bind `use` alias with primitive type name `{bind_name}`"),
+                        bind_span,
+                    ));
+                }
+                if bind_name == "Any" {
+                    return Err(CompileError::new(
+                        "cannot bind `use` alias with built-in name `Any`",
                         bind_span,
                     ));
                 }
@@ -935,6 +947,12 @@ impl<'a> Checker<'a> {
                             ));
                         }
                         return Ok(TypeResolution::Resolved(prim));
+                    }
+                    if last.name == "Any" {
+                        return Err(CompileError::new(
+                            "`Any` can only be used as a type parameter constraint",
+                            ty.span,
+                        ));
                     }
                     let item = match self.lookup_for_use(
                         scope,
@@ -1413,6 +1431,12 @@ impl<'a> Checker<'a> {
         if self.types.lookup_primitive(name).is_some() {
             return Err(CompileError::new(
                 format!("cannot define {kind_label} with primitive type name `{name}`"),
+                name_span,
+            ));
+        }
+        if name == "Any" {
+            return Err(CompileError::new(
+                format!("cannot define {kind_label} with built-in name `Any`"),
                 name_span,
             ));
         }

@@ -449,7 +449,7 @@ mod Geo {
     type Point[x: int, y: int]
 }
 
-mod Cell(T: type) {
+mod Cell(T: Any) {
     type t[value: T]
 
     fn check(n: ulng): bln {
