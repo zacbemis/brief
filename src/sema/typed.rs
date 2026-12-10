@@ -167,6 +167,11 @@ pub enum TypedExprKind {
         callee: Callee,
         args: Vec<TypedExpr>,
     },
+    ListLit {
+        elem_ty: TypeId,
+        elements: Vec<TypedExpr>,
+        from_callee: Callee,
+    },
     StructLit {
         ty: TypeId,
         fields: Vec<TypedExpr>,

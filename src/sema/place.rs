@@ -5,7 +5,7 @@ use crate::sema::typed::{TypedExpr, TypedExprKind, TypedPlace, TypedPlaceKind};
 use crate::syntax::ast::{BinaryOp, Expr, ExprKind, FieldKey};
 use crate::types::TypeId;
 
-enum PlaceOrTemp {
+pub(super) enum PlaceOrTemp {
     Place(TypedPlace),
     Temp(TypedExpr),
 }
@@ -60,9 +60,8 @@ impl Checker<'_> {
                     ))
                 }
             }
-            ExprKind::Call { callee, args } => {
-                let call_expr =
-                    self.check_call_raw(fn_scope, callee, args, expr.span, reachable)?;
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
+                let call_expr = self.check_invocation(fn_scope, expr, reachable)?;
                 if call_expr.ty == TypeId::NEVER || self.types.as_ref(call_expr.ty).is_some() {
                     Ok(call_expr)
                 } else {
@@ -323,9 +322,8 @@ impl Checker<'_> {
                     })
                 }
             }
-            ExprKind::Call { callee, args } => {
-                let call_expr =
-                    self.check_call_raw(fn_scope, callee, args, target.span, reachable)?;
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
+                let call_expr = self.check_invocation(fn_scope, target, reachable)?;
                 if call_expr.ty == TypeId::NEVER {
                     return Ok(call_expr);
                 }
@@ -448,7 +446,7 @@ impl Checker<'_> {
 
     /// Type-checks `expr` once as either an addressable value place (auto-dereferencing `ref`
     /// steps) or a temporary expression, avoiding duplicate checking on fallback.
-    fn check_place_or_temp(
+    pub(super) fn check_place_or_temp(
         &mut self,
         fn_scope: &mut FunctionScope,
         expr: &Expr,
@@ -472,9 +470,8 @@ impl Checker<'_> {
                     }))
                 }
             }
-            ExprKind::Call { callee, args } => {
-                let call_expr =
-                    self.check_call_raw(fn_scope, callee, args, expr.span, reachable)?;
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
+                let call_expr = self.check_invocation(fn_scope, expr, reachable)?;
                 if let Some(inner) = self.types.as_ref(call_expr.ty) {
                     Ok(PlaceOrTemp::Place(TypedPlace {
                         kind: TypedPlaceKind::Deref(Box::new(call_expr)),
@@ -570,7 +567,7 @@ impl Checker<'_> {
                     ty,
                 })
             }
-            ExprKind::Call { .. } => Err(CompileError::new(
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => Err(CompileError::new(
                 "cannot rebind temporary reference",
                 base.span,
             )),
@@ -622,7 +619,7 @@ pub(super) fn unwrap_grouping(mut expr: &Expr) -> &Expr {
     expr
 }
 
-fn place_to_expr(place: TypedPlace) -> TypedExpr {
+pub(super) fn place_to_expr(place: TypedPlace) -> TypedExpr {
     let ty = place.ty;
     let kind = match place.kind {
         TypedPlaceKind::Local(id) => TypedExprKind::Local(id),

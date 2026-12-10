@@ -433,6 +433,135 @@ fn main(): int {
     );
 }
 
+#[test]
+fn builds_arr_and_vec_literals_and_calls_methods() {
+    assert_eq!(
+        compile_sources_and_run(
+            "std_list_literals",
+            r#"
+use std.Arr
+use std.Vec
+
+fn values(): std.Vec(int) {
+    [1, 2, 3, 4, 5]
+}
+
+fn main(): int {
+    let a: Arr(int) = [1, 2, 3, 4, 5]
+    let v: Vec(int) = [1, 2, 3, 4, 5]
+    let x: int = a.at(0)
+    if x != 1 || a.len() != 5 || v.len() != 5 { ret 1 }
+    a.at(0) = 99
+    a.at(0) += 1
+    v.add(6)
+    if a.at(0) != 100 || a.at(4) != 5 || v.at(0) != 1 { ret 2 }
+    if v.peek() != 6 || v.take() != 6 || v.peek() != 5 { ret 3 }
+    let empty_a: Arr(int) = []
+    let empty_v: Vec(int) = []
+    let zero: Vec(int) = Vec(int).from(null, 0)
+    let unit: [] = []
+    if !empty_a.is_empty() || empty_a.data.adr != null { ret 4 }
+    if !empty_v.is_empty() || zero.cap() != 0 || zero.data.adr != null { ret 5 }
+
+    let copied: Vec(int) = std.Vec(int).from(a.at(0), a.len())
+    a.at(0) = 11
+    if copied.at(0) != 100 || copied.at(4) != 5 { ret 6 }
+
+    let returned: Vec(int) = values()
+    if returned.at(0) != 1 || returned.at(4) != 5 { ret 7 }
+
+    let nested: Vec(Arr(int)) = [[1, 2], [3, 4]]
+    nested.at(0).at(1) += 40
+    if nested.at(0).at(1) != 42 || nested.at(1).at(0) != 3 { ret 8 }
+    if @size(std.Vec(int)) != @size(v) || @align(Vec(int)) != @align(v) { ret 9 }
+    v.free()
+    copied.free()
+    returned.free()
+    nested.free()
+    0
+}
+"#,
+            &[
+                Path::new(VEC_SOURCE),
+                Path::new(ARR_SOURCE),
+                Path::new(MEMORY_SOURCE),
+            ],
+        ),
+        0
+    );
+}
+
+#[test]
+fn copies_structs_and_strings_and_preserves_receiver_places() {
+    run(
+        "std_list_aggregate_methods",
+        r#"
+use std.Vec
+
+mod Geo {
+    type t [ x: int, y: int ]
+    fn new(x: int, y: int): t { t[x, y] }
+    fn sum(p: t): int { p.x + p.y }
+    fn scale(ref p: t, factor: int) {
+        p.x *= factor
+        p.y *= factor
+    }
+    fn pick(ref v: Vec(t)): ref t { v.at(0) }
+}
+mod Shadow { fn double(): int { 3 } }
+fn double(n: int): int { n * 2 }
+fn dot(p: Geo, q: Geo): int { p.x * q.x + p.y * q.y }
+
+fn pick(ref v: Vec(Geo), ref hits: int): ref Geo {
+    hits += 1
+    v.at(0)
+}
+
+fn main(): int {
+    let p: Geo = Geo.new(1, 2)
+    let q: Geo = Geo.t[3, 4]
+    let v: Vec(Geo) = [p, q]
+    v.at(0).x += 5
+    v.at(0).scale(2)
+    let hits: int = 0
+    pick(v, hits).scale(3)
+    pick(v, hits).x.double()
+    Geo.pick(v).scale(1)
+    if hits != 2 || v.at(0).x != 36 || p.dot(q) != 11 { ret 1 }
+    if Geo.new(4, 5).sum() != 9 || Geo.new(4, 5).x.double() != 8 { ret 1 }
+    if v.at(0).adr != v.data.adr { ret 2 }
+    let Shadow: int = 21
+    if Shadow.double() != 42 || (5 + 1).double() != 12 { ret 3 }
+
+    let s: str = "original"
+    let strings: Vec(str) = [s, { s = "changed"
+        s }, "last"]
+    if strings.at(0) != "original" || strings.at(1) != "changed" || strings.at(2) != "last" { ret 4 }
+    strings.free()
+    v.free()
+    0
+}
+"#,
+    );
+}
+
+#[test]
+fn stops_a_list_at_a_diverging_element() {
+    run(
+        "std_list_diverging",
+        r#"
+use std.Vec
+
+fn main(): int {
+    let hits: int = 0
+    let unused: Vec(int) = [{ hits += 1
+        hits }, { ret hits - 1 }, @trap()]
+    1
+}
+"#,
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn invalid_operations_trap() {
@@ -462,6 +591,7 @@ fn invalid_operations_trap() {
             "IntVec.reserve_exact(empty, wrap_count)",
         ),
         ("with_capacity_overflow", "IntVec.with_capacity(wrap_count)"),
+        ("from_null", "IntVec.from(null, 1)"),
     ] {
         let source = format!(
             r#"

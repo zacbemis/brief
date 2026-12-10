@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::diag::{CompileError, Span};
 use crate::sema::{Checker, DeclItem, ScopeCtx};
-use crate::syntax::ast::{FieldKey, TypeName, TypeNameKind};
+use crate::syntax::ast::{FieldKey, Path, TypeName, TypeNameKind};
 use crate::types::{StructField, Type, TypeId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,7 +192,7 @@ impl Checker<'_> {
         match &ty.kind {
             TypeNameKind::Unit => Ok(TypeId::UNIT),
             TypeNameKind::Path(path) => {
-                if path.segments.len() == 1 {
+                let item = if path.segments.len() == 1 {
                     let seg = &path.segments[0];
                     let name = &seg.name;
                     if let Some(prim) = self.types.lookup_primitive(name) {
@@ -204,43 +204,43 @@ impl Checker<'_> {
                         }
                         return Ok(prim);
                     }
-                    match self.lookup_unqualified(scope, name) {
-                        Some(DeclItem::Type(id)) => {
-                            if !seg.type_args.is_empty() {
-                                return Err(CompileError::new(
-                                    format!("type `{name}` does not take type arguments"),
-                                    seg.span,
-                                ));
-                            }
-                            Ok(id)
-                        }
-                        Some(DeclItem::Module(_) | DeclItem::ParamModule(_)) => {
-                            Err(CompileError::new(
-                                format!("`{}` is a module, not a type", path.display_name()),
-                                ty.span,
-                            ))
-                        }
-                        Some(DeclItem::Func(_)) => Err(CompileError::new(
-                            format!("`{name}` is a function, not a type"),
-                            ty.span,
-                        )),
-                        None => Err(CompileError::new(format!("unknown type `{name}`"), ty.span)),
-                    }
+                    let item = self.lookup_unqualified(scope, name).ok_or_else(|| {
+                        CompileError::new(format!("unknown type `{name}`"), ty.span)
+                    })?;
+                    self.resolve_item_type_args(scope, None, seg, item)?
                 } else {
-                    match self.resolve_qualified_path(scope, path)? {
-                        DeclItem::Type(id) => Ok(id),
-                        DeclItem::Module(_) | DeclItem::ParamModule(_) => Err(CompileError::new(
-                            format!("`{}` is a module, not a type", path.display_name()),
-                            ty.span,
-                        )),
-                        DeclItem::Func(_) => Err(CompileError::new(
-                            format!("`{}` is a function, not a type", path.display_name()),
-                            ty.span,
-                        )),
-                    }
-                }
+                    self.resolve_qualified_path(scope, path)?
+                };
+                self.type_from_item(item, path, ty.span, "")
             }
         }
+    }
+
+    pub(super) fn type_from_item(
+        &self,
+        item: DeclItem,
+        path: &Path,
+        span: Span,
+        diagnostic_suffix: &str,
+    ) -> Result<TypeId, CompileError> {
+        let kind = match item {
+            DeclItem::Type(id) => return Ok(id),
+            DeclItem::Module(module) => {
+                if let Some(DeclItem::Type(id)) = self.modules[module.index()].items.get("t") {
+                    return Ok(*id);
+                }
+                "module"
+            }
+            DeclItem::ParamModule(_) => "module",
+            DeclItem::Func(_) => "function",
+        };
+        Err(CompileError::new(
+            format!(
+                "`{}` is a {kind}, not a type{diagnostic_suffix}",
+                path.display_name()
+            ),
+            span,
+        ))
     }
 
     pub(super) fn require_ref_pointee(

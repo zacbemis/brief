@@ -288,7 +288,7 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         (
             "fn_as_module",
             "fn foo(): int { 0 }\nfn main(): int { foo.bar() }",
-            "`foo` is a function, not a module",
+            "undefined variable `foo`",
         ),
         (
             "prim_as_module",
@@ -338,7 +338,7 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         (
             "local_shadows_module_call",
             "mod A { fn f(): int { 1 } }\nfn main(): int { let A: int = 1\n A.f() }",
-            "`A` is a local variable, not a module",
+            "no method `f` for type `int`",
         ),
         (
             "local_shadows_module_ctor",

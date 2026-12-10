@@ -274,13 +274,17 @@ impl TypeTable {
     }
 
     pub fn ref_of(&mut self, inner: TypeId) -> TypeId {
-        if let Some(&id) = self.ref_types.get(&inner) {
+        if let Some(id) = self.lookup_ref(inner) {
             return id;
         }
         let id = TypeId::new(self.types.len() as u32);
         self.types.push(Type::Ref(inner));
         self.ref_types.insert(inner, id);
         id
+    }
+
+    pub(crate) fn lookup_ref(&self, inner: TypeId) -> Option<TypeId> {
+        self.ref_types.get(&inner).copied()
     }
 
     pub fn adr_of(&mut self, inner: TypeId) -> TypeId {

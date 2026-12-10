@@ -44,26 +44,41 @@ mod Node(T: type) {
     ]
 }
 
-mod IntVec = Vec(int)
-use Vec(int) as SameIntVec
+mod Geo {
+    mod Point {
+        type t [ x: int, y: int ]
+    }
+}
+mod Outer(T: type) {
+    mod Inner(U: type) {
+        type t [ x: T, y: U ]
+    }
+}
 
-type Point [
-    x: int
-    y: int
-]
+mod IntVec = Vec(int)
+mod BoxedPoint = Box(Point)
+use Vec(int) as SameIntVec
+use Geo.Point
+use Box(Outer(int).Inner(lng)) as BoxedInner
 
 fn make_point(a: int): Point {
-    Point[a, a]
+    Point.t[a, a]
 }
 
 fn main(): int {
-    let a: IntVec.t = SameIntVec.empty()
-    let b: Vec(int).t = a
+    let a: IntVec = SameIntVec.empty()
+    let b: Vec(int) = a
+    let boxed: BoxedPoint = BoxedPoint.wrap(make_point(1))
+    let qualified: Geo.Point = boxed.value
+    let nested: Vec(Box(int)) = Vec(Box(int)).empty()
+    let inner: Outer(int).Inner(lng) = Outer(int).Inner(lng).t[1, 2]
+    let boxed_inner: BoxedInner = BoxedInner.wrap(inner)
     let empty_box: Box([]).t = Box([]).wrap([])
     let n: Node(int).t = Node(int).t[1, null]
     let x: int = 5
     // Value call inside @size must not be confused with parameterized module instantiation.
-    let s: ulng = @size(make_point(x).x) + @size(Vec(int).t) + @align(Vec(int).t)
+    let s: ulng = @size(make_point(x).x) + @size(Vec(int)) + @align(Vec(int).t)
+        + @size(Point) + @align(Geo.Point) + @size(Outer(int).Inner(lng)) + @size(Outer(int).Inner(lng).t)
     let _u: [] = empty_box.value
     @convert(int, b.len + Vec(int).elem_size() + Vec(int).elem_align() + s) + n.value
 }
@@ -113,7 +128,7 @@ fn rejects_parameterized_module_arity_and_type_arg_errors() {
         ),
         (
             "param_module_as_type",
-            "mod Vec(T: type) { type t [ x: T ] }\nfn main(): int { let v: Vec(int) = 0\n 0 }",
+            "mod Vec(T: type) { type other [ x: T ] }\nfn main(): int { let v: Vec(int) = 0\n 0 }",
             "`Vec(int)` is a module, not a type",
         ),
         (
@@ -128,8 +143,13 @@ fn rejects_parameterized_module_arity_and_type_arg_errors() {
         ),
         (
             "size_of_param_module",
-            "mod Vec(T: type) { type t [ x: T ] }\nfn main(): int { @convert(int, @size(Vec(int))) }",
+            "mod Vec(T: type) { type other [ x: T ] }\nfn main(): int { @convert(int, @size(Vec(int))) }",
             "`Vec(int)` is a module, not a type or value",
+        ),
+        (
+            "size_of_invalid_qualified_instantiation",
+            "mod Outer(T: type) { type t [ ref x: T ]\n mod Inner(U: type) { type t [ x: U ] } }\nfn main(): int { @convert(int, @size(Outer([]).Inner(int))) }",
+            "cannot create reference to zero-sized type `[]`",
         ),
     ] {
         let err = check_err(src);

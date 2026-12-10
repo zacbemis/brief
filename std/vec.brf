@@ -21,6 +21,23 @@ mod std {
             t[@cast(T, raw.adr), 0, capacity]
         }
 
+        fn from(ref data: T, length: ulng): t {
+            if length == 0 {
+                ret new()
+            }
+            if data.adr == null {
+                @trap()
+            }
+            let v: t = with_capacity(length)
+            for i: ulng in 0..length {
+                ref src: T = data.adr + i
+                ref dst: T = v.data.adr + i
+                dst = src
+            }
+            v.length = length
+            v
+        }
+
         fn len(ref self: t): ulng {
             self.length
         }

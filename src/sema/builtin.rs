@@ -1,8 +1,8 @@
 use crate::diag::{CompileError, Span};
+use crate::sema::Checker;
 use crate::sema::expr::is_pure_null_expr;
 use crate::sema::scope::{FunctionScope, UntypedKind};
 use crate::sema::typed::{TypedExpr, TypedExprKind};
-use crate::sema::{Checker, DeclItem};
 use crate::syntax::ast::{BuiltinArg, Expr, ExprKind};
 use crate::syntax::parser::{expr_to_path, expr_to_type_name};
 use crate::types::TypeId;
@@ -78,93 +78,37 @@ impl Checker<'_> {
                     if let Some(prim) = self.types.lookup_primitive(name) {
                         return Ok(prim);
                     }
-                    match self.lookup_unqualified(fn_scope.scope, name) {
-                        Some(DeclItem::Type(id)) => Ok(id),
-                        Some(DeclItem::Module(_) | DeclItem::ParamModule(_)) => {
-                            Err(CompileError::new(
-                                format!("`{name}` is a module, not a type or value"),
+                    let item = self
+                        .lookup_unqualified(fn_scope.scope, name)
+                        .ok_or_else(|| {
+                            CompileError::new(
+                                format!("undefined variable or type `{name}`"),
                                 expr.span,
-                            ))
-                        }
-                        Some(DeclItem::Func(_)) => Err(CompileError::new(
-                            format!("`{name}` is a function, not a type or value"),
-                            expr.span,
-                        )),
-                        None => Err(CompileError::new(
-                            format!("undefined variable or type `{name}`"),
-                            expr.span,
-                        )),
-                    }
+                            )
+                        })?;
+                    let path = expr_to_path(expr)?;
+                    self.type_from_item(item, &path, expr.span, " or value")
                 }
-                ExprKind::FieldAccess { .. } => {
-                    if let Ok(path) = expr_to_path(expr)
-                        && fn_scope.lookup_local(&path.segments[0].name).is_none()
-                        && !self.call_target_is_value_expr(fn_scope, expr)
-                    {
-                        return match self.resolve_qualified_path(fn_scope.scope, &path)? {
-                            DeclItem::Type(id) => Ok(id),
-                            DeclItem::Module(_) | DeclItem::ParamModule(_) => {
-                                Err(CompileError::new(
-                                    format!(
-                                        "`{}` is a module, not a type or value",
-                                        path.display_name()
-                                    ),
-                                    path.span,
-                                ))
-                            }
-                            DeclItem::Func(_) => Err(CompileError::new(
-                                format!(
-                                    "`{}` is a function, not a type or value",
-                                    path.display_name()
-                                ),
-                                path.span,
-                            )),
+                ExprKind::FieldAccess { .. }
+                | ExprKind::Call { .. }
+                | ExprKind::MethodCall { .. } => {
+                    if self.is_namespace_expr(fn_scope, expr)? {
+                        let path = expr_to_path(expr)?;
+                        let item = if path.segments.len() == 1 {
+                            let seg = &path.segments[0];
+                            let item = self
+                                .lookup_unqualified(fn_scope.scope, &seg.name)
+                                .expect("builtin module candidate");
+                            self.resolve_item_type_args(fn_scope.scope, None, seg, item)?
+                        } else {
+                            self.resolve_qualified_path(fn_scope.scope, &path)?
                         };
-                    }
-                    self.check_unevaluated_expr_type(fn_scope, expr, is_align)
-                }
-                ExprKind::Call { .. } => {
-                    if let Ok(path) = expr_to_path(expr)
-                        && fn_scope.lookup_local(&path.segments[0].name).is_none()
-                        && !self.call_target_is_value_expr(fn_scope, expr)
-                    {
-                        return Err(CompileError::new(
-                            format!("`{}` is a module, not a type or value", path.display_name()),
-                            path.span,
-                        ));
+                        return self.type_from_item(item, &path, path.span, " or value");
                     }
                     self.check_unevaluated_expr_type(fn_scope, expr, is_align)
                 }
                 _ => self.check_unevaluated_expr_type(fn_scope, expr, is_align),
             },
-        }
-    }
-
-    fn call_target_is_value_expr(&mut self, fn_scope: &FunctionScope, expr: &Expr) -> bool {
-        let mut cur = expr;
-        loop {
-            match &cur.kind {
-                ExprKind::FieldAccess { target, .. } => cur = target,
-                ExprKind::Call { callee, .. } => {
-                    if callee.segments.len() == 1 {
-                        let name = &callee.segments[0].name;
-                        if fn_scope.lookup_local(name).is_some()
-                            || self.types.lookup_primitive(name).is_some()
-                        {
-                            return true;
-                        }
-                        return matches!(
-                            self.lookup_unqualified(fn_scope.scope, name),
-                            Some(DeclItem::Func(_) | DeclItem::Type(_)) | None
-                        );
-                    }
-                    return matches!(
-                        self.resolve_qualified_path(fn_scope.scope, callee),
-                        Ok(DeclItem::Func(_) | DeclItem::Type(_))
-                    );
-                }
-                _ => return false,
-            }
         }
     }
 

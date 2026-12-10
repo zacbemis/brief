@@ -1,6 +1,56 @@
-use brief::syntax::ast::{BinaryOp, BuiltinArg, ExprKind, Stmt, UnaryOp};
+use brief::syntax::ast::{AssignOp, BinaryOp, BuiltinArg, ExprKind, FieldKey, Stmt, UnaryOp};
 
 use super::parse_source;
+
+#[test]
+fn parses_list_literals_and_dot_call_places() {
+    let program = parse_source(
+        "fn main() {
+    let v: Vec(Arr(int)) = [
+        [1, 2,],
+        [3
+         + 4, 5],
+        [],
+    ]
+    v.at(0) = [6, 7]
+    v.at(1).at(0) += 9
+    v.at(0).adr = null
+    []
+}",
+    )
+    .unwrap();
+    let body = &program.functions[0].body;
+    let Stmt::Let { value, .. } = &body.stmts[0] else {
+        panic!("expected declaration");
+    };
+    let ExprKind::ListLit(elements) = &value.kind else {
+        panic!("expected list literal");
+    };
+    assert_eq!(elements.len(), 3);
+    assert!(matches!(&elements[0].kind, ExprKind::ListLit(elems) if elems.len() == 2));
+    assert!(matches!(&elements[1].kind, ExprKind::ListLit(elems)
+        if elems.len() == 2 && matches!(elems[0].kind, ExprKind::Binary { op: BinaryOp::Add, .. })));
+    assert_eq!(elements[2].kind, ExprKind::UnitLit);
+    assert!(matches!(&body.stmts[1], Stmt::Assign { target, value, .. }
+        if matches!(&target.kind, ExprKind::MethodCall { receiver, method, args, .. }
+            if method == "at" && receiver.kind == ExprKind::Ident("v".into())
+                && args[0].kind == ExprKind::IntLit(0))
+            && matches!(&value.kind, ExprKind::ListLit(elems) if elems.len() == 2)));
+    assert!(
+        matches!(&body.stmts[2], Stmt::Assign { target, op: AssignOp::Add, .. }
+        if matches!(&target.kind, ExprKind::MethodCall { receiver, .. }
+            if matches!(receiver.kind, ExprKind::MethodCall { .. })))
+    );
+    assert!(matches!(&body.stmts[3], Stmt::Assign { target, .. }
+        if matches!(&target.kind, ExprKind::FieldAccess { field, target, .. }
+            if field == &FieldKey::Named("adr".into()) && matches!(target.kind, ExprKind::MethodCall { .. }))));
+    assert_eq!(body.tail.as_ref().unwrap().kind, ExprKind::UnitLit);
+    assert!(
+        parse_source("fn main() { [1 2] }")
+            .unwrap_err()
+            .contains("expected `]`")
+    );
+}
 
 #[test]
 fn parses_precedence_and_left_associativity() {

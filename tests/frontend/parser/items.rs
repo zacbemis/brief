@@ -544,7 +544,10 @@ fn main(): int {
         &main_stmts[0],
         Stmt::Let { ty, value, .. }
             if ty.display_name() == "Outer.Inner.t"
-                && matches!(&value.kind, ExprKind::Call { callee, args } if callee.display_name() == "Outer.Inner.make" && args.len() == 1)
+                && matches!(&value.kind, ExprKind::MethodCall { receiver, method, args, .. }
+                    if method == "make" && args.len() == 1
+                        && matches!(&receiver.kind, ExprKind::FieldAccess { target, field: FieldKey::Named(name), .. }
+                            if name == "Inner" && matches!(&target.kind, ExprKind::Ident(name) if name == "Outer")))
     ));
     assert!(matches!(
         &main_stmts[1],
@@ -555,7 +558,8 @@ fn main(): int {
     assert!(matches!(
         &main_stmts[2],
         Stmt::Assign { target, op: AssignOp::Assign, .. }
-            if matches!(&target.kind, ExprKind::Call { callee, .. } if callee.display_name() == "Outer.pick")
+            if matches!(&target.kind, ExprKind::MethodCall { receiver, method, .. }
+                if method == "pick" && matches!(&receiver.kind, ExprKind::Ident(name) if name == "Outer"))
     ));
     assert!(matches!(
         &main_stmts[3],
@@ -563,7 +567,8 @@ fn main(): int {
             if matches!(
                 &target.kind,
                 ExprKind::FieldAccess { target: base, field, .. }
-                    if matches!(&base.kind, ExprKind::Call { callee, .. } if callee.display_name() == "Outer.pick")
+                    if matches!(&base.kind, ExprKind::MethodCall { receiver, method, .. }
+                        if method == "pick" && matches!(&receiver.kind, ExprKind::Ident(name) if name == "Outer"))
                         && *field == FieldKey::Named("val".to_string())
             )
     ));
@@ -756,7 +761,8 @@ fn main(): int {
             if matches!(
                 &target.kind,
                 ExprKind::FieldAccess { target: base, field, .. }
-                    if matches!(&base.kind, ExprKind::Call { callee, .. } if callee.display_name() == "Pair.pick")
+                    if matches!(&base.kind, ExprKind::MethodCall { receiver, method, .. }
+                        if method == "pick" && matches!(&receiver.kind, ExprKind::Ident(name) if name == "Pair"))
                         && *field == FieldKey::Index(0)
             )
     ));

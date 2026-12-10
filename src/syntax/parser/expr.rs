@@ -92,6 +92,20 @@ impl Parser {
                         unreachable!();
                     };
                     let span = expr.span.merge(token.span);
+                    let same_line_or_grouped = self.paren_depth > 0 || !self.peek().newline_before;
+                    if same_line_or_grouped && self.peek().kind == TokenKind::LParen {
+                        let (args, close) = self.parse_call_args()?;
+                        expr = Expr {
+                            kind: ExprKind::MethodCall {
+                                receiver: Box::new(expr),
+                                method: field,
+                                method_span: token.span,
+                                args,
+                            },
+                            span: span.merge(close),
+                        };
+                        continue;
+                    }
                     expr = Expr {
                         kind: ExprKind::FieldAccess {
                             target: Box::new(expr),
@@ -100,16 +114,7 @@ impl Parser {
                         },
                         span,
                     };
-                    let same_line_or_grouped = self.paren_depth > 0 || !self.peek().newline_before;
-                    if same_line_or_grouped && self.peek().kind == TokenKind::LParen {
-                        let callee = expr_to_path(&expr)?;
-                        let (args, close) = self.parse_call_args()?;
-                        let span = callee.span.merge(close);
-                        expr = Expr {
-                            kind: ExprKind::Call { callee, args },
-                            span,
-                        };
-                    } else if same_line_or_grouped && self.peek().kind == TokenKind::LBracket {
+                    if same_line_or_grouped && self.peek().kind == TokenKind::LBracket {
                         let path = expr_to_path(&expr)?;
                         let (args, close) = self.parse_struct_lit_args()?;
                         let span = path.span.merge(close);
@@ -273,76 +278,41 @@ impl Parser {
             }
             TokenKind::Ident(_) => {
                 let token = self.take_token();
-                let TokenKind::Ident(first_name) = token.kind else {
+                let TokenKind::Ident(name) = token.kind else {
                     unreachable!();
                 };
-                let mut segments = vec![PathSegment {
-                    name: first_name,
-                    type_args: Vec::new(),
-                    span: token.span,
-                }];
-                while self.peek().kind == TokenKind::Dot
-                    && matches!(self.peek_at(1).kind, TokenKind::Ident(_))
-                {
-                    self.pos += 1;
-                    let (seg_name, seg_span) = self.expect_ident("field or item name")?;
-                    segments.push(PathSegment {
-                        name: seg_name,
-                        type_args: Vec::new(),
-                        span: seg_span,
-                    });
-                }
-                let path_span = segments
-                    .first()
-                    .unwrap()
-                    .span
-                    .merge(segments.last().unwrap().span);
+                let span = token.span;
                 let same_line_or_grouped = self.paren_depth > 0 || !self.peek().newline_before;
                 // Only treat `(` or `[` as a call or struct constructor when on the same line
                 // (or inside parens), so `x\n(y + 1)` and `x\n[]` stay separate expressions.
-                if self.peek().kind == TokenKind::LParen && same_line_or_grouped {
+                if !same_line_or_grouped
+                    || !matches!(self.peek().kind, TokenKind::LParen | TokenKind::LBracket)
+                {
+                    return Ok(Expr {
+                        kind: ExprKind::Ident(name),
+                        span,
+                    });
+                }
+                let path = Path {
+                    segments: vec![PathSegment {
+                        name,
+                        type_args: Vec::new(),
+                        span,
+                    }],
+                    span,
+                };
+                if self.peek().kind == TokenKind::LParen {
                     let (args, close) = self.parse_call_args()?;
                     Ok(Expr {
-                        kind: ExprKind::Call {
-                            callee: Path {
-                                segments,
-                                span: path_span,
-                            },
-                            args,
-                        },
-                        span: path_span.merge(close),
-                    })
-                } else if self.peek().kind == TokenKind::LBracket && same_line_or_grouped {
-                    let (args, close) = self.parse_struct_lit_args()?;
-                    Ok(Expr {
-                        kind: ExprKind::StructLit {
-                            path: Path {
-                                segments,
-                                span: path_span,
-                            },
-                            args,
-                        },
-                        span: path_span.merge(close),
+                        kind: ExprKind::Call { callee: path, args },
+                        span: span.merge(close),
                     })
                 } else {
-                    let mut iter = segments.into_iter();
-                    let first = iter.next().unwrap();
-                    let mut expr = Expr {
-                        kind: ExprKind::Ident(first.name),
-                        span: first.span,
-                    };
-                    for seg in iter {
-                        let span = expr.span.merge(seg.span);
-                        expr = Expr {
-                            kind: ExprKind::FieldAccess {
-                                target: Box::new(expr),
-                                field: FieldKey::Named(seg.name),
-                                field_span: seg.span,
-                            },
-                            span,
-                        };
-                    }
-                    Ok(expr)
+                    let (args, close) = self.parse_struct_lit_args()?;
+                    Ok(Expr {
+                        kind: ExprKind::StructLit { path, args },
+                        span: span.merge(close),
+                    })
                 }
             }
             TokenKind::LParen => {
@@ -357,15 +327,7 @@ impl Parser {
                     span: open_span.merge(close),
                 })
             }
-            TokenKind::LBracket => {
-                let open_span = self.peek().span;
-                self.pos += 1;
-                let close = self.expect(&TokenKind::RBracket, "`]`")?;
-                Ok(Expr {
-                    kind: ExprKind::UnitLit,
-                    span: open_span.merge(close),
-                })
-            }
+            TokenKind::LBracket => self.parse_list_lit(),
             TokenKind::LBrace => {
                 let block = self.parse_block()?;
                 let span = block.span;
@@ -383,6 +345,35 @@ impl Parser {
                 ))
             }
         }
+    }
+
+    fn parse_list_lit(&mut self) -> Result<Expr, CompileError> {
+        let open = self.expect(&TokenKind::LBracket, "`[`")?;
+        self.paren_depth += 1;
+        let result = self.parse_list_lit_elements();
+        self.paren_depth -= 1;
+        let (elements, close) = result?;
+        Ok(Expr {
+            kind: if elements.is_empty() {
+                ExprKind::UnitLit
+            } else {
+                ExprKind::ListLit(elements)
+            },
+            span: open.merge(close),
+        })
+    }
+
+    fn parse_list_lit_elements(&mut self) -> Result<(Vec<Expr>, Span), CompileError> {
+        let mut elements = Vec::new();
+        while self.peek().kind != TokenKind::RBracket {
+            elements.push(self.parse_expr()?);
+            if self.peek().kind != TokenKind::Comma {
+                break;
+            }
+            self.pos += 1;
+        }
+        let close = self.expect(&TokenKind::RBracket, "`]`")?;
+        Ok((elements, close))
     }
 
     fn parse_if_expr(&mut self) -> Result<Expr, CompileError> {
@@ -558,32 +549,46 @@ fn collect_path_segments(expr: &Expr, out: &mut Vec<PathSegment>) -> Result<(), 
             Ok(())
         }
         ExprKind::Call { callee, args } => {
-            if args.is_empty() {
-                return Err(CompileError::new(
-                    "expected at least one type argument",
-                    expr.span,
-                ));
-            }
-            let mut type_args = Vec::with_capacity(args.len());
-            for arg in args {
-                type_args.push(expr_to_type_name(arg)?);
-            }
             let mut segs = callee.segments.clone();
             let last = segs.last_mut().expect("non-empty call path");
             if !last.type_args.is_empty() {
                 return Err(CompileError::new("duplicate type argument list", expr.span));
             }
-            last.type_args = type_args;
-            last.span = Span::in_file(
-                last.span.file,
-                last.span.start as usize,
-                expr.span.end as usize,
-            );
+            last.type_args = exprs_to_type_args(args, expr.span)?;
+            last.span = last.span.merge(expr.span);
             out.extend(segs);
+            Ok(())
+        }
+        ExprKind::MethodCall {
+            receiver,
+            method,
+            method_span,
+            args,
+        } => {
+            collect_path_segments(receiver, out)?;
+            out.push(PathSegment {
+                name: method.clone(),
+                type_args: exprs_to_type_args(args, expr.span)?,
+                span: Span::in_file(
+                    method_span.file,
+                    method_span.start as usize,
+                    expr.span.end as usize,
+                ),
+            });
             Ok(())
         }
         _ => Err(CompileError::new("expected module or type path", expr.span)),
     }
+}
+
+fn exprs_to_type_args(args: &[Expr], span: Span) -> Result<Vec<TypeName>, CompileError> {
+    if args.is_empty() {
+        return Err(CompileError::new(
+            "expected at least one type argument",
+            span,
+        ));
+    }
+    args.iter().map(expr_to_type_name).collect()
 }
 
 pub(crate) fn expr_to_type_name(expr: &Expr) -> Result<TypeName, CompileError> {
@@ -596,7 +601,10 @@ pub(crate) fn expr_to_type_name(expr: &Expr) -> Result<TypeName, CompileError> {
     let path = expr_to_path(expr).map_err(|err| {
         if matches!(
             expr.kind,
-            ExprKind::Ident(_) | ExprKind::FieldAccess { .. } | ExprKind::Call { .. }
+            ExprKind::Ident(_)
+                | ExprKind::FieldAccess { .. }
+                | ExprKind::Call { .. }
+                | ExprKind::MethodCall { .. }
         ) {
             err
         } else {

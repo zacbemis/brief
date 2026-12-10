@@ -96,30 +96,13 @@ impl FunctionLowerer<'_> {
                         lowered_args.push((arg.ty, value));
                     }
                 }
-                if self.types.is_zero_sized(expr.ty) {
-                    self.push_inst(IrInst::Call {
-                        dst: None,
-                        ty: expr.ty,
-                        callee: *callee,
-                        args: lowered_args,
-                    });
-                    IrValue::Unit
-                } else {
-                    let dst = self.alloc_temp();
-                    self.push_inst(IrInst::Call {
-                        dst: Some(dst),
-                        ty: expr.ty,
-                        callee: *callee,
-                        args: lowered_args,
-                    });
-                    let result = IrValue::Temp(dst);
-                    if matches!(callee, Callee::Extern(_)) {
-                        self.normalize_extern_return(result, expr.ty)
-                    } else {
-                        result
-                    }
-                }
+                self.emit_call(*callee, expr.ty, lowered_args)
             }
+            TypedExprKind::ListLit {
+                elem_ty,
+                elements,
+                from_callee,
+            } => self.lower_list_lit(expr.ty, *elem_ty, elements, *from_callee),
             TypedExprKind::StructLit { ty, fields } => {
                 if self.types.is_zero_sized(*ty) {
                     for field_expr in fields {
@@ -424,6 +407,66 @@ impl FunctionLowerer<'_> {
                 }
             }
         }
+    }
+
+    fn emit_call(&mut self, callee: Callee, ty: TypeId, args: Vec<(TypeId, IrValue)>) -> IrValue {
+        let dst = (!self.types.is_zero_sized(ty)).then(|| self.alloc_temp());
+        self.push_inst(IrInst::Call {
+            dst,
+            ty,
+            callee,
+            args,
+        });
+        match dst {
+            None => IrValue::Unit,
+            Some(dst) if matches!(callee, Callee::Extern(_)) => {
+                self.normalize_extern_return(IrValue::Temp(dst), ty)
+            }
+            Some(dst) => IrValue::Temp(dst),
+        }
+    }
+
+    fn lower_list_lit(
+        &mut self,
+        ty: TypeId,
+        elem_ty: TypeId,
+        elements: &[TypedExpr],
+        from_callee: Callee,
+    ) -> IrValue {
+        let n = elements.len() as u64;
+        let buf = if n == 0 {
+            IrValue::ConstInt(0)
+        } else {
+            let elem = self.types.get(elem_ty);
+            let elem_size = u64::from(elem.size());
+            if n > MAX_STACK_ALLOC_BYTES / elem_size {
+                self.seal_block(IrTerminator::Trap);
+                return dummy_value(ty);
+            }
+            let buf =
+                self.emit_stack_alloc(elem.align(), IrValue::ConstInt(i128::from(n * elem_size)));
+            for (i, element) in elements.iter().enumerate() {
+                let value = self.lower_expr_no_alias(element);
+                if self.is_terminated() {
+                    return dummy_value(ty);
+                }
+                let addr = self.addr_at_offset(buf, (i as u64 * elem_size) as u32);
+                self.emit_store_addr(elem_ty, value, addr);
+            }
+            buf
+        };
+        let ref_ty = self
+            .types
+            .lookup_ref(elem_ty)
+            .expect("list constructor parameter type");
+        self.emit_call(
+            from_callee,
+            ty,
+            vec![
+                (ref_ty, buf),
+                (TypeId::ULNG, IrValue::ConstInt(i128::from(n))),
+            ],
+        )
     }
 
     fn lower_stack_alloc(&mut self, ty: TypeId, elem_ty: TypeId, count: &TypedExpr) -> IrValue {

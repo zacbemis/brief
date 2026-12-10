@@ -1,10 +1,13 @@
 use crate::diag::{CompileError, Span};
+use crate::sema::place::{PlaceOrTemp, place_to_expr};
 use crate::sema::scope::FunctionScope;
 use crate::sema::typed::{
-    TypedBinaryOp, TypedExpr, TypedExprKind, TypedLogicalOp, TypedPtrOp, TypedUnaryOp,
+    TypedBinaryOp, TypedExpr, TypedExprKind, TypedLogicalOp, TypedPlace, TypedPlaceKind,
+    TypedPtrOp, TypedUnaryOp,
 };
-use crate::sema::{Checker, DeclItem};
-use crate::syntax::ast::{BinaryOp, Block, Expr, ExprKind, FieldKey, Path, UnaryOp};
+use crate::sema::{Checker, DeclItem, FuncSig};
+use crate::syntax::ast::{BinaryOp, Block, Expr, ExprKind, FieldKey, Path, PathSegment, UnaryOp};
+use crate::syntax::parser::expr_to_path;
 use crate::types::{Callee, Type, TypeId};
 
 impl Checker<'_> {
@@ -36,10 +39,31 @@ impl Checker<'_> {
                 kind: TypedExprKind::BoolLit(*value),
                 ty: TypeId::BLN,
             }),
-            ExprKind::UnitLit => Ok(TypedExpr {
-                kind: TypedExprKind::UnitLit,
-                ty: TypeId::UNIT,
-            }),
+            ExprKind::UnitLit => {
+                if let Some(ty) = expected
+                    && ty != TypeId::UNIT
+                    && let Some((elem_ty, from_callee)) = self.try_resolve_list_literal_ctor(ty)
+                {
+                    return Ok(TypedExpr {
+                        kind: TypedExprKind::ListLit {
+                            elem_ty,
+                            elements: Vec::new(),
+                            from_callee,
+                        },
+                        ty,
+                    });
+                }
+                Ok(TypedExpr {
+                    kind: TypedExprKind::UnitLit,
+                    ty: TypeId::UNIT,
+                })
+            }
+            ExprKind::ListLit(elements) => {
+                let target_ty = expected.ok_or_else(|| {
+                    CompileError::new("cannot infer type for list literal", expr.span)
+                })?;
+                self.check_list_literal(fn_scope, target_ty, elements, expr.span, reachable)
+            }
             ExprKind::NullLit => match expected {
                 Some(adr_ty) if self.types.as_adr(adr_ty).is_some() => Ok(TypedExpr {
                     kind: TypedExprKind::NullLit,
@@ -71,9 +95,8 @@ impl Checker<'_> {
                 name_span,
                 args,
             } => self.check_builtin_expr(fn_scope, name, *name_span, args, expr.span, reachable),
-            ExprKind::Call { callee, args } => {
-                let call_expr =
-                    self.check_call_raw(fn_scope, callee, args, expr.span, reachable)?;
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
+                let call_expr = self.check_invocation(fn_scope, expr, reachable)?;
                 if let Some(inner) = self.types.as_ref(call_expr.ty) {
                     Ok(TypedExpr {
                         kind: TypedExprKind::Deref(Box::new(call_expr)),
@@ -119,6 +142,62 @@ impl Checker<'_> {
                 reachable,
             ),
         }
+    }
+
+    fn owned_function(&self, ty: TypeId, name: &str) -> Option<Callee> {
+        let module = self.type_owner.get(&ty)?;
+        match self.modules[module.index()].items.get(name) {
+            Some(DeclItem::Func(callee)) => Some(*callee),
+            _ => None,
+        }
+    }
+
+    fn try_resolve_list_literal_ctor(&self, target_ty: TypeId) -> Option<(TypeId, Callee)> {
+        let callee = self.owned_function(target_ty, "from")?;
+        let sig = self.callee_sig(callee);
+        let [(_, data), (_, TypeId::ULNG)] = sig.params.as_slice() else {
+            return None;
+        };
+        let elem_ty = self.types.as_ref(*data)?;
+        (sig.return_type == target_ty && !self.types.is_zero_sized(elem_ty))
+            .then_some((elem_ty, callee))
+    }
+
+    fn check_list_literal(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        target_ty: TypeId,
+        elements: &[Expr],
+        span: Span,
+        reachable: bool,
+    ) -> Result<TypedExpr, CompileError> {
+        let (elem_ty, from_callee) =
+            self.try_resolve_list_literal_ctor(target_ty)
+                .ok_or_else(|| {
+                    CompileError::new(
+                        format!(
+                            "type `{}` cannot be constructed from a list literal",
+                            self.types.display(target_ty)
+                        ),
+                        span,
+                    )
+                })?;
+        let mut typed_elements = Vec::with_capacity(elements.len());
+        let diverges = self.check_value_args_into(
+            fn_scope,
+            elements,
+            |_, _| elem_ty,
+            reachable,
+            &mut typed_elements,
+        )?;
+        Ok(TypedExpr {
+            kind: TypedExprKind::ListLit {
+                elem_ty,
+                elements: typed_elements,
+                from_callee,
+            },
+            ty: if diverges { TypeId::NEVER } else { target_ty },
+        })
     }
 
     fn check_struct_lit_expr(
@@ -856,7 +935,169 @@ impl Checker<'_> {
         })
     }
 
-    pub(super) fn check_call_raw(
+    pub(super) fn check_invocation(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        expr: &Expr,
+        reachable: bool,
+    ) -> Result<TypedExpr, CompileError> {
+        let (receiver, method, method_span, args) = match &expr.kind {
+            ExprKind::Call { callee, args } => {
+                return self.check_call_raw(fn_scope, callee, args, expr.span, reachable);
+            }
+            ExprKind::MethodCall {
+                receiver,
+                method,
+                method_span,
+                args,
+            } => (receiver, method, *method_span, args),
+            _ => unreachable!("not an invocation"),
+        };
+
+        if self.is_namespace_expr(fn_scope, receiver)? {
+            let callee = dotted_callee_path(receiver, method, method_span)?;
+            return self.check_call_raw(fn_scope, &callee, args, expr.span, reachable);
+        }
+
+        let typed_recv = self.check_place_or_temp(fn_scope, receiver, reachable)?;
+        let recv_ty = match typed_recv {
+            PlaceOrTemp::Place(ref place) => place.ty,
+            PlaceOrTemp::Temp(value) if value.ty == TypeId::NEVER => return Ok(value),
+            PlaceOrTemp::Temp(ref value) => value.ty,
+        };
+        let callee = self
+            .owned_function(recv_ty, method)
+            .or_else(|| match self.lookup_unqualified(fn_scope.scope, method) {
+                Some(DeclItem::Func(callee)) => Some(callee),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                CompileError::new(
+                    format!(
+                        "no method `{method}` for type `{}`",
+                        self.types.display(recv_ty)
+                    ),
+                    method_span,
+                )
+            })?;
+        self.check_call_arity(callee, || method.to_string(), args.len() + 1, expr.span)?;
+        let expected = self.callee_sig(callee).params[0].1;
+        let typed_recv = self.coerce_receiver(typed_recv, expected, receiver.span)?;
+        self.check_call_args(fn_scope, callee, Some(typed_recv), args, reachable)
+    }
+
+    pub(super) fn is_namespace_expr(
+        &mut self,
+        fn_scope: &FunctionScope,
+        expr: &Expr,
+    ) -> Result<bool, CompileError> {
+        if !self.has_namespace_root(fn_scope, expr) {
+            return Ok(false);
+        }
+        self.namespace_prefix_continues(fn_scope, expr)
+    }
+
+    fn namespace_prefix_continues(
+        &mut self,
+        fn_scope: &FunctionScope,
+        expr: &Expr,
+    ) -> Result<bool, CompileError> {
+        match &expr.kind {
+            ExprKind::Ident(_) => Ok(true),
+            ExprKind::Call { callee, .. } => {
+                let name = &callee.segments[0].name;
+                Ok(matches!(
+                    self.lookup_unqualified(fn_scope.scope, name),
+                    Some(DeclItem::Module(_) | DeclItem::ParamModule(_))
+                ))
+            }
+            ExprKind::FieldAccess {
+                target,
+                field: FieldKey::Named(_),
+                ..
+            } => self.namespace_prefix_continues(fn_scope, target),
+            ExprKind::MethodCall {
+                receiver,
+                method,
+                method_span,
+                ..
+            } => {
+                if !self.namespace_prefix_continues(fn_scope, receiver)? {
+                    return Ok(false);
+                }
+                let callee = dotted_callee_path(receiver, method, *method_span)?;
+                Ok(!matches!(
+                    self.resolve_qualified_path(fn_scope.scope, &callee)?,
+                    DeclItem::Func(_)
+                ))
+            }
+            _ => Ok(false),
+        }
+    }
+
+    fn has_namespace_root(&self, fn_scope: &FunctionScope, mut expr: &Expr) -> bool {
+        let name = loop {
+            match &expr.kind {
+                ExprKind::Ident(name) => break name,
+                ExprKind::Call { callee, .. } => break &callee.segments[0].name,
+                ExprKind::FieldAccess {
+                    target,
+                    field: FieldKey::Named(_),
+                    ..
+                }
+                | ExprKind::MethodCall {
+                    receiver: target, ..
+                } => expr = target,
+                _ => return false,
+            }
+        };
+        fn_scope.lookup_local(name).is_none()
+            && !matches!(
+                self.lookup_unqualified(fn_scope.scope, name),
+                Some(DeclItem::Func(_))
+            )
+    }
+
+    fn coerce_receiver(
+        &mut self,
+        receiver: PlaceOrTemp,
+        expected: TypeId,
+        span: Span,
+    ) -> Result<TypedExpr, CompileError> {
+        let typed = if self.types.as_ref(expected).is_some() {
+            match receiver {
+                PlaceOrTemp::Place(TypedPlace {
+                    kind: TypedPlaceKind::Deref(value),
+                    ..
+                }) => *value,
+                PlaceOrTemp::Place(place) => {
+                    self.require_ref_pointee(place.ty, span)?;
+                    TypedExpr {
+                        ty: self.types.ref_of(place.ty),
+                        kind: TypedExprKind::AddrOf(Box::new(place)),
+                    }
+                }
+                PlaceOrTemp::Temp(value) => {
+                    let inner = self.types.as_adr(value.ty).ok_or_else(|| {
+                        CompileError::new("cannot create reference to temporary value", span)
+                    })?;
+                    TypedExpr {
+                        ty: self.types.ref_of(inner),
+                        kind: TypedExprKind::CastPtr(Box::new(value)),
+                    }
+                }
+            }
+        } else {
+            match receiver {
+                PlaceOrTemp::Place(place) => place_to_expr(place),
+                PlaceOrTemp::Temp(value) => value,
+            }
+        };
+        self.expect_type(typed.ty, expected, span)?;
+        Ok(typed)
+    }
+
+    fn check_call_raw(
         &mut self,
         fn_scope: &mut FunctionScope,
         callee: &Path,
@@ -947,36 +1188,79 @@ impl Checker<'_> {
             }
         };
 
-        let (param_count, return_ty) = match callee_ref {
-            Callee::Defined(id) => {
-                let sig = &self.functions[id.index()];
-                (sig.params.len(), sig.return_type)
-            }
-            Callee::Extern(id) => {
-                let sig = &self.extern_functions[id.index()];
-                (sig.params.len(), sig.return_type)
-            }
-        };
+        self.check_call_arity(callee_ref, || callee.display_name(), args.len(), expr_span)?;
+        self.check_call_args(fn_scope, callee_ref, None, args, reachable)
+    }
 
-        if args.len() != param_count {
+    fn callee_sig(&self, callee: Callee) -> &FuncSig {
+        match callee {
+            Callee::Defined(id) => &self.functions[id.index()],
+            Callee::Extern(id) => &self.extern_functions[id.index()],
+        }
+    }
+
+    fn check_call_arity(
+        &self,
+        callee: Callee,
+        display_name: impl FnOnce() -> String,
+        count: usize,
+        span: Span,
+    ) -> Result<(), CompileError> {
+        let param_count = self.callee_sig(callee).params.len();
+        if count != param_count {
             return Err(CompileError::new(
                 format!(
-                    "function `{}` expects {} argument(s), got {}",
-                    callee.display_name(),
-                    param_count,
-                    args.len()
+                    "function `{}` expects {param_count} argument(s), got {count}",
+                    display_name()
                 ),
-                expr_span,
+                span,
             ));
         }
+        Ok(())
+    }
 
-        let mut typed_args = Vec::with_capacity(args.len());
+    fn check_call_args(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        callee: Callee,
+        receiver: Option<TypedExpr>,
+        args: &[Expr],
+        reachable: bool,
+    ) -> Result<TypedExpr, CompileError> {
+        let offset = usize::from(receiver.is_some());
+        let mut typed_args = Vec::with_capacity(args.len() + offset);
+        typed_args.extend(receiver);
+        let arg_diverges = self.check_value_args_into(
+            fn_scope,
+            args,
+            |checker, idx| checker.callee_sig(callee).params[offset + idx].1,
+            reachable,
+            &mut typed_args,
+        )?;
+        Ok(TypedExpr {
+            kind: TypedExprKind::Call {
+                callee,
+                args: typed_args,
+            },
+            ty: if arg_diverges {
+                TypeId::NEVER
+            } else {
+                self.callee_sig(callee).return_type
+            },
+        })
+    }
+
+    fn check_value_args_into(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        args: &[Expr],
+        param_ty: impl Fn(&Self, usize) -> TypeId,
+        reachable: bool,
+        typed_args: &mut Vec<TypedExpr>,
+    ) -> Result<bool, CompileError> {
         let mut arg_diverges = false;
         for (idx, arg) in args.iter().enumerate() {
-            let expected_ty = match callee_ref {
-                Callee::Defined(id) => self.functions[id.index()].params[idx].1,
-                Callee::Extern(id) => self.extern_functions[id.index()].params[idx].1,
-            };
+            let expected_ty = param_ty(self, idx);
             let typed_arg =
                 self.check_expr(fn_scope, arg, Some(expected_ty), reachable && !arg_diverges)?;
             self.expect_type(typed_arg.ty, expected_ty, arg.span)?;
@@ -986,19 +1270,23 @@ impl Checker<'_> {
             typed_args.push(typed_arg);
         }
 
-        let ty = if arg_diverges {
-            TypeId::NEVER
-        } else {
-            return_ty
-        };
-        Ok(TypedExpr {
-            kind: TypedExprKind::Call {
-                callee: callee_ref,
-                args: typed_args,
-            },
-            ty,
-        })
+        Ok(arg_diverges)
     }
+}
+
+pub(super) fn dotted_callee_path(
+    receiver: &Expr,
+    method: &str,
+    method_span: Span,
+) -> Result<Path, CompileError> {
+    let mut path = expr_to_path(receiver)?;
+    path.segments.push(PathSegment {
+        name: method.to_string(),
+        type_args: Vec::new(),
+        span: method_span,
+    });
+    path.span = path.span.merge(method_span);
+    Ok(path)
 }
 
 pub(super) fn is_null_expr(expr: &Expr) -> bool {

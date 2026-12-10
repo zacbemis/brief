@@ -61,6 +61,7 @@ impl Parser {
                             expr.kind,
                             ExprKind::Ident(_)
                                 | ExprKind::Call { .. }
+                                | ExprKind::MethodCall { .. }
                                 | ExprKind::FieldAccess { .. }
                                 | ExprKind::Grouping(_)
                         )

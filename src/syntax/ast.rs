@@ -299,6 +299,7 @@ pub enum ExprKind {
     StrLit(String),
     BoolLit(bool),
     UnitLit,
+    ListLit(Vec<Expr>),
     NullLit,
     Ident(String),
     Builtin {
@@ -308,6 +309,12 @@ pub enum ExprKind {
     },
     Call {
         callee: Path,
+        args: Vec<Expr>,
+    },
+    MethodCall {
+        receiver: Box<Expr>,
+        method: String,
+        method_span: Span,
         args: Vec<Expr>,
     },
     StructLit {

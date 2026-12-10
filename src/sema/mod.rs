@@ -164,6 +164,7 @@ pub(super) struct Checker<'a> {
     file_uses: HashMap<ScopeCtx, HashMap<String, UseTarget>>,
     pub(super) type_entries: Vec<TypeEntry<'a>>,
     pub(super) struct_index_by_id: HashMap<TypeId, usize>,
+    type_owner: HashMap<TypeId, ModuleId>,
     extern_entries: Vec<ExternEntry<'a>>,
     func_entries: Vec<FuncEntry<'a>>,
     extern_sigs_by_symbol: HashMap<String, (Vec<TypeId>, TypeId)>,
@@ -202,6 +203,7 @@ impl<'a> Checker<'a> {
             file_uses: HashMap::new(),
             type_entries: Vec::new(),
             struct_index_by_id: HashMap::new(),
+            type_owner: HashMap::new(),
             extern_entries: Vec::new(),
             func_entries: Vec::new(),
             extern_sigs_by_symbol: HashMap::new(),
@@ -482,6 +484,7 @@ impl<'a> Checker<'a> {
             self.check_decl_name(module, &decl.name, decl.name_span, DeclKind::Type)?;
             let qualified_name = self.qualify_name(module, &decl.name);
             let id = self.types.add_struct(qualified_name.clone());
+            self.type_owner.insert(id, module);
             self.modules[module.index()]
                 .items
                 .insert(decl.name.clone(), DeclItem::Type(id));
@@ -919,52 +922,37 @@ impl<'a> Checker<'a> {
         match &ty.kind {
             TypeNameKind::Unit => Ok(TypeResolution::Resolved(TypeId::UNIT)),
             TypeNameKind::Path(path) => {
-                if path.segments.len() == 1 {
-                    let seg = &path.segments[0];
-                    if let Some(prim) = self.types.lookup_primitive(&seg.name) {
-                        if !seg.type_args.is_empty() {
+                let last = path.segments.last().unwrap();
+                let (item, qualifier) = if path.segments.len() == 1 {
+                    if let Some(prim) = self.types.lookup_primitive(&last.name) {
+                        if !last.type_args.is_empty() {
                             return Err(CompileError::new(
                                 format!(
                                     "primitive type `{}` does not take type arguments",
-                                    seg.name
+                                    last.name
                                 ),
-                                seg.span,
+                                last.span,
                             ));
                         }
                         return Ok(TypeResolution::Resolved(prim));
                     }
-                    match self.lookup_for_use(
+                    let item = match self.lookup_for_use(
                         scope,
-                        &seg.name,
+                        &last.name,
                         pending_uses,
                         pending_aliases,
                         next_unvalidated_alias,
                     ) {
-                        UseLookup::Pending => Ok(TypeResolution::Pending),
-                        UseLookup::Found(DeclItem::Type(id)) => {
-                            if !seg.type_args.is_empty() {
-                                return Err(CompileError::new(
-                                    format!("type `{}` does not take type arguments", seg.name),
-                                    seg.span,
-                                ));
-                            }
-                            Ok(TypeResolution::Resolved(id))
-                        }
-                        UseLookup::Found(DeclItem::Module(_) | DeclItem::ParamModule(_)) => {
-                            Err(CompileError::new(
-                                format!("`{}` is a module, not a type", path.display_name()),
+                        UseLookup::Pending => return Ok(TypeResolution::Pending),
+                        UseLookup::Found(item) => item,
+                        UseLookup::NotFound => {
+                            return Err(CompileError::new(
+                                format!("unknown type `{}`", last.name),
                                 ty.span,
-                            ))
+                            ));
                         }
-                        UseLookup::Found(DeclItem::Func(_)) => Err(CompileError::new(
-                            format!("`{}` is a function, not a type", seg.name),
-                            ty.span,
-                        )),
-                        UseLookup::NotFound => Err(CompileError::new(
-                            format!("unknown type `{}`", seg.name),
-                            ty.span,
-                        )),
-                    }
+                    };
+                    (item, None)
                 } else {
                     let prefix_len = path.segments.len() - 1;
                     let cur_mod = match self.try_resolve_module_prefix_for_use(
@@ -977,31 +965,8 @@ impl<'a> Checker<'a> {
                         Some(id) => id,
                         None => return Ok(TypeResolution::Pending),
                     };
-                    let last = path.segments.last().unwrap();
-                    let cur_qname = self.modules[cur_mod.index()].qualified_name.clone();
-                    match self.modules[cur_mod.index()].items.get(&last.name).copied() {
-                        Some(DeclItem::Type(id)) => {
-                            if !last.type_args.is_empty() {
-                                return Err(CompileError::new(
-                                    format!(
-                                        "type `{}.{}` does not take type arguments",
-                                        cur_qname, last.name
-                                    ),
-                                    last.span,
-                                ));
-                            }
-                            Ok(TypeResolution::Resolved(id))
-                        }
-                        Some(DeclItem::Module(_) | DeclItem::ParamModule(_)) => {
-                            Err(CompileError::new(
-                                format!("`{}` is a module, not a type", path.display_name()),
-                                ty.span,
-                            ))
-                        }
-                        Some(DeclItem::Func(_)) => Err(CompileError::new(
-                            format!("`{}` is a function, not a type", path.display_name()),
-                            ty.span,
-                        )),
+                    let item = match self.modules[cur_mod.index()].items.get(&last.name).copied() {
+                        Some(item) => item,
                         None => {
                             if self.has_pending_alias(
                                 cur_mod,
@@ -1009,16 +974,39 @@ impl<'a> Checker<'a> {
                                 pending_aliases,
                                 next_unvalidated_alias,
                             ) {
-                                Ok(TypeResolution::Pending)
-                            } else {
-                                Err(CompileError::new(
-                                    format!("no item `{}` in module `{cur_qname}`", last.name),
-                                    last.span,
-                                ))
+                                return Ok(TypeResolution::Pending);
                             }
+                            let cur_qname = &self.modules[cur_mod.index()].qualified_name;
+                            return Err(CompileError::new(
+                                format!("no item `{}` in module `{cur_qname}`", last.name),
+                                last.span,
+                            ));
                         }
-                    }
-                }
+                    };
+                    (item, Some(cur_mod))
+                };
+                let item = if let DeclItem::ParamModule(pid) = item
+                    && !last.type_args.is_empty()
+                {
+                    let Some(type_args) = self.try_resolve_type_args_for_use(
+                        scope,
+                        &last.type_args,
+                        pending_uses,
+                        pending_aliases,
+                        next_unvalidated_alias,
+                    )?
+                    else {
+                        return Ok(TypeResolution::Pending);
+                    };
+                    DeclItem::Module(
+                        self.instantiate_param_module(scope, pid, type_args, last.span)?,
+                    )
+                } else {
+                    self.reject_item_type_args(qualifier, last, item)?;
+                    item
+                };
+                self.type_from_item(item, path, ty.span, "")
+                    .map(TypeResolution::Resolved)
             }
         }
     }
@@ -1484,6 +1472,48 @@ impl<'a> Checker<'a> {
         Ok(resolved)
     }
 
+    fn resolve_item_type_args(
+        &mut self,
+        scope: ScopeCtx,
+        qualifier: Option<ModuleId>,
+        seg: &PathSegment,
+        item: DeclItem,
+    ) -> Result<DeclItem, CompileError> {
+        if let DeclItem::ParamModule(pid) = item
+            && !seg.type_args.is_empty()
+        {
+            let type_args = self.resolve_type_args(scope, &seg.type_args)?;
+            let inst_mod = self.instantiate_param_module(scope, pid, type_args, seg.span)?;
+            return Ok(DeclItem::Module(inst_mod));
+        }
+        self.reject_item_type_args(qualifier, seg, item)?;
+        Ok(item)
+    }
+
+    fn reject_item_type_args(
+        &self,
+        qualifier: Option<ModuleId>,
+        seg: &PathSegment,
+        item: DeclItem,
+    ) -> Result<(), CompileError> {
+        if seg.type_args.is_empty() {
+            return Ok(());
+        }
+        let kind = match item {
+            DeclItem::Module(_) | DeclItem::ParamModule(_) => "module",
+            DeclItem::Type(_) => "type",
+            DeclItem::Func(_) => "function",
+        };
+        let name = match qualifier {
+            Some(module) => self.qualify_name(module, &seg.name),
+            None => seg.name.clone(),
+        };
+        Err(CompileError::new(
+            format!("{kind} `{name}` does not take type arguments"),
+            seg.span,
+        ))
+    }
+
     pub(super) fn resolve_qualified_path(
         &mut self,
         scope: ScopeCtx,
@@ -1596,30 +1626,7 @@ impl<'a> Checker<'a> {
                 )
             })?;
 
-        match item {
-            DeclItem::ParamModule(pid) if !last.type_args.is_empty() => {
-                let type_args = self.resolve_type_args(scope, &last.type_args)?;
-                let inst_mod = self.instantiate_param_module(scope, pid, type_args, last.span)?;
-                Ok(DeclItem::Module(inst_mod))
-            }
-            item => {
-                if !last.type_args.is_empty() {
-                    let kind = match item {
-                        DeclItem::Module(_) | DeclItem::ParamModule(_) => "module",
-                        DeclItem::Type(_) => "type",
-                        DeclItem::Func(_) => "function",
-                    };
-                    return Err(CompileError::new(
-                        format!(
-                            "{kind} `{cur_qname}.{}` does not take type arguments",
-                            last.name
-                        ),
-                        last.span,
-                    ));
-                }
-                Ok(item)
-            }
-        }
+        self.resolve_item_type_args(scope, Some(cur_mod), last, item)
     }
 
     fn resolve_local_or_module_err(

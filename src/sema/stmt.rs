@@ -78,8 +78,8 @@ impl Checker<'_> {
         // Discarded expressions (statement lines and `for`-loop body tails) must not
         // auto-dereference `ref` values, since the target pointer may be `null`.
         match &expr.kind {
-            ExprKind::Call { callee, args } => {
-                self.check_call_raw(fn_scope, callee, args, expr.span, reachable)
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
+                self.check_invocation(fn_scope, expr, reachable)
             }
             ExprKind::Ident(name) => {
                 let (id, ty) = self.resolve_local_or_module_err(fn_scope, name, expr.span)?;
@@ -651,6 +651,7 @@ fn reject_inner_adr_in_assign(mut expr: &Expr) -> Result<(), CompileError> {
                 }
                 expr = target;
             }
+            // Calls stop the projection chain: their results can refer to a new place.
             _ => return Ok(()),
         }
     }
