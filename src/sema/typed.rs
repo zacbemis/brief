@@ -149,6 +149,10 @@ pub enum TypedExprKind {
     UnitLit,
     NullLit,
     Trap,
+    StackAlloc {
+        elem_ty: TypeId,
+        count: Box<TypedExpr>,
+    },
     Local(LocalId),
     AddrOf(Box<TypedPlace>),
     Deref(Box<TypedExpr>),

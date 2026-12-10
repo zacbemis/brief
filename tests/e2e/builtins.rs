@@ -194,6 +194,156 @@ fn main(): int {
 }
 
 #[test]
+fn stack_allocates_static_buffers() {
+    assert_eq!(
+        compile_source_and_run(
+            "stack_static",
+            r#"
+type Point[x: int, y: int]
+
+fn fill(ref p: Point, x: int, y: int) {
+    p = Point[x, y]
+}
+
+fn main(): int {
+    ref ints: int = @stack(int, 3)
+    ref bytes: byt = @stack(byt, 5)
+    ref doubles: dbl = @stack(dbl, 2)
+    ref points: Point = @stack(Point, 2)
+    ref strings: str = @stack(str, 2)
+
+    ref last_int: int = ints.adr + 2
+    ref last_byte: byt = bytes.adr + 4
+    ref last_double: dbl = doubles.adr + 1
+    ref last_point: Point = points.adr + 1
+    ref last_string: str = strings.adr + 1
+
+    ints = 12
+    last_int = 42
+    bytes = 3
+    last_byte = 200
+    doubles = 1.5
+    last_double = 3.25
+    fill(points, 1, 2)
+    fill(last_point, 30, 40)
+    strings = "first"
+    last_string = "last"
+
+    if ints != 12 || last_int != 42 || bytes != 3 || last_byte != 200 { ret 1 }
+    if doubles != 1.5 || last_double != 3.25 { ret 2 }
+    if points.x != 1 || points.y != 2 || last_point.x != 30 || last_point.y != 40 { ret 3 }
+    if strings != "first" || last_string != "last" { ret 4 }
+    if @stack(int, 0) != null { ret 5 }
+    if @size(@stack(int, 16)) != 8 || @align(@stack(byt, 2147483632)) != 8 { ret 6 }
+    0
+}
+"#,
+        ),
+        0
+    );
+}
+
+#[test]
+fn stack_allocates_dynamic_buffers_without_clobbering_locals() {
+    assert_eq!(
+        compile_source_and_run(
+            "stack_dynamic",
+            r#"
+fn get_count(ref calls: int, n: ulng): ulng {
+    calls += 1
+    n
+}
+
+fn check(n: ulng): int {
+    if n == 0 {
+        ret if @stack(int, n) == null { 0 } else { 1 }
+    }
+
+    let calls: int = 0
+    let sentinel: int = 99
+    ref local: int = sentinel
+    ref a: int = @stack(int, get_count(calls, n))
+    a = 7
+    ref b: dbl = @stack(dbl, n)
+    b = 2.5
+    ref c: byt = @stack(byt, n)
+    c = 230
+
+    ref a_last: int = a.adr + (n - 1)
+    a_last = 11
+    if a != 7 || a_last != 11 || b != 2.5 || c != 230 || local != 99 || calls != 1 { ret 2 }
+    0
+}
+
+fn main(): int {
+    check(0) + check(3)
+}
+"#,
+        ),
+        0
+    );
+}
+
+#[test]
+fn stack_allocates_parameterized_module_types() {
+    assert_eq!(
+        compile_source_and_run(
+            "stack_parameterized",
+            r#"
+mod StackBuf(T: type) {
+    fn second(first: T, second: T): T {
+        ref buf: T = @stack(T, 2)
+        ref last: T = buf.adr + 1
+        buf = first
+        last = second
+        last
+    }
+}
+
+type Point[x: int, y: int]
+
+fn main(): int {
+    let i: int = StackBuf(int).second(1, 42)
+    let p: Point = StackBuf(Point).second(Point[1, 2], Point[3, 4])
+    if i == 42 && p.x == 3 && p.y == 4 { 0 } else { 1 }
+}
+"#,
+        ),
+        0
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn stack_allocation_overflow_traps() {
+    let trap_signal =
+        compile_source_expect_signal("stack_trap_signal", "fn main(): int { @trap() }");
+    for (name, src) in [
+        (
+            "stack_literal_overflow",
+            "fn main(): int { @stack(byt, 2147483632)\n 0 }",
+        ),
+        (
+            "stack_folded_overflow",
+            "fn main(): int { @stack(byt, 2147483631 + 1)\n 0 }",
+        ),
+        (
+            "stack_runtime_overflow",
+            r#"
+fn allocate(n: ulng): bln { @stack(int, n) == null }
+fn main(): int { if allocate(18446744073709551615) { 1 } else { 0 } }
+"#,
+        ),
+    ] {
+        assert_eq!(
+            compile_source_expect_signal(name, src),
+            trap_signal,
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn builtin_layout_short_circuit_and_boundary_edge_cases() {
     assert_eq!(
         compile_source_and_run(

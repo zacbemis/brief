@@ -5,6 +5,9 @@ use crate::sema::{
 };
 use crate::types::{Callee, TypeId};
 
+// QBE rejects constant allocation sizes of 0x7fff_fff0 bytes or more.
+const MAX_STACK_ALLOC_BYTES: u64 = 2_147_483_631;
+
 impl FunctionLowerer<'_> {
     /// Lowers an expression when no subsequent evaluation can mutate an aggregate local
     /// before the returned value is consumed (e.g. `ret x`, rhs of `==`, direct store, field base).
@@ -51,6 +54,9 @@ impl FunctionLowerer<'_> {
             TypedExprKind::Trap => {
                 self.seal_block(IrTerminator::Trap);
                 IrValue::Unit
+            }
+            TypedExprKind::StackAlloc { elem_ty, count } => {
+                self.lower_stack_alloc(expr.ty, *elem_ty, count)
             }
             TypedExprKind::Local(local) => {
                 if self.types.is_zero_sized(expr.ty) {
@@ -418,6 +424,117 @@ impl FunctionLowerer<'_> {
                 }
             }
         }
+    }
+
+    fn lower_stack_alloc(&mut self, ty: TypeId, elem_ty: TypeId, count: &TypedExpr) -> IrValue {
+        let elem = self.types.get(elem_ty);
+        let elem_size = u64::from(elem.size());
+        let align = elem.align();
+        let max_count = MAX_STACK_ALLOC_BYTES / elem_size;
+
+        if let TypedExprKind::IntLit(n) = count.kind {
+            let n = n as u64;
+            if n == 0 {
+                return IrValue::ConstInt(0);
+            }
+            if n > max_count {
+                self.seal_block(IrTerminator::Trap);
+                return dummy_value(ty);
+            }
+            return self.emit_stack_alloc(align, IrValue::ConstInt(i128::from(n * elem_size)));
+        }
+
+        let count = self.lower_expr(count);
+        if self.is_terminated() {
+            return dummy_value(ty);
+        }
+
+        let result_slot = self.alloc_local(ty);
+        let zero_id = self.alloc_block();
+        let nonzero_id = self.alloc_block();
+        let trap_id = self.alloc_block();
+        let ok_id = self.alloc_block();
+        let done_id = self.alloc_block();
+
+        let is_zero = self.alloc_temp();
+        self.push_inst(IrInst::Binary {
+            dst: is_zero,
+            ty: TypeId::BLN,
+            operand_ty: TypeId::ULNG,
+            op: IrBinOp::Eq,
+            lhs: count,
+            rhs: IrValue::ConstInt(0),
+        });
+        self.seal_block(IrTerminator::Jnz {
+            cond: IrValue::Temp(is_zero),
+            then_block: zero_id,
+            else_block: nonzero_id,
+        });
+
+        self.switch_block(zero_id);
+        self.push_inst(IrInst::Store {
+            ty,
+            value: IrValue::ConstInt(0),
+            local: result_slot,
+        });
+        self.seal_block(IrTerminator::Jmp(done_id));
+
+        self.switch_block(nonzero_id);
+        let too_large = self.alloc_temp();
+        self.push_inst(IrInst::Binary {
+            dst: too_large,
+            ty: TypeId::BLN,
+            operand_ty: TypeId::ULNG,
+            op: IrBinOp::Gt,
+            lhs: count,
+            rhs: IrValue::ConstInt(i128::from(max_count)),
+        });
+        self.seal_block(IrTerminator::Jnz {
+            cond: IrValue::Temp(too_large),
+            then_block: trap_id,
+            else_block: ok_id,
+        });
+
+        self.switch_block(trap_id);
+        self.seal_block(IrTerminator::Trap);
+
+        self.switch_block(ok_id);
+        let size = if elem_size == 1 {
+            count
+        } else {
+            let dst = self.alloc_temp();
+            self.push_inst(IrInst::Binary {
+                dst,
+                ty: TypeId::ULNG,
+                operand_ty: TypeId::ULNG,
+                op: IrBinOp::Mul,
+                lhs: count,
+                rhs: IrValue::ConstInt(i128::from(elem_size)),
+            });
+            IrValue::Temp(dst)
+        };
+        let addr = self.emit_stack_alloc(align, size);
+        self.push_inst(IrInst::Store {
+            ty,
+            value: addr,
+            local: result_slot,
+        });
+        self.seal_block(IrTerminator::Jmp(done_id));
+
+        self.switch_block(done_id);
+        let dst = self.alloc_temp();
+        self.push_inst(IrInst::Load {
+            dst,
+            ty,
+            local: result_slot,
+        });
+        IrValue::Temp(dst)
+    }
+
+    fn emit_stack_alloc(&mut self, align: u32, size: IrValue) -> IrValue {
+        let dst = self.alloc_temp();
+        self.push_inst(IrInst::StackAlloc { dst, align, size });
+        IrValue::Temp(dst)
     }
 
     pub(super) fn lower_int_div_rem(

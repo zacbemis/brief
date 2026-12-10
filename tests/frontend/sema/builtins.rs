@@ -440,3 +440,92 @@ fn main(): int {
         TypeId::INT
     );
 }
+
+#[test]
+fn checks_stack_allocations() {
+    compile(
+        r#"
+mod Geo {
+    type Point[x: int, y: int]
+}
+
+mod Cell(T: type) {
+    type t[value: T]
+
+    fn check(n: ulng): bln {
+        @stack(T, n) == null
+    }
+}
+
+type Holder[ref ptr: int]
+
+fn take_int(ref p: int) {}
+
+fn diverges(): int {
+    @stack(int, @trap())
+}
+
+fn main(): int {
+    let n: ulng = 16
+    ref buf: int = @stack(int, n)
+    ref elem: int = @stack(int, 16) + 2
+    buf.adr = @stack(int, @size(int))
+    take_int(@stack(int, n))
+    let holder: Holder = Holder[@stack(int, n)]
+    ref points: Geo.Point = @stack(Geo.Point, 4)
+    ref bytes: byt = @cast(byt, @stack(Geo.Point, 4))
+    ref cells: Cell(int).t = @stack(Cell(int).t, 2)
+    let size: ulng = @size(@stack(int, n))
+    let align: ulng = @align(@stack(str, n))
+    let empty: bln = @stack(int, n) == null
+    Cell(int).check(n)
+    0
+}
+"#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn rejects_invalid_stack_allocations() {
+    for (body, expected) in [
+        ("@stack()", "`@stack` expects 2 arguments, got 0"),
+        ("@stack(int)", "`@stack` expects 2 arguments, got 1"),
+        ("@stack(int, 1, 2)", "`@stack` expects 2 arguments, got 3"),
+        (
+            "@stack(ref int, 1)",
+            "cannot stack-allocate reference type `ref int`",
+        ),
+        (
+            "@stack([], 1)",
+            "cannot stack-allocate zero-sized type `[]`",
+        ),
+        (
+            "@stack(Empty, 1)",
+            "cannot stack-allocate zero-sized type `Empty`",
+        ),
+        ("@stack(1, 1)", "expected type"),
+        (
+            "let n: int = 1\n @stack(int, n)",
+            "expected `ulng`, found `int`",
+        ),
+        (
+            "@stack(int, -1)",
+            "cannot apply unary `-` to unsigned type `ulng`",
+        ),
+        (
+            "@stack(int, ref int)",
+            "expected count expression, found reference type",
+        ),
+        (
+            "let x: int = @stack(int, 16)",
+            "expected `int`, found `adr(int)`",
+        ),
+    ] {
+        let err = check_err(&format!("type Empty[]\nfn main(): int {{ {body}\n 0 }}"));
+        assert!(
+            err.contains(expected),
+            "`{body}`: expected `{expected}`, got {err}"
+        );
+    }
+}

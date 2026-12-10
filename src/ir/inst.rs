@@ -85,6 +85,11 @@ pub enum IrConvOp {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IrInst {
+    StackAlloc {
+        dst: TempId,
+        align: u32,
+        size: IrValue,
+    },
     Load {
         dst: TempId,
         ty: TypeId,

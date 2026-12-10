@@ -510,6 +510,66 @@ fn main(): int {
 }
 
 #[test]
+fn emits_constant_stack_allocations_in_the_entry_block() {
+    let qbe = compile_to_qbe(
+        Path::new("stack_constant.brf"),
+        r#"
+fn main(): int {
+    ref ints: int = @stack(int, 16)
+    ref doubles: dbl = @stack(dbl, 3)
+    ref empty: int = @stack(int, 0)
+    let layout: ulng = @size(@stack(int, 16)) + @align(@stack(dbl, 3))
+    0
+}
+"#,
+    )
+    .unwrap();
+
+    let allocs: Vec<_> = qbe
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("%t") && line.contains(" =l alloc"))
+        .filter_map(|line| line.split_once(" =l ").map(|(_, alloc)| alloc))
+        .collect();
+    assert_eq!(allocs, ["alloc4 64", "alloc8 24"], "qbe:\n{qbe}");
+    assert_eq!(
+        qbe.lines().filter(|line| line.starts_with('@')).count(),
+        1,
+        "qbe:\n{qbe}"
+    );
+    assert!(qbe.contains("storel 0, %l2\n"), "qbe:\n{qbe}");
+    assert!(qbe.contains("add 8, 8\n"), "qbe:\n{qbe}");
+}
+
+#[test]
+fn emits_guarded_dynamic_stack_allocations() {
+    let qbe = compile_to_qbe(
+        Path::new("stack_dynamic.brf"),
+        r#"
+fn allocate(n: ulng): bln {
+    ref ints: int = @stack(int, n)
+    ref doubles: dbl = @stack(dbl, n)
+    ints.adr == null && doubles.adr == null
+}
+
+fn main(): int {
+    if allocate(0) { 0 } else { 1 }
+}
+"#,
+    )
+    .unwrap();
+
+    assert_eq!(qbe.matches(" =w ceql ").count(), 4, "qbe:\n{qbe}");
+    assert!(qbe.contains(" =w cugtl "), "qbe:\n{qbe}");
+    assert!(qbe.contains(", 536870907\n"), "qbe:\n{qbe}");
+    assert!(qbe.contains(", 268435453\n"), "qbe:\n{qbe}");
+    assert_eq!(qbe.matches("    hlt\n").count(), 2, "qbe:\n{qbe}");
+    assert_eq!(qbe.matches(" =l mul ").count(), 2, "qbe:\n{qbe}");
+    assert!(qbe.contains(" =l alloc4 %t"), "qbe:\n{qbe}");
+    assert!(qbe.contains(" =l alloc8 %t"), "qbe:\n{qbe}");
+}
+
+#[test]
 fn emits_multifile_program_with_merged_modules_and_shared_strings() {
     let mut sources = SourceMap::new();
     sources.add_file(

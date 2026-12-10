@@ -23,6 +23,7 @@ impl Checker<'_> {
             "convert" => self.check_convert_builtin(fn_scope, args, expr_span, reachable),
             "trap" => self.check_trap_builtin(args, expr_span),
             "cast" => self.check_cast_builtin(fn_scope, args, expr_span, reachable),
+            "stack" => self.check_stack_builtin(fn_scope, args, expr_span, reachable),
             _ => Err(CompileError::new(
                 format!("unknown compiler builtin `@{name}`"),
                 name_span,
@@ -374,6 +375,66 @@ impl Checker<'_> {
         Ok(TypedExpr {
             kind: TypedExprKind::CastPtr(Box::new(typed_addr)),
             ty: target_adr,
+        })
+    }
+
+    fn check_stack_builtin(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        args: &[BuiltinArg],
+        expr_span: Span,
+        reachable: bool,
+    ) -> Result<TypedExpr, CompileError> {
+        if args.len() != 2 {
+            return Err(CompileError::new(
+                format!("`@stack` expects 2 arguments, got {}", args.len()),
+                expr_span,
+            ));
+        }
+        let (elem_ty, ty_span) = match &args[0] {
+            BuiltinArg::RefType { ty, span } => {
+                return Err(CompileError::new(
+                    format!(
+                        "cannot stack-allocate reference type `ref {}`",
+                        ty.display_name()
+                    ),
+                    *span,
+                ));
+            }
+            BuiltinArg::Expr(expr) => {
+                let ty_name = expr_to_type_name(expr)?;
+                (self.resolve_type(fn_scope.scope, &ty_name)?, expr.span)
+            }
+        };
+        if self.types.is_zero_sized(elem_ty) {
+            return Err(CompileError::new(
+                format!(
+                    "cannot stack-allocate zero-sized type `{}`",
+                    self.types.display(elem_ty)
+                ),
+                ty_span,
+            ));
+        }
+        let count_expr = match &args[1] {
+            BuiltinArg::RefType { span, .. } => {
+                return Err(CompileError::new(
+                    "expected count expression, found reference type",
+                    *span,
+                ));
+            }
+            BuiltinArg::Expr(expr) => expr,
+        };
+        let count = self.check_expr(fn_scope, count_expr, Some(TypeId::ULNG), reachable)?;
+        if count.ty == TypeId::NEVER {
+            return Ok(count);
+        }
+        self.expect_type(count.ty, TypeId::ULNG, count_expr.span)?;
+        Ok(TypedExpr {
+            kind: TypedExprKind::StackAlloc {
+                elem_ty,
+                count: Box::new(count),
+            },
+            ty: self.types.adr_of(elem_ty),
         })
     }
 }

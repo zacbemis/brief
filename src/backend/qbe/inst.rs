@@ -34,15 +34,18 @@ pub(super) fn emit_block_label(out: &mut String, id: BlockId) {
 
 pub(super) fn emit_alloc(out: &mut String, types: &TypeTable, local: IrLocal) {
     let ty = types.get(local.ty);
-    // QBE only provides alloc4, alloc8, and alloc16.
-    let align = match ty.align() {
+    let align = qbe_stack_align(ty.align());
+    let size = ty.size();
+    let _ = writeln!(out, "    %l{} =l alloc{align} {size}", local.id.raw());
+}
+
+fn qbe_stack_align(align: u32) -> u32 {
+    match align {
         1..=4 => 4,
         8 => 8,
         16 => 16,
         other => unreachable!("unsupported QBE stack alignment {other}"),
-    };
-    let size = ty.size();
-    let _ = writeln!(out, "    %l{} =l alloc{align} {size}", local.id.raw());
+    }
 }
 
 fn next_aux(aux: &mut u32) -> u32 {
@@ -60,6 +63,12 @@ pub(super) fn emit_inst(
     aux: &mut u32,
 ) {
     match inst {
+        IrInst::StackAlloc { dst, align, size } => {
+            let align = qbe_stack_align(*align);
+            let _ = write!(out, "    %t{} =l alloc{align} ", dst.0);
+            emit_value(out, *size);
+            out.push('\n');
+        }
         IrInst::Load { dst, ty, local } => {
             let qbe_ty = qbe_base_type(types, *ty);
             let load_op = qbe_load_op(types, *ty);
