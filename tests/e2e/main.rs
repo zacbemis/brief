@@ -11,6 +11,7 @@ mod param_modules;
 mod pointers;
 mod primitives;
 mod std_arr;
+mod std_io;
 mod std_memory;
 mod std_str;
 mod std_vec;

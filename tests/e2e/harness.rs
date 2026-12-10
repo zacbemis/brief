@@ -3,7 +3,7 @@ use std::io::Write as _;
 #[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static TEST_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -16,7 +16,7 @@ fn unique_temp_stem(prefix: &str, name: &str) -> String {
     format!("{prefix}_{name}_{pid}_{seq}")
 }
 
-fn compile_and_run_status(name: &str, source: &str, extra_sources: &[&Path]) -> ExitStatus {
+fn compile_and_run_output(name: &str, source: &str, extra_sources: &[&Path]) -> Output {
     let temp_dir = std::env::temp_dir();
     let stem = unique_temp_stem("brief_e2e", name);
     let source_path = temp_dir.join(format!("{stem}.brf"));
@@ -47,7 +47,15 @@ fn compile_and_run_status(name: &str, source: &str, extra_sources: &[&Path]) -> 
 
     let _ = fs::remove_file(&output_bin);
 
-    run.status
+    run
+}
+
+fn compile_and_run_status(name: &str, source: &str, extra_sources: &[&Path]) -> ExitStatus {
+    compile_and_run_output(name, source, extra_sources).status
+}
+
+pub fn compile_sources_and_output(name: &str, source: &str, extra_sources: &[&Path]) -> Output {
+    compile_and_run_output(name, source, extra_sources)
 }
 
 pub fn compile_source_and_run(name: &str, source: &str) -> i32 {
