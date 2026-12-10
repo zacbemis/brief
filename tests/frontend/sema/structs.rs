@@ -220,7 +220,7 @@ fn main(): int {
         ),
         (
             "struct_cast_rejected",
-            "type Point[x: int]\nfn main(): int { let a: Point = Point[1]\n int(a) }",
+            "type Point[x: int]\nfn main(): int { let a: Point = Point[1]\n @convert(int, a) }",
             "cannot convert `Point` to `int`",
         ),
         (

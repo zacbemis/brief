@@ -230,7 +230,7 @@ impl Checker<'_> {
         self.check_conversion_value(fn_scope, target_ty, value_expr, expr_span, reachable)
     }
 
-    pub(super) fn check_conversion_value(
+    fn check_conversion_value(
         &mut self,
         fn_scope: &mut FunctionScope,
         target_ty: TypeId,

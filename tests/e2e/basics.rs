@@ -294,11 +294,11 @@ fn runtime_arithmetic_and_short_circuit_traps() {
         ),
         (
             "trap_sht_min_div_neg1",
-            "fn main(): int { let a: sht = -32768\n let b: sht = -1\n int(a / b) }\n",
+            "fn main(): int { let a: sht = -32768\n let b: sht = -1\n @convert(int, a / b) }\n",
         ),
         (
             "trap_sht_min_rem_neg1",
-            "fn main(): int { let a: sht = -32768\n int(a % -1) }\n",
+            "fn main(): int { let a: sht = -32768\n @convert(int, a % -1) }\n",
         ),
         (
             "trap_lng_min_div_neg1",
@@ -310,7 +310,7 @@ fn runtime_arithmetic_and_short_circuit_traps() {
         ),
         (
             "trap_byt_div_zero",
-            "fn main(): int { let a: byt = 10\n let b: byt = 0\n int(a / b) }\n",
+            "fn main(): int { let a: byt = 10\n let b: byt = 0\n @convert(int, a / b) }\n",
         ),
         (
             "trap_non_skipped_and_rhs",

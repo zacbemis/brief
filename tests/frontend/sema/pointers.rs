@@ -80,7 +80,7 @@ fn main(): int {
         ),
         (
             "convert_adr_to_ulng",
-            "fn main(): int { let x: int = 1\n let p: ulng = ulng(x.adr)\n 0 }",
+            "fn main(): int { let x: int = 1\n let p: ulng = @convert(ulng, x.adr)\n 0 }",
             "cannot convert `adr(int)` to `ulng`",
         ),
         (

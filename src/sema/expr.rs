@@ -688,27 +688,6 @@ impl Checker<'_> {
         }
     }
 
-    fn check_conversion(
-        &mut self,
-        fn_scope: &mut FunctionScope,
-        target_name: &str,
-        target_ty: TypeId,
-        args: &[Expr],
-        span: Span,
-        reachable: bool,
-    ) -> Result<TypedExpr, CompileError> {
-        if args.len() != 1 {
-            return Err(CompileError::new(
-                format!(
-                    "conversion to `{target_name}` expects 1 argument, got {}",
-                    args.len()
-                ),
-                span,
-            ));
-        }
-        self.check_conversion_value(fn_scope, target_ty, &args[0], span, reachable)
-    }
-
     fn check_int_literal(
         &self,
         value: u64,
@@ -901,38 +880,27 @@ impl Checker<'_> {
         }
 
         let callee_ref = if callee.segments.len() == 1 {
-            if let Some(target_ty) = self.types.lookup_primitive(&first.name)
-                && target_ty != TypeId::UNIT
-            {
-                return self.check_conversion(
-                    fn_scope,
-                    &first.name,
-                    target_ty,
-                    args,
-                    expr_span,
-                    reachable,
-                );
+            if self.types.lookup_primitive(&first.name).is_some() {
+                return Err(CompileError::new(
+                    format!("cannot call type `{}` as a function", first.name),
+                    first.span,
+                ));
             }
 
             match self.lookup_unqualified(fn_scope.scope, &first.name) {
                 Some(DeclItem::Func(callee_ref)) => callee_ref,
                 Some(DeclItem::Type(ty)) => {
-                    if self.types.get(ty).as_struct().is_none() && ty != TypeId::UNIT {
-                        let ty_name = self.types.display(ty);
-                        return self
-                            .check_conversion(fn_scope, &ty_name, ty, args, expr_span, reachable);
-                    }
-                    if ty == TypeId::UNIT {
+                    if self.types.get(ty).as_struct().is_some() {
                         return Err(CompileError::new(
-                            format!("cannot call type `{}` as a function", first.name),
+                            format!(
+                                "cannot call type `{}` as a function; use `{}[...]` to construct it",
+                                first.name, first.name
+                            ),
                             first.span,
                         ));
                     }
                     return Err(CompileError::new(
-                        format!(
-                            "cannot call type `{}` as a function; use `{}[...]` to construct it",
-                            first.name, first.name
-                        ),
+                        format!("cannot call type `{}` as a function", first.name),
                         first.span,
                     ));
                 }
@@ -954,20 +922,16 @@ impl Checker<'_> {
                 DeclItem::Func(callee_ref) => callee_ref,
                 DeclItem::Type(ty) => {
                     let display = callee.display_name();
-                    if self.types.get(ty).as_struct().is_none() && ty != TypeId::UNIT {
-                        return self
-                            .check_conversion(fn_scope, &display, ty, args, expr_span, reachable);
-                    }
-                    if ty == TypeId::UNIT {
+                    if self.types.get(ty).as_struct().is_some() {
                         return Err(CompileError::new(
-                            format!("cannot call type `{display}` as a function"),
+                            format!(
+                                "cannot call type `{display}` as a function; use `{display}[...]` to construct it",
+                            ),
                             callee.span,
                         ));
                     }
                     return Err(CompileError::new(
-                        format!(
-                            "cannot call type `{display}` as a function; use `{display}[...]` to construct it",
-                        ),
+                        format!("cannot call type `{display}` as a function"),
                         callee.span,
                     ));
                 }

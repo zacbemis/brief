@@ -111,8 +111,8 @@ fn emits_primitive_widths_floats_conversions_and_strings() {
 fn mix(a: byt, b: sht, c: usht, d: uint, e: lng, f: ulng, g: flt, h: dbl, s: str): str {
     let x: byt = a + 1
     let y: ulng = f / 2
-    let z: dbl = dbl(g) + h
-    let n: int = int(z)
+    let z: dbl = @convert(dbl, g) + h
+    let n: int = @convert(int, z)
     let ok: bln = s == \"hi\" && x > 0 && y >= 0 && n == 0 && b < 0 && c > 0 && d > 0 && e < 0
     if ok { s } else { \"hi\" }
 }
@@ -307,7 +307,7 @@ fn main(): int {
     let c: sht = get_sht(-2)
     let d: usht = get_usht(3)
     free(mem)
-    if b { int(a) + int(c) + int(d) } else { 0 }
+    if b { @convert(int, a) + @convert(int, c) + @convert(int, d) } else { 0 }
 }
 ",
     )
@@ -383,7 +383,7 @@ fn main(): int {
     ref mem: byt = LibC.malloc(4)
     let byte: byt = LibC.get_u8()
     LibC.free(mem)
-    a.d.x + ab.v + u.v + A.B.c() + A.B_c() + A_B.c() + A_B_c() + int(byte)
+    a.d.x + ab.v + u.v + A.B.c() + A.B_c() + A_B.c() + A_B_c() + @convert(int, byte)
 }
 ",
     )
@@ -446,7 +446,7 @@ type Pair [
 
 fn main(): int {
     let p: Pair = Pair[10, [], 20]
-    p.0 + int(p.2)
+    p.0 + @convert(int, p.2)
 }
 ",
     )

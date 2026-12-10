@@ -252,22 +252,22 @@ fn main(): int {
     let j: dbl = 2.718281828459045
     let j_sub: dbl = 5e-324
     let j_under: dbl = 1e-400
-    let k: chr = chr('🚀')
-    let l: str = str(\"hello\")
-    let b_id: bln = bln(b)
+    let k: chr = @convert(chr, '🚀')
+    let l: str = @convert(str, \"hello\")
+    let b_id: bln = @convert(bln, b)
     let d2: dbl = default_dbl()
     let k2: chr = default_chr()
     let l2: str = default_str()
-    let g2: lng = infer_from_rhs(lng(5000000000)) + infer_else_if_chain(b_id, false, lng(3))
+    let g2: lng = infer_from_rhs(@convert(lng, 5000000000)) + infer_else_if_chain(b_id, false, @convert(lng, 3))
     let g3: lng = (1 + 2) + g2
-    let i2: flt = (1.0 + 0.5) * infer_if_branch(b, flt(2.5))
+    let i2: flt = (1.0 + 0.5) * infer_if_branch(b, @convert(flt, 2.5))
     let h2: ulng = tail_from_ret(b)
-    let u: uint = uint(k)
-    let k3: chr = chr(65)
-    let u2: ulng = ulng(18446744073709551615)
+    let u: uint = @convert(uint, k)
+    let k3: chr = @convert(chr, 65)
+    let u2: ulng = @convert(ulng, 18446744073709551615)
     for idx: byt in 0..=10 { }
     for idx2: ulng in 0..5 { }
-    int(a) + int(c) + int(d) + e + int(f) + int(g) + int(h) + int(h2) + int(i) + int(i_sub) + int(i_under) + int(j) + int(j_sub) + int(j_under) + int(d2) + int(g3) + int(i2) + int(u) + int(uint(k2)) + int(uint(k3)) + int(u2) + if l == l2 { 1 } else { 0 }
+    @convert(int, a) + @convert(int, c) + @convert(int, d) + e + @convert(int, f) + @convert(int, g) + @convert(int, h) + @convert(int, h2) + @convert(int, i) + @convert(int, i_sub) + @convert(int, i_under) + @convert(int, j) + @convert(int, j_sub) + @convert(int, j_under) + @convert(int, d2) + @convert(int, g3) + @convert(int, i2) + @convert(int, u) + @convert(int, @convert(uint, k2)) + @convert(int, @convert(uint, k3)) + @convert(int, u2) + if l == l2 { 1 } else { 0 }
 }
 ",
     )
@@ -395,44 +395,54 @@ fn rejects_invalid_primitive_operations_literals_and_conversions() {
             "cannot define function with primitive type name `str`",
         ),
         (
+            "call_primitive_int",
+            "fn main(): int { int(1) }",
+            "cannot call type `int` as a function",
+        ),
+        (
+            "call_primitive_lng",
+            "fn main(): int { let x: int = 10\n let y: lng = lng(x)\n 0 }",
+            "cannot call type `lng` as a function",
+        ),
+        (
+            "call_primitive_zero_args",
+            "fn main(): int { int() }",
+            "cannot call type `int` as a function",
+        ),
+        (
+            "call_primitive_two_args",
+            "fn main(): int { int(1, 2) }",
+            "cannot call type `int` as a function",
+        ),
+        (
             "conv_bln_from_int",
-            "fn main(): int { bln(1)\n 0 }",
+            "fn main(): int { @convert(bln, 1)\n 0 }",
             "cannot convert `int` to `bln`",
         ),
         (
             "conv_int_from_bln",
-            "fn main(): int { int(true) }",
+            "fn main(): int { @convert(int, true) }",
             "cannot convert `bln` to `int`",
         ),
         (
             "conv_str_from_int",
-            "fn main(): int { str(1)\n 0 }",
+            "fn main(): int { @convert(str, 1)\n 0 }",
             "cannot convert `int` to `str`",
         ),
         (
             "conv_int_from_str",
-            "fn main(): int { int(\"1\") }",
+            "fn main(): int { @convert(int, \"1\") }",
             "cannot convert `str` to `int`",
         ),
         (
             "conv_chr_from_int",
-            "fn main(): int { let x: int = 65\n chr(x)\n 0 }",
+            "fn main(): int { let x: int = 65\n @convert(chr, x)\n 0 }",
             "cannot convert `int` to `chr`",
         ),
         (
             "conv_int_from_chr",
-            "fn main(): int { int('a') }",
+            "fn main(): int { @convert(int, 'a') }",
             "cannot convert `chr` to `int`",
-        ),
-        (
-            "conv_zero_args",
-            "fn main(): int { int() }",
-            "conversion to `int` expects 1 argument, got 0",
-        ),
-        (
-            "conv_two_args",
-            "fn main(): int { int(1, 2) }",
-            "conversion to `int` expects 1 argument, got 2",
         ),
         (
             "byt_double_neg",
@@ -471,12 +481,12 @@ fn rejects_invalid_primitive_operations_literals_and_conversions() {
         ),
         (
             "conv_chr_from_byt",
-            "fn main(): int { let x: byt = 65\n chr(x)\n 0 }",
+            "fn main(): int { let x: byt = 65\n @convert(chr, x)\n 0 }",
             "cannot convert `byt` to `chr`",
         ),
         (
             "conv_chr_from_neg_lit",
-            "fn main(): int { chr(-1)\n 0 }",
+            "fn main(): int { @convert(chr, -1)\n 0 }",
             "cannot apply unary `-` to unsigned type `uint`",
         ),
         (

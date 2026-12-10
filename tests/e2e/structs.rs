@@ -147,7 +147,7 @@ fn main(): int {
 
     let m: Vec2 = get_max(e.bounds)
     e.bounds.min = e.bounds.max
-    int(e.id) + m.x + m.y + e.bounds.min.x + e.bounds.min.y + int(e.score) + 16
+    @convert(int, e.id) + m.x + m.y + e.bounds.min.x + e.bounds.min.y + @convert(int, e.score) + 16
 }
 ",
         ),
@@ -232,7 +232,7 @@ fn main(): int {
         ret 1
     }
 
-    int(a.a) + int(b.a) + int(b.b) + int(b.c) + int(c.a) + int(c.b) + int(d.x + d.y) + e.a + int(e.b) + 15
+    @convert(int, a.a) + @convert(int, b.a) + @convert(int, b.b) + @convert(int, b.c) + @convert(int, c.a) + @convert(int, c.b) + @convert(int, d.x + d.y) + e.a + @convert(int, e.b) + 15
 }
 ",
         ),

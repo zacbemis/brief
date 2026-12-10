@@ -164,10 +164,6 @@ mod Node(T: type) {
 
 mod Convert(T: type) {
     fn from_double(x: dbl): T {
-        T(x)
-    }
-
-    fn via_builtin(x: dbl): T {
         @convert(T, x)
     }
 }
@@ -193,7 +189,7 @@ fn main(): int {
         ret 4
     }
 
-    if Convert(int).from_double(7.9) != 7 || Convert(sht).via_builtin(9.2) != 9 {
+    if Convert(int).from_double(7.9) != 7 || Convert(sht).from_double(9.2) != 9 {
         ret 5
     }
 

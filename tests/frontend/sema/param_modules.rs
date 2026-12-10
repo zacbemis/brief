@@ -216,6 +216,16 @@ fn rejects_instantiation_semantic_errors() {
             "cannot construct primitive type `int` with `[...]`",
         ),
         (
+            "call_primitive_type_param_as_function",
+            "mod Bad(T: type) { fn from_double(x: dbl): T { T(x) } }\nfn main(): int { Bad(int).from_double(1.5) }",
+            "cannot call type `T` as a function",
+        ),
+        (
+            "call_qualified_primitive_type_param_as_function",
+            "mod Bad(T: type) {}\nfn main(): int { Bad(int).T(1.5) }",
+            "cannot call type `Bad(int).T` as a function",
+        ),
+        (
             "conflicting_extern_across_instantiations",
             "mod Ffi(T: type) { extern fn c_sink(x: T)\n fn send(x: T) { c_sink(x) } }\nfn main(): int { Ffi(int).send(1)\n Ffi(dbl).send(1.0)\n 0 }",
             "conflicting `extern` declaration for `c_sink`",

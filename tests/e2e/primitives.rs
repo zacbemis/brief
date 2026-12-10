@@ -140,7 +140,7 @@ fn mix_flt_int(
     a: int, b: flt, c: byt, d: dbl, e: lng,
     f: flt, g: sht, h: dbl, i: ulng, j: flt
 ): dbl {
-    dbl(a) + dbl(b) + dbl(c) + d + dbl(e) + dbl(f) + dbl(g) + h + dbl(i) + dbl(j)
+    @convert(dbl, a) + @convert(dbl, b) + @convert(dbl, c) + d + @convert(dbl, e) + @convert(dbl, f) + @convert(dbl, g) + h + @convert(dbl, i) + @convert(dbl, j)
 }
 
 fn main(): int {
@@ -169,7 +169,7 @@ fn main(): int {
     if nan_d != nan_d && !(nan_d == nan_d) && !(nan_d < 0.0) && !(nan_d <= 0.0) && !(nan_d > 0.0) && !(nan_d >= 0.0) {
         ok += 1
     }
-    let nan_f: flt = flt(0.0) / flt(0.0)
+    let nan_f: flt = @convert(flt, 0.0) / @convert(flt, 0.0)
     if nan_f != nan_f && !(nan_f == nan_f) { ok += 1 }
 
     let inf: dbl = 1.0 / 0.0
@@ -194,7 +194,7 @@ fn char_literals_unicode_ordering_and_uint_roundtrips() {
             "prim_chr_and_unicode",
             "\
 fn next_ascii(c: chr): chr {
-    chr(uint(c) + 1)
+    @convert(chr, @convert(uint, c) + 1)
 }
 
 fn main(): int {
@@ -204,20 +204,20 @@ fn main(): int {
     let b: chr = next_ascii(a)
     if b == 'b' && a < b && a != b && a <= 'a' && 'z' > 'a' { ok += 1 }
 
-    if uint('\\0') == 0 && uint('\\n') == 10 && uint('\\r') == 13 && uint('\\t') == 9 { ok += 1 }
-    if uint('\\x41') == 65 && '\\x41' == 'A' && '\\u{41}' == 'A' { ok += 1 }
+    if @convert(uint, '\\0') == 0 && @convert(uint, '\\n') == 10 && @convert(uint, '\\r') == 13 && @convert(uint, '\\t') == 9 { ok += 1 }
+    if @convert(uint, '\\x41') == 65 && '\\x41' == 'A' && '\\u{41}' == 'A' { ok += 1 }
 
     let accent: chr = 'é'
     let rocket: chr = '🚀'
-    if uint(accent) == 233 && uint(rocket) == 128640 && 'z' < accent && accent < rocket {
+    if @convert(uint, accent) == 233 && @convert(uint, rocket) == 128640 && 'z' < accent && accent < rocket {
         ok += 1
     }
 
-    let c_min: chr = chr(0)
-    let c_pre_surr: chr = chr(55295)
-    let c_post_surr: chr = chr(57344)
-    let c_max: chr = chr(1114111)
-    if uint(c_min) == 0 && uint(c_pre_surr) == 55295 && uint(c_post_surr) == 57344 && uint(c_max) == 1114111 {
+    let c_min: chr = @convert(chr, 0)
+    let c_pre_surr: chr = @convert(chr, 55295)
+    let c_post_surr: chr = @convert(chr, 57344)
+    let c_max: chr = @convert(chr, 1114111)
+    if @convert(uint, c_min) == 0 && @convert(uint, c_pre_surr) == 55295 && @convert(uint, c_post_surr) == 57344 && @convert(uint, c_max) == 1114111 {
         ok += 1
     }
 
@@ -312,39 +312,39 @@ fn main(): int {
     let ok: int = 0
 
     let b: byt = 200
-    let s: sht = sht(b)
-    let us: usht = usht(s)
-    let i: int = int(us)
-    let u: uint = uint(i)
-    let l: lng = lng(u)
-    let ul: ulng = ulng(l)
-    if byt(ul) == 200 && int(int(42)) == 42 { ok += 1 }
+    let s: sht = @convert(sht, b)
+    let us: usht = @convert(usht, s)
+    let i: int = @convert(int, us)
+    let u: uint = @convert(uint, i)
+    let l: lng = @convert(lng, u)
+    let ul: ulng = @convert(ulng, l)
+    if @convert(byt, ul) == 200 && @convert(int, @convert(int, 42)) == 42 { ok += 1 }
 
     let sn: sht = -32768
-    let ln: lng = lng(sn)
-    if ln == -32768 && sht(ln) == -32768 && int(ln) == -32768 { ok += 1 }
+    let ln: lng = @convert(lng, sn)
+    if ln == -32768 && @convert(sht, ln) == -32768 && @convert(int, ln) == -32768 { ok += 1 }
 
     let big_u: uint = 3000000000
     let big_ul: ulng = 10000000000000000000
-    if dbl(big_u) == 3000000000.0 && dbl(big_ul) == 1e19 && flt(-42) == -42.0 {
+    if @convert(dbl, big_u) == 3000000000.0 && @convert(dbl, big_ul) == 1e19 && @convert(flt, -42) == -42.0 {
         ok += 1
     }
 
     let f: flt = 1.5
-    let d: dbl = dbl(f)
-    if d == 1.5 && flt(d) == 1.5 { ok += 1 }
+    let d: dbl = @convert(dbl, f)
+    if d == 1.5 && @convert(flt, d) == 1.5 { ok += 1 }
 
-    if int(3.9) == 3 && int(-3.9) == -3 && byt(255.9) == 255 && byt(-0.5) == 0 {
+    if @convert(int, 3.9) == 3 && @convert(int, -3.9) == -3 && @convert(byt, 255.9) == 255 && @convert(byt, -0.5) == 0 {
         ok += 1
     }
-    if sht(-32768.9) == -32768 && sht(32767.9) == 32767 && usht(65535.9) == 65535 && usht(-0.9) == 0 {
+    if @convert(sht, -32768.9) == -32768 && @convert(sht, 32767.9) == 32767 && @convert(usht, 65535.9) == 65535 && @convert(usht, -0.9) == 0 {
         ok += 1
     }
-    if int(-2147483648.9) == -2147483648 && uint(4294967295.9) == 4294967295 && uint(-0.5) == 0 {
+    if @convert(int, -2147483648.9) == -2147483648 && @convert(uint, 4294967295.9) == 4294967295 && @convert(uint, -0.5) == 0 {
         ok += 1
     }
     let big_pos: dbl = 10000000000000000000.0
-    if ulng(big_pos) == 10000000000000000000 && ulng(-0.5) == 0 && lng(-9223372036854775808.0) == -9223372036854775808 {
+    if @convert(ulng, big_pos) == 10000000000000000000 && @convert(ulng, -0.5) == 0 && @convert(lng, -9223372036854775808.0) == -9223372036854775808 {
         ok += 1
     }
 
@@ -362,127 +362,127 @@ fn checked_conversions_and_unsigned_div_zero_trap_at_runtime() {
     let cases = [
         (
             "byt_from_int_high",
-            "fn main(): int { let x: int = 256\n int(byt(x)) }",
+            "fn main(): int { let x: int = 256\n @convert(int, @convert(byt, x)) }",
         ),
         (
             "byt_from_int_neg",
-            "fn main(): int { let x: int = -1\n int(byt(x)) }",
+            "fn main(): int { let x: int = -1\n @convert(int, @convert(byt, x)) }",
         ),
         (
             "sht_from_int_high",
-            "fn main(): int { let x: int = 32768\n int(sht(x)) }",
+            "fn main(): int { let x: int = 32768\n @convert(int, @convert(sht, x)) }",
         ),
         (
             "sht_from_int_low",
-            "fn main(): int { let x: int = -32769\n int(sht(x)) }",
+            "fn main(): int { let x: int = -32769\n @convert(int, @convert(sht, x)) }",
         ),
         (
             "usht_from_int_neg",
-            "fn main(): int { let x: int = -1\n int(usht(x)) }",
+            "fn main(): int { let x: int = -1\n @convert(int, @convert(usht, x)) }",
         ),
         (
             "usht_from_int_high",
-            "fn main(): int { let x: int = 65536\n int(usht(x)) }",
+            "fn main(): int { let x: int = 65536\n @convert(int, @convert(usht, x)) }",
         ),
         (
             "uint_from_int_neg",
-            "fn main(): int { let x: int = -1\n int(uint(x)) }",
+            "fn main(): int { let x: int = -1\n @convert(int, @convert(uint, x)) }",
         ),
         (
             "int_from_uint_high",
-            "fn main(): int { let x: uint = 3000000000\n int(x) }",
+            "fn main(): int { let x: uint = 3000000000\n @convert(int, x) }",
         ),
         (
             "int_from_lng_high",
-            "fn main(): int { let x: lng = 3000000000\n int(x) }",
+            "fn main(): int { let x: lng = 3000000000\n @convert(int, x) }",
         ),
         (
             "lng_from_ulng_high",
-            "fn main(): int { let x: ulng = 18446744073709551615\n int(lng(x)) }",
+            "fn main(): int { let x: ulng = 18446744073709551615\n @convert(int, @convert(lng, x)) }",
         ),
         (
             "ulng_from_lng_neg",
-            "fn main(): int { let x: lng = -1\n int(ulng(x)) }",
+            "fn main(): int { let x: lng = -1\n @convert(int, @convert(ulng, x)) }",
         ),
         (
             "chr_surrogate_low",
-            "fn main(): int { let x: uint = 55296\n chr(x)\n 0 }",
+            "fn main(): int { let x: uint = 55296\n @convert(chr, x)\n 0 }",
         ),
         (
             "chr_surrogate_high",
-            "fn main(): int { let x: uint = 57343\n chr(x)\n 0 }",
+            "fn main(): int { let x: uint = 57343\n @convert(chr, x)\n 0 }",
         ),
         (
             "chr_above_max",
-            "fn main(): int { let x: uint = 1114112\n chr(x)\n 0 }",
+            "fn main(): int { let x: uint = 1114112\n @convert(chr, x)\n 0 }",
         ),
         (
             "flt_nan_to_int",
-            "fn main(): int { let z: flt = 0.0\n int(z / z) }",
+            "fn main(): int { let z: flt = 0.0\n @convert(int, z / z) }",
         ),
         (
             "dbl_nan_to_int",
-            "fn main(): int { let z: dbl = 0.0\n int(z / z) }",
+            "fn main(): int { let z: dbl = 0.0\n @convert(int, z / z) }",
         ),
         (
             "dbl_pos_inf_to_int",
-            "fn main(): int { let z: dbl = 0.0\n int(1.0 / z) }",
+            "fn main(): int { let z: dbl = 0.0\n @convert(int, 1.0 / z) }",
         ),
         (
             "dbl_neg_inf_to_int",
-            "fn main(): int { let z: dbl = 0.0\n int(-1.0 / z) }",
+            "fn main(): int { let z: dbl = 0.0\n @convert(int, -1.0 / z) }",
         ),
         (
             "dbl_to_byt_neg_one",
-            "fn main(): int { let x: dbl = -1.0\n int(byt(x)) }",
+            "fn main(): int { let x: dbl = -1.0\n @convert(int, @convert(byt, x)) }",
         ),
         (
             "dbl_to_byt_256",
-            "fn main(): int { let x: dbl = 256.0\n int(byt(x)) }",
+            "fn main(): int { let x: dbl = 256.0\n @convert(int, @convert(byt, x)) }",
         ),
         (
             "dbl_to_sht_low",
-            "fn main(): int { let x: dbl = -32769.0\n int(sht(x)) }",
+            "fn main(): int { let x: dbl = -32769.0\n @convert(int, @convert(sht, x)) }",
         ),
         (
             "dbl_to_sht_high",
-            "fn main(): int { let x: dbl = 32768.0\n int(sht(x)) }",
+            "fn main(): int { let x: dbl = 32768.0\n @convert(int, @convert(sht, x)) }",
         ),
         (
             "dbl_to_int_high",
-            "fn main(): int { let x: dbl = 2147483648.0\n int(x) }",
+            "fn main(): int { let x: dbl = 2147483648.0\n @convert(int, x) }",
         ),
         (
             "dbl_to_int_low",
-            "fn main(): int { let x: dbl = -2147483649.0\n int(x) }",
+            "fn main(): int { let x: dbl = -2147483649.0\n @convert(int, x) }",
         ),
         (
             "dbl_to_uint_neg_one",
-            "fn main(): int { let x: dbl = -1.0\n int(uint(x)) }",
+            "fn main(): int { let x: dbl = -1.0\n @convert(int, @convert(uint, x)) }",
         ),
         (
             "dbl_to_uint_high",
-            "fn main(): int { let x: dbl = 4294967296.0\n int(uint(x)) }",
+            "fn main(): int { let x: dbl = 4294967296.0\n @convert(int, @convert(uint, x)) }",
         ),
         (
             "dbl_to_lng_high",
-            "fn main(): int { let x: dbl = 9223372036854775808.0\n int(lng(x)) }",
+            "fn main(): int { let x: dbl = 9223372036854775808.0\n @convert(int, @convert(lng, x)) }",
         ),
         (
             "dbl_to_ulng_neg_one",
-            "fn main(): int { let x: dbl = -1.0\n int(ulng(x)) }",
+            "fn main(): int { let x: dbl = -1.0\n @convert(int, @convert(ulng, x)) }",
         ),
         (
             "dbl_to_ulng_high",
-            "fn main(): int { let x: dbl = 18446744073709551616.0\n int(ulng(x)) }",
+            "fn main(): int { let x: dbl = 18446744073709551616.0\n @convert(int, @convert(ulng, x)) }",
         ),
         (
             "byt_div_zero",
-            "fn main(): int { let a: byt = 10\n let b: byt = 0\n int(a / b) }",
+            "fn main(): int { let a: byt = 10\n let b: byt = 0\n @convert(int, a / b) }",
         ),
         (
             "ulng_rem_zero",
-            "fn main(): int { let a: ulng = 10\n let b: ulng = 0\n int(a % b) }",
+            "fn main(): int { let a: ulng = 10\n let b: ulng = 0\n @convert(int, a % b) }",
         ),
     ];
 
@@ -503,13 +503,13 @@ fn main(): int {
 
     let b1: byt = 200
     let b2: byt = 100
-    if (b1 + b2) == 44 && (b1 + b2) < 100 && (b1 + b2) / 2 == 22 && (b1 * b2) == 32 && int(b1 + b2) == 44 {
+    if (b1 + b2) == 44 && (b1 + b2) < 100 && (b1 + b2) / 2 == 22 && (b1 * b2) == 32 && @convert(int, b1 + b2) == 44 {
         ok += 1
     }
 
     let s1: sht = 20000
     let smin: sht = -32768
-    if (s1 + s1) < 0 && (s1 + s1) / 2 == -12768 && int(-smin) == -32768 {
+    if (s1 + s1) < 0 && (s1 + s1) / 2 == -12768 && @convert(int, -smin) == -32768 {
         ok += 1
     }
 
@@ -585,7 +585,7 @@ fn main(): int {
 
     let pf: flt = 0.0
     let nf: flt = -0.0
-    if flt(1.0) / pf > 0.0 && flt(1.0) / nf < 0.0 { ok += 1 }
+    if @convert(flt, 1.0) / pf > 0.0 && @convert(flt, 1.0) / nf < 0.0 { ok += 1 }
 
     let sf: flt = 1e-45
     let sd: dbl = 5e-324
@@ -593,23 +593,23 @@ fn main(): int {
 
     let umax: uint = 4294967295
     let ulmax: ulng = 18446744073709551615
-    if flt(umax) > 4e9 && dbl(umax) == 4294967295.0 && flt(ulmax) > 1e19 && dbl(ulmax) > 1e19 {
+    if @convert(flt, umax) > 4e9 && @convert(dbl, umax) == 4294967295.0 && @convert(flt, ulmax) > 1e19 && @convert(dbl, ulmax) > 1e19 {
         ok += 1
     }
 
-    if int(flt(-2147483648.0)) == -2147483648 && int(flt(2147483520.0)) == 2147483520 {
+    if @convert(int, @convert(flt, -2147483648.0)) == -2147483648 && @convert(int, @convert(flt, 2147483520.0)) == 2147483520 {
         ok += 1
     }
-    if uint(flt(4294967040.0)) == 4294967040 && uint(flt(-0.5)) == 0 && byt(flt(-0.5)) == 0 && usht(flt(-0.5)) == 0 {
+    if @convert(uint, @convert(flt, 4294967040.0)) == 4294967040 && @convert(uint, @convert(flt, -0.5)) == 0 && @convert(byt, @convert(flt, -0.5)) == 0 && @convert(usht, @convert(flt, -0.5)) == 0 {
         ok += 1
     }
-    if lng(flt(-9223372036854775808.0)) == -9223372036854775808 && lng(flt(9223371487098961920.0)) == 9223371487098961920 {
+    if @convert(lng, @convert(flt, -9223372036854775808.0)) == -9223372036854775808 && @convert(lng, @convert(flt, 9223371487098961920.0)) == 9223371487098961920 {
         ok += 1
     }
-    if ulng(flt(18446742974197923840.0)) == 18446742974197923840 && ulng(flt(-0.5)) == 0 {
+    if @convert(ulng, @convert(flt, 18446742974197923840.0)) == 18446742974197923840 && @convert(ulng, @convert(flt, -0.5)) == 0 {
         ok += 1
     }
-    if lng(9223372036854774784.0) == 9223372036854774784 && ulng(18446744073709549568.0) == 18446744073709549568 {
+    if @convert(lng, 9223372036854774784.0) == 9223372036854774784 && @convert(ulng, 18446744073709549568.0) == 18446744073709549568 {
         ok += 1
     }
 
@@ -652,10 +652,10 @@ fn main(): int {
 
     let pf: flt = 0.0
     let nf: flt = -0.0
-    if flt(1.0) / (-pf) < 0.0 && flt(1.0) / (-nf) > 0.0 { ok += 1 }
-    if flt(1.0) / (nf + pf) > 0.0 && flt(1.0) / (nf + nf) < 0.0 { ok += 1 }
+    if @convert(flt, 1.0) / (-pf) < 0.0 && @convert(flt, 1.0) / (-nf) > 0.0 { ok += 1 }
+    if @convert(flt, 1.0) / (nf + pf) > 0.0 && @convert(flt, 1.0) / (nf + nf) < 0.0 { ok += 1 }
 
-    if int(nz) == 0 && uint(nz) == 0 && byt(nz) == 0 && ulng(nz) == 0 && int(nf) == 0 && uint(nf) == 0 {
+    if @convert(int, nz) == 0 && @convert(uint, nz) == 0 && @convert(byt, nz) == 0 && @convert(ulng, nz) == 0 && @convert(int, nf) == 0 && @convert(uint, nf) == 0 {
         ok += 1
     }
 
@@ -663,8 +663,8 @@ fn main(): int {
     let nan1: dbl = inf - inf
     let nan2: dbl = inf * 0.0
     let nan3: dbl = nan1 + 1.0
-    let nan_f: flt = flt(nan1)
-    let nan_d: dbl = dbl(nan_f)
+    let nan_f: flt = @convert(flt, nan1)
+    let nan_d: dbl = @convert(dbl, nan_f)
     if nan1 != nan1 && nan2 != nan2 && nan3 != nan3 && nan_f != nan_f && nan_d != nan_d {
         ok += 1
     }
@@ -679,13 +679,13 @@ fn main(): int {
 
     let direct_flt: flt = 1.000000059604644830901776231257827021181583404541015625
     let via_dbl: dbl = 1.000000059604644830901776231257827021181583404541015625
-    if direct_flt > 1.0 && flt(via_dbl) == 1.0 {
+    if direct_flt > 1.0 && @convert(flt, via_dbl) == 1.0 {
         ok += 1
     }
 
     let ul_tie: ulng = 9223372586610589696
     let ul_above: ulng = 9223372586610589697
-    if flt(ul_tie) == 9223372036854775808.0 && flt(ul_above) == 9223373136366403584.0 && flt(ul_tie) < flt(ul_above) {
+    if @convert(flt, ul_tie) == 9223372036854775808.0 && @convert(flt, ul_above) == 9223373136366403584.0 && @convert(flt, ul_tie) < @convert(flt, ul_above) {
         ok += 1
     }
 
@@ -693,7 +693,7 @@ fn main(): int {
     let f_u32_hi: flt = 2147483648.0
     let d_3b: dbl = 3000000000.0
     let f_3b: flt = 3000000000.0
-    if uint(d_u32_hi) == 2147483648 && uint(f_u32_hi) == 2147483648 && uint(d_3b) == 3000000000 && uint(f_3b) == 3000000000 {
+    if @convert(uint, d_u32_hi) == 2147483648 && @convert(uint, f_u32_hi) == 2147483648 && @convert(uint, d_3b) == 3000000000 && @convert(uint, f_3b) == 3000000000 {
         ok += 1
     }
 
@@ -781,35 +781,35 @@ fn flt_conversion_and_i64_min_div_rem_edge_case_traps() {
     let cases = [
         (
             "flt_to_int_low_trap",
-            "fn main(): int { let x: flt = -2147483904.0\n int(x) }",
+            "fn main(): int { let x: flt = -2147483904.0\n @convert(int, x) }",
         ),
         (
             "flt_to_int_high_trap",
-            "fn main(): int { let x: flt = 2147483648.0\n int(x) }",
+            "fn main(): int { let x: flt = 2147483648.0\n @convert(int, x) }",
         ),
         (
             "flt_to_uint_high_trap",
-            "fn main(): int { let x: flt = 4294967296.0\n int(uint(x)) }",
+            "fn main(): int { let x: flt = 4294967296.0\n @convert(int, @convert(uint, x)) }",
         ),
         (
             "flt_to_lng_high_trap",
-            "fn main(): int { let x: flt = 9223372036854775808.0\n int(lng(x)) }",
+            "fn main(): int { let x: flt = 9223372036854775808.0\n @convert(int, @convert(lng, x)) }",
         ),
         (
             "flt_to_ulng_high_trap",
-            "fn main(): int { let x: flt = 18446744073709551616.0\n int(ulng(x)) }",
+            "fn main(): int { let x: flt = 18446744073709551616.0\n @convert(int, @convert(ulng, x)) }",
         ),
         (
             "dbl_to_lng_low_trap",
-            "fn main(): int { let x: dbl = -9223372036854777856.0\n int(lng(x)) }",
+            "fn main(): int { let x: dbl = -9223372036854777856.0\n @convert(int, @convert(lng, x)) }",
         ),
         (
             "lng_min_div_neg_one_trap",
-            "fn main(): int { let a: lng = -9223372036854775808\n let b: lng = -1\n int(a / b) }",
+            "fn main(): int { let a: lng = -9223372036854775808\n let b: lng = -1\n @convert(int, a / b) }",
         ),
         (
             "lng_min_rem_neg_one_trap",
-            "fn main(): int { let a: lng = -9223372036854775808\n let b: lng = -1\n int(a % b) }",
+            "fn main(): int { let a: lng = -9223372036854775808\n let b: lng = -1\n @convert(int, a % b) }",
         ),
     ];
 

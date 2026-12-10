@@ -532,13 +532,13 @@ fn main(): int {
     // 1. Subword C returns with dirty upper %eax bits must normalize cleanly.
     let u8_a: byt = c_dirty_u8(305419776, 5)
     let u8_wrap: byt = c_dirty_u8(255, 1)
-    if u8_a != 5 || int(u8_a) != 5 || u8_wrap != 0 || int(u8_wrap) != 0 { ret 1 }
+    if u8_a != 5 || @convert(int, u8_a) != 5 || u8_wrap != 0 || @convert(int, u8_wrap) != 0 { ret 1 }
 
     let i16_neg: sht = c_dirty_i16(305397760, -5)
-    if i16_neg != -5 || int(i16_neg) != -5 || !(i16_neg < 0) { ret 2 }
+    if i16_neg != -5 || @convert(int, i16_neg) != -5 || !(i16_neg < 0) { ret 2 }
 
     let u16_hi: usht = c_dirty_u16(305397760, 50000)
-    if u16_hi != 50000 || int(u16_hi) != 50000 { ret 3 }
+    if u16_hi != 50000 || @convert(int, u16_hi) != 50000 { ret 3 }
 
     let b_t: bln = c_dirty_bool(10, 2)
     let b_f: bln = c_dirty_bool(2, 10)
@@ -587,7 +587,7 @@ fn main(): int {
 
     // 6. UTF-32 `chr` round-trip, local shadowing an extern fn, and diverging arg.
     let smile: chr = c_next_chr('😀')
-    if uint(smile) != 128513 { ret 16 }
+    if @convert(uint, smile) != 128513 { ret 16 }
 
     let shadowed: int = {
         let c_slot: int = c_slot() + 8
