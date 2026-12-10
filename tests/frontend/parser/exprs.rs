@@ -1,4 +1,4 @@
-use brief::syntax::ast::{BinaryOp, ExprKind, Stmt, UnaryOp};
+use brief::syntax::ast::{BinaryOp, BuiltinArg, ExprKind, Stmt, UnaryOp};
 
 use super::parse_source;
 
@@ -156,7 +156,7 @@ fn validates_paired_delimiters() {
         (
             "extra_rbrace",
             "fn main(): int { 1 + 2 } }",
-            "expected `fn`, `extern`, or `type`, found `}`",
+            "expected `fn`, `extern`, `type`, `mod`, or `use`, found `}`",
         ),
         ("missing_lbrace", "fn main(): int 1 }", "expected `{`"),
         (
@@ -222,7 +222,12 @@ fn main(): int {
 
     assert_eq!(program.functions.len(), 2);
     assert_eq!(
-        program.functions[0].return_type.as_ref().unwrap().ty.name,
+        program.functions[0]
+            .return_type
+            .as_ref()
+            .unwrap()
+            .ty
+            .display_name(),
         "bln"
     );
     assert_eq!(
@@ -235,7 +240,7 @@ fn main(): int {
             name, ty, value, ..
         } => {
             assert_eq!(name, "nope");
-            assert_eq!(ty.name, "bln");
+            assert_eq!(ty.display_name(), "bln");
             assert_eq!(value.kind, ExprKind::BoolLit(false));
         }
         other => panic!("expected let stmt, got {other:?}"),
@@ -554,14 +559,14 @@ fn take_all(
     )
     .unwrap();
     let func = &program.functions[0];
-    let param_types: Vec<&str> = func.params.iter().map(|p| p.ty.name.as_str()).collect();
+    let param_types: Vec<String> = func.params.iter().map(|p| p.ty.display_name()).collect();
     assert_eq!(
         param_types,
         vec![
             "byt", "bln", "sht", "usht", "int", "uint", "lng", "ulng", "flt", "dbl", "chr", "str"
         ]
     );
-    assert_eq!(func.return_type.as_ref().unwrap().ty.name, "str");
+    assert_eq!(func.return_type.as_ref().unwrap().ty.display_name(), "str");
     assert_eq!(func.body.stmts.len(), 5);
     assert!(matches!(
         func.body.tail.as_deref().unwrap().kind,
@@ -606,4 +611,149 @@ fn rejects_excessive_nesting_and_allows_flat_chains() {
     }
     flat_sum.push_str(" }");
     parse_source(&flat_sum).expect("flat 200-term sum should parse");
+}
+
+#[test]
+fn parses_compiler_builtins_and_rejects_malformed_syntax() {
+    let program = parse_source(
+        "\
+fn main(): int {
+    let a: ulng = @size(int)
+    let b: ulng = @size(ref Point.t)
+    let c: ulng = @align(p.0)
+    let d: int = @convert(int, a)
+    ref p: Point.t = @cast(Point.t, mem.adr) + 1
+    @trap()
+    d
+}
+",
+    )
+    .unwrap();
+
+    let stmts = &program.functions[0].body.stmts;
+    assert!(matches!(
+        &stmts[0],
+        Stmt::Let { value, .. }
+            if matches!(
+                &value.kind,
+                ExprKind::Builtin { name, args, .. }
+                    if name == "size" && args.len() == 1
+                        && matches!(&args[0], BuiltinArg::Expr(e) if matches!(&e.kind, ExprKind::Ident(n) if n == "int"))
+            )
+    ));
+    assert!(matches!(
+        &stmts[1],
+        Stmt::Let { value, .. }
+            if matches!(
+                &value.kind,
+                ExprKind::Builtin { name, args, .. }
+                    if name == "size" && args.len() == 1
+                        && matches!(&args[0], BuiltinArg::RefType { ty, .. } if ty.display_name() == "Point.t")
+            )
+    ));
+    assert!(matches!(
+        &stmts[2],
+        Stmt::Let { value, .. }
+            if matches!(
+                &value.kind,
+                ExprKind::Builtin { name, args, .. } if name == "align" && args.len() == 1
+            )
+    ));
+    assert!(matches!(
+        &stmts[3],
+        Stmt::Let { value, .. }
+            if matches!(
+                &value.kind,
+                ExprKind::Builtin { name, args, .. } if name == "convert" && args.len() == 2
+            )
+    ));
+    assert!(matches!(
+        &stmts[4],
+        Stmt::Let { is_ref: true, value, .. }
+            if matches!(
+                &value.kind,
+                ExprKind::Binary { op: BinaryOp::Add, lhs, .. }
+                    if matches!(&lhs.kind, ExprKind::Builtin { name, args, .. } if name == "cast" && args.len() == 2)
+            )
+    ));
+    assert!(matches!(
+        &stmts[5],
+        Stmt::Expr(expr)
+            if matches!(&expr.kind, ExprKind::Builtin { name, args, .. } if name == "trap" && args.is_empty())
+    ));
+
+    for (name, src, expected) in [
+        (
+            "bare_at",
+            "fn main(): int { @ }",
+            "expected builtin name, found `}`",
+        ),
+        (
+            "at_integer",
+            "fn main(): int { @123() }",
+            "expected builtin name, found integer `123`",
+        ),
+        (
+            "at_keyword",
+            "fn main(): int { @if() }",
+            "expected builtin name, found `if`",
+        ),
+        (
+            "at_missing_lparen",
+            "fn main(): int { @size }",
+            "expected `(`, found `}`",
+        ),
+        (
+            "at_ref_missing_type",
+            "fn main(): int { @size(ref ) }",
+            "expected type, found `)`",
+        ),
+        (
+            "at_unclosed",
+            "fn main(): int { @size(int }",
+            "expected `)`, found `}`",
+        ),
+        (
+            "scientific_float_after_dot",
+            "fn main(): int { p.0.1e2 }",
+            "expected field name or index, found float `0.1e2`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+
+    // Deeply nested builtin and call argument lists must respect MAX_NESTING_DEPTH.
+    let deep_builtin = format!(
+        "fn main(): int {{ {}1{} }}",
+        "@size(".repeat(200),
+        ")".repeat(200)
+    );
+    let err = parse_source(&deep_builtin).unwrap_err();
+    assert!(err.contains("maximum depth"), "unexpected err: {err}");
+
+    let deep_call = format!(
+        "fn main(): int {{ {}1{} }}",
+        "f(".repeat(200),
+        ")".repeat(200)
+    );
+    let err = parse_source(&deep_call).unwrap_err();
+    assert!(err.contains("maximum depth"), "unexpected err: {err}");
+
+    // Tuple field access immediately before `..` / `..=` must not lex `0..` as a float.
+    parse_source(
+        "\
+type Bounds [ int, int ]
+fn main(): int {
+    let b: Bounds = Bounds[0, 3]
+    for i: int in b.0..b.1 { }
+    for b.0..=b.1 { }
+    0
+}
+",
+    )
+    .expect("tuple index before range operator should parse");
 }

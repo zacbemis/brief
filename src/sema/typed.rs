@@ -88,6 +88,7 @@ pub enum TypedPtrOp {
 pub enum TypedStmt {
     Init {
         local: LocalId,
+        ty: TypeId,
         value: TypedExpr,
     },
     Assign {
@@ -147,6 +148,7 @@ pub enum TypedExprKind {
     BoolLit(bool),
     UnitLit,
     NullLit,
+    Trap,
     Local(LocalId),
     AddrOf(Box<TypedPlace>),
     Deref(Box<TypedExpr>),

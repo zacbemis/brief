@@ -1,7 +1,5 @@
 use crate::diag::{CompileError, Span};
-use crate::syntax::ast::{
-    AssignBase, AssignOp, AssignTarget, Block, Expr, ExprKind, ForKind, RangeBinding, Stmt,
-};
+use crate::syntax::ast::{AssignOp, Block, ExprKind, ForKind, RangeBinding, Stmt};
 use crate::syntax::lexer::TokenKind;
 use crate::syntax::parser::{Parser, describe_token};
 
@@ -64,16 +62,16 @@ impl Parser {
                             ExprKind::Ident(_)
                                 | ExprKind::Call { .. }
                                 | ExprKind::FieldAccess { .. }
+                                | ExprKind::Grouping(_)
                         )
                         && let Some(op) = assign_op(&self.peek().kind)
                     {
-                        let target = expr_to_assign_target(expr)?;
                         self.pos += 1;
                         let value = self.parse_expr()?;
                         self.expect_stmt_boundary()?;
-                        let span = target.span.merge(value.span);
+                        let span = expr.span.merge(value.span);
                         stmts.push(Stmt::Assign {
-                            target,
+                            target: expr,
                             op,
                             value,
                             span,
@@ -213,52 +211,6 @@ impl Parser {
                 ),
                 next.span,
             ))
-        }
-    }
-}
-
-fn expr_to_assign_target(expr: Expr) -> Result<AssignTarget, CompileError> {
-    let full_span = expr.span;
-    let mut fields = Vec::new();
-    let mut cur = expr;
-    loop {
-        match cur.kind {
-            ExprKind::Ident(name) => {
-                fields.reverse();
-                return Ok(AssignTarget {
-                    base: AssignBase::Ident(name, cur.span),
-                    fields,
-                    span: full_span,
-                });
-            }
-            ExprKind::Call {
-                callee,
-                callee_span,
-                args,
-            } => {
-                fields.reverse();
-                return Ok(AssignTarget {
-                    base: AssignBase::Call {
-                        callee,
-                        callee_span,
-                        args,
-                        span: cur.span,
-                    },
-                    fields,
-                    span: full_span,
-                });
-            }
-            ExprKind::FieldAccess {
-                target,
-                field,
-                field_span,
-            } => {
-                fields.push((field, field_span));
-                cur = *target;
-            }
-            _ => {
-                return Err(CompileError::new("invalid assignment target", full_span));
-            }
         }
     }
 }

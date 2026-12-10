@@ -223,12 +223,12 @@ fn lexes_commas_in_params_and_calls() {
 
 #[test]
 fn rejects_unexpected_character() {
-    let source = "fn main(): int { 1 @ 2 }";
+    let source = "fn main(): int { 1 $ 2 }";
     let err = lex(source).unwrap_err();
     let formatted = err.format_with_source("test.brf", source);
     assert!(formatted.contains("test.brf:1:20:"), "got: {formatted}");
     assert!(
-        formatted.contains("unexpected character `@`"),
+        formatted.contains("unexpected character `$`"),
         "got: {formatted}"
     );
 
@@ -624,8 +624,8 @@ fn lexes_line_comments_ref_and_null() {
     assert!(tokens[6].newline_before);
     assert!(!tokens[1].newline_before);
 
-    // `//` does not break `/` or `/=`; `extern` is a keyword while `external` is an ident.
-    let div_tokens: Vec<TokenKind> = lex("a / b\na /= 2\nnullable adr extern external")
+    // `//` does not break `/` or `/=`; `extern` and `mod` are keywords while `external` and `module` are idents.
+    let div_tokens: Vec<TokenKind> = lex("a / b\na /= 2\nnullable adr extern external mod module")
         .unwrap()
         .into_iter()
         .map(|t| t.kind)
@@ -643,6 +643,8 @@ fn lexes_line_comments_ref_and_null() {
             TokenKind::Ident("adr".to_string()),
             TokenKind::Extern,
             TokenKind::Ident("external".to_string()),
+            TokenKind::Mod,
+            TokenKind::Ident("module".to_string()),
             TokenKind::Eof,
         ]
     );
@@ -702,4 +704,68 @@ let x: int = 1 // trailing comment\r\n+ 2 // eof no newline";
         .position(|t| t.kind == TokenKind::Eq)
         .unwrap();
     assert!(nl_tokens[eq_idx].newline_before);
+}
+
+#[test]
+fn lexes_at_builtin_tokens() {
+    let tokens: Vec<TokenKind> = lex("@size(int)\n@trap() @cast(Point.t, p.adr)")
+        .unwrap()
+        .into_iter()
+        .map(|t| t.kind)
+        .collect();
+    assert_eq!(
+        tokens,
+        vec![
+            TokenKind::At,
+            TokenKind::Ident("size".to_string()),
+            TokenKind::LParen,
+            TokenKind::Ident("int".to_string()),
+            TokenKind::RParen,
+            TokenKind::At,
+            TokenKind::Ident("trap".to_string()),
+            TokenKind::LParen,
+            TokenKind::RParen,
+            TokenKind::At,
+            TokenKind::Ident("cast".to_string()),
+            TokenKind::LParen,
+            TokenKind::Ident("Point".to_string()),
+            TokenKind::Dot,
+            TokenKind::Ident("t".to_string()),
+            TokenKind::Comma,
+            TokenKind::Ident("p".to_string()),
+            TokenKind::Dot,
+            TokenKind::Ident("adr".to_string()),
+            TokenKind::RParen,
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
+fn lexes_use_and_as_keywords() {
+    let tokens: Vec<TokenKind> = lex("use std.memory as mem\nuse a.b.NestedModule as D")
+        .unwrap()
+        .into_iter()
+        .map(|t| t.kind)
+        .collect();
+    assert_eq!(
+        tokens,
+        vec![
+            TokenKind::Use,
+            TokenKind::Ident("std".to_string()),
+            TokenKind::Dot,
+            TokenKind::Ident("memory".to_string()),
+            TokenKind::As,
+            TokenKind::Ident("mem".to_string()),
+            TokenKind::Use,
+            TokenKind::Ident("a".to_string()),
+            TokenKind::Dot,
+            TokenKind::Ident("b".to_string()),
+            TokenKind::Dot,
+            TokenKind::Ident("NestedModule".to_string()),
+            TokenKind::As,
+            TokenKind::Ident("D".to_string()),
+            TokenKind::Eof,
+        ]
+    );
 }

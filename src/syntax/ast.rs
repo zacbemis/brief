@@ -1,10 +1,58 @@
+use std::fmt;
+
 use crate::diag::Span;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
+    pub uses: Vec<UseDecl>,
+    pub modules: Vec<ModuleDecl>,
     pub types: Vec<TypeDecl>,
     pub extern_functions: Vec<ExternFunction>,
     pub functions: Vec<Function>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UseDecl {
+    pub path: Path,
+    pub alias: Option<(String, Span)>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModuleDecl {
+    pub name: String,
+    pub name_span: Span,
+    pub uses: Vec<UseDecl>,
+    pub modules: Vec<ModuleDecl>,
+    pub types: Vec<TypeDecl>,
+    pub extern_functions: Vec<ExternFunction>,
+    pub functions: Vec<Function>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathSegment {
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Path {
+    pub segments: Vec<PathSegment>,
+    pub span: Span,
+}
+
+impl Path {
+    pub fn display_name(&self) -> String {
+        let mut out = String::new();
+        for (idx, seg) in self.segments.iter().enumerate() {
+            if idx > 0 {
+                out.push('.');
+            }
+            out.push_str(&seg.name);
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,10 +66,30 @@ pub struct TypeDecl {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldDecl {
     pub is_ref: bool,
-    pub name: String,
-    pub name_span: Span,
+    pub name: Option<(String, Span)>,
     pub ty: TypeName,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldKey {
+    Named(String),
+    Index(u64),
+}
+
+impl FieldKey {
+    pub fn is_adr(&self) -> bool {
+        matches!(self, Self::Named(name) if name == "adr")
+    }
+}
+
+impl fmt::Display for FieldKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Named(name) => f.write_str(name),
+            Self::Index(index) => write!(f, "{index}"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,9 +127,24 @@ pub struct Function {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TypeNameKind {
+    Unit,
+    Path(Path),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeName {
-    pub name: String,
+    pub kind: TypeNameKind,
     pub span: Span,
+}
+
+impl TypeName {
+    pub fn display_name(&self) -> String {
+        match &self.kind {
+            TypeNameKind::Unit => "[]".to_string(),
+            TypeNameKind::Path(path) => path.display_name(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,24 +184,6 @@ pub enum ForKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AssignBase {
-    Ident(String, Span),
-    Call {
-        callee: String,
-        callee_span: Span,
-        args: Vec<Expr>,
-        span: Span,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AssignTarget {
-    pub base: AssignBase,
-    pub fields: Vec<(String, Span)>,
-    pub span: Span,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stmt {
     Let {
         is_ref: bool,
@@ -129,7 +194,7 @@ pub enum Stmt {
         span: Span,
     },
     Assign {
-        target: AssignTarget,
+        target: Expr,
         op: AssignOp,
         value: Expr,
         span: Span,
@@ -177,6 +242,21 @@ pub enum BinaryOp {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BuiltinArg {
+    Expr(Expr),
+    RefType { ty: TypeName, span: Span },
+}
+
+impl BuiltinArg {
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Expr(expr) => expr.span,
+            Self::RefType { span, .. } => *span,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
@@ -192,19 +272,22 @@ pub enum ExprKind {
     UnitLit,
     NullLit,
     Ident(String),
+    Builtin {
+        name: String,
+        name_span: Span,
+        args: Vec<BuiltinArg>,
+    },
     Call {
-        callee: String,
-        callee_span: Span,
+        callee: Path,
         args: Vec<Expr>,
     },
     StructLit {
-        name: String,
-        name_span: Span,
+        path: Path,
         args: Vec<Expr>,
     },
     FieldAccess {
         target: Box<Expr>,
-        field: String,
+        field: FieldKey,
         field_span: Span,
     },
     Unary {

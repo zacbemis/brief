@@ -1,16 +1,19 @@
+use std::env;
 use std::ffi::OsStr;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 pub fn compile_to_executable(qbe_ir: &str, output: &Path) -> Result<(), String> {
+    let qbe_bin = env::var("QBE").unwrap_or_else(|_| "qbe".to_string());
     let qbe_output = run_piped_command(
-        "qbe",
+        &qbe_bin,
         &[],
         qbe_ir.as_bytes(),
         Some("install QBE and ensure it is in PATH"),
     )?;
 
+    let cc_bin = env::var("CC").unwrap_or_else(|_| "cc".to_string());
     let safe_output = safe_cc_output_path(output);
     let cc_args = [
         OsStr::new("-x"),
@@ -19,7 +22,7 @@ pub fn compile_to_executable(qbe_ir: &str, output: &Path) -> Result<(), String> 
         OsStr::new("-o"),
         safe_output.as_os_str(),
     ];
-    let _ = run_piped_command("cc", &cc_args, &qbe_output.stdout, None)?;
+    let _ = run_piped_command(&cc_bin, &cc_args, &qbe_output.stdout, None)?;
 
     Ok(())
 }

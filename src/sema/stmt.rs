@@ -1,10 +1,12 @@
 use crate::diag::CompileError;
 use crate::sema::Checker;
+use crate::sema::expr::{block_tail_is_null, is_null_expr};
+use crate::sema::place::unwrap_grouping;
 use crate::sema::scope::FunctionScope;
 use crate::sema::typed::{
     TypedAssignOp, TypedBlock, TypedExpr, TypedExprKind, TypedForKind, TypedStmt,
 };
-use crate::syntax::ast::{AssignOp, AssignTarget, Block, Expr, ExprKind, ForKind, Stmt};
+use crate::syntax::ast::{AssignOp, Block, Expr, ExprKind, ForKind, Stmt};
 use crate::types::TypeId;
 
 impl Checker<'_> {
@@ -74,23 +76,130 @@ impl Checker<'_> {
         reachable: bool,
     ) -> Result<TypedExpr, CompileError> {
         // Discarded expressions (statement lines and `for`-loop body tails) must not
-        // auto-dereference `ref` calls or `ref` locals, since the target pointer may be `null`.
+        // auto-dereference `ref` values, since the target pointer may be `null`.
         match &expr.kind {
-            ExprKind::Call {
-                callee,
-                callee_span,
-                args,
-            } => self.check_call_raw(fn_scope, callee, *callee_span, args, expr.span, reachable),
+            ExprKind::Call { callee, args } => {
+                self.check_call_raw(fn_scope, callee, args, expr.span, reachable)
+            }
             ExprKind::Ident(name) => {
-                let (id, ty) = fn_scope.resolve_local(name, expr.span)?;
+                let (id, ty) = self.resolve_local_or_module_err(fn_scope, name, expr.span)?;
                 Ok(TypedExpr {
                     kind: TypedExprKind::Local(id),
                     ty,
                 })
             }
+            ExprKind::FieldAccess {
+                target,
+                field,
+                field_span,
+            } if !field.is_adr() => {
+                let typed_target = self.check_expr(fn_scope, target, None, reachable)?;
+                let (field_ty, offset) =
+                    self.lookup_struct_field(typed_target.ty, field, *field_span)?;
+                Ok(TypedExpr {
+                    kind: TypedExprKind::FieldAccess {
+                        target: Box::new(typed_target),
+                        offset,
+                    },
+                    ty: field_ty,
+                })
+            }
             ExprKind::Grouping(inner) => self.check_discarded_expr(fn_scope, inner, reachable),
+            ExprKind::Block(block) => {
+                let typed = self.check_discarded_block(fn_scope, block, reachable)?;
+                let ty = typed.ty;
+                Ok(TypedExpr {
+                    kind: TypedExprKind::Block(typed),
+                    ty,
+                })
+            }
+            ExprKind::If {
+                condition,
+                then_branch,
+                else_branch: Some(else_expr),
+            } => {
+                self.check_discarded_if_else(fn_scope, condition, then_branch, else_expr, reachable)
+            }
             _ => self.check_expr(fn_scope, expr, None, reachable),
         }
+    }
+
+    fn check_discarded_if_else(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        condition: &Expr,
+        then_branch: &Block,
+        else_expr: &Expr,
+        reachable: bool,
+    ) -> Result<TypedExpr, CompileError> {
+        let typed_cond = self.check_expr(fn_scope, condition, Some(TypeId::BLN), reachable)?;
+        self.expect_type(typed_cond.ty, TypeId::BLN, condition.span)?;
+        let cond_diverges = typed_cond.ty == TypeId::NEVER;
+        let branch_reachable = reachable && !cond_diverges;
+
+        let (mut typed_then, mut typed_else) = if (fn_scope
+            .block_tail_is_untyped_numeric(then_branch)
+            && !expr_or_block_is_untyped_numeric(fn_scope, else_expr))
+            || (block_tail_is_null(then_branch) && !expr_or_block_is_null(else_expr))
+        {
+            let e = self.check_discarded_expr(fn_scope, else_expr, branch_reachable)?;
+            let hint = (e.ty != TypeId::NEVER).then_some(e.ty);
+            let t = self.check_block(fn_scope, then_branch, hint, branch_reachable)?;
+            (t, e)
+        } else {
+            let t = self.check_discarded_block(fn_scope, then_branch, branch_reachable)?;
+            let e = if expr_or_block_is_null(else_expr)
+                || expr_or_block_is_untyped_numeric(fn_scope, else_expr)
+            {
+                let hint = (t.ty != TypeId::NEVER).then_some(t.ty);
+                self.check_expr(fn_scope, else_expr, hint, branch_reachable)?
+            } else {
+                self.check_discarded_expr(fn_scope, else_expr, branch_reachable)?
+            };
+            (t, e)
+        };
+
+        // If one branch is `ref T` and the other is `T` (e.g. `if c { r } else { 1 }`),
+        // dereference the `ref` branch so value-level unification still succeeds.
+        if typed_then.ty != typed_else.ty
+            && typed_then.ty != TypeId::NEVER
+            && typed_else.ty != TypeId::NEVER
+        {
+            if self.types.as_ref(typed_then.ty) == Some(typed_else.ty)
+                && let Some(tail) = typed_then.tail.take()
+            {
+                let deref_ty = typed_else.ty;
+                typed_then.tail = Some(Box::new(TypedExpr {
+                    kind: TypedExprKind::Deref(tail),
+                    ty: deref_ty,
+                }));
+                typed_then.ty = deref_ty;
+            } else if self.types.as_ref(typed_else.ty) == Some(typed_then.ty) {
+                let deref_ty = typed_then.ty;
+                typed_else = TypedExpr {
+                    kind: TypedExprKind::Deref(Box::new(typed_else)),
+                    ty: deref_ty,
+                };
+            }
+        }
+
+        let ty = if typed_then.ty == TypeId::NEVER {
+            typed_else.ty
+        } else if typed_else.ty == TypeId::NEVER {
+            typed_then.ty
+        } else {
+            self.expect_type(typed_else.ty, typed_then.ty, else_expr.span)?;
+            typed_then.ty
+        };
+        let ty = if cond_diverges { TypeId::NEVER } else { ty };
+        Ok(TypedExpr {
+            kind: TypedExprKind::If {
+                condition: Box::new(typed_cond),
+                then_branch: typed_then,
+                else_branch: Some(Box::new(typed_else)),
+            },
+            ty,
+        })
     }
 
     pub(super) fn check_block_body(
@@ -143,7 +252,7 @@ impl Checker<'_> {
                 value,
                 ..
             } => {
-                let inner_ty = self.resolve_type(ty)?;
+                let inner_ty = self.resolve_type(fn_scope.scope, ty)?;
                 let declared_ty = if *is_ref {
                     self.require_ref_pointee(inner_ty, ty.span)?;
                     self.types.ref_of(inner_ty)
@@ -159,6 +268,7 @@ impl Checker<'_> {
                 Ok((
                     TypedStmt::Init {
                         local,
+                        ty: declared_ty,
                         value: typed_value,
                     },
                     diverges,
@@ -205,7 +315,7 @@ impl Checker<'_> {
                 } => {
                     let (typed_start, typed_end, loop_ty, bounds_diverge) = match binding {
                         Some(binding) => {
-                            let declared_ty = self.resolve_type(&binding.ty)?;
+                            let declared_ty = self.resolve_type(fn_scope.scope, &binding.ty)?;
                             let declared_type = self.types.get(declared_ty);
                             if !declared_type.is_int() {
                                 return Err(CompileError::new(
@@ -366,32 +476,21 @@ impl Checker<'_> {
     fn check_assign_stmt(
         &mut self,
         fn_scope: &mut FunctionScope,
-        target: &AssignTarget,
+        target: &Expr,
         op: AssignOp,
         value: &Expr,
         reachable: bool,
     ) -> Result<(TypedStmt, bool), CompileError> {
-        let is_adr_assign = target.fields.last().is_some_and(|(name, _)| name == "adr");
-
-        if is_adr_assign {
-            let (_, adr_span) = target.fields.last().unwrap();
-            let base_fields = &target.fields[..target.fields.len() - 1];
-            for (name, span) in base_fields {
-                if name == "adr" {
-                    return Err(CompileError::new(
-                        "cannot access field on an address",
-                        *span,
-                    ));
-                }
-            }
-
-            let ref_slot_place = self.check_ref_slot_place(
-                fn_scope,
-                &target.base,
-                base_fields,
-                *adr_span,
-                reachable,
-            )?;
+        let unwrapped = unwrap_grouping(target);
+        if let ExprKind::FieldAccess {
+            target: base,
+            field,
+            field_span: adr_span,
+        } = &unwrapped.kind
+            && field.is_adr()
+        {
+            reject_inner_adr_in_assign(base)?;
+            let ref_slot_place = self.check_ref_slot_place(fn_scope, base, *adr_span, reachable)?;
             let inner_ty = self
                 .types
                 .as_ref(ref_slot_place.ty)
@@ -466,22 +565,8 @@ impl Checker<'_> {
             }
         }
 
-        for (name, span) in &target.fields {
-            if name == "adr" {
-                return Err(CompileError::new(
-                    "cannot access field on an address",
-                    *span,
-                ));
-            }
-        }
-
-        let target_place = self.check_assign_value_place(
-            fn_scope,
-            &target.base,
-            &target.fields,
-            target.span,
-            reachable,
-        )?;
+        reject_inner_adr_in_assign(target)?;
+        let target_place = self.check_assign_value_place(fn_scope, target, reachable)?;
         let target_ty = target_place.ty;
 
         let typed_value = self.check_expr(fn_scope, value, Some(target_ty), reachable)?;
@@ -532,5 +617,41 @@ impl Checker<'_> {
             },
             diverges,
         ))
+    }
+}
+
+fn expr_or_block_is_null(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Block(block) => block_tail_is_null(block),
+        _ => is_null_expr(expr),
+    }
+}
+
+fn expr_or_block_is_untyped_numeric(fn_scope: &mut FunctionScope, expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Block(block) => fn_scope.block_tail_is_untyped_numeric(block),
+        _ => fn_scope.is_untyped_numeric(expr),
+    }
+}
+
+fn reject_inner_adr_in_assign(mut expr: &Expr) -> Result<(), CompileError> {
+    loop {
+        match &expr.kind {
+            ExprKind::Grouping(inner) => expr = inner,
+            ExprKind::FieldAccess {
+                target,
+                field,
+                field_span,
+            } => {
+                if field.is_adr() {
+                    return Err(CompileError::new(
+                        "cannot access field on an address",
+                        *field_span,
+                    ));
+                }
+                expr = target;
+            }
+            _ => return Ok(()),
+        }
     }
 }

@@ -306,3 +306,205 @@ fn main(): int {
         42
     );
 }
+
+#[test]
+fn unnamed_record_fields_nested_refs_mixed_and_modules() {
+    assert_eq!(
+        compile_source_and_run(
+            "unnamed_record_fields",
+            "\
+type Pair [
+    int
+    int
+]
+
+type Deep [
+    Pair
+    Pair
+]
+
+type TripleDeep [
+    Deep
+    int
+]
+
+type Mixed [
+    tag: int
+    int
+    ref int
+]
+
+type RefPair [
+    ref int
+    ref int
+]
+
+type Node [
+    int
+    ref Node
+]
+
+mod TupleMod {
+    type t [
+        int
+        Pair
+    ]
+
+    fn make(a: int, b: int, c: int): t {
+        t[a, Pair[b, c]]
+    }
+
+    fn pick(ref a: t, ref b: t): ref t {
+        if a.0 >= b.0 { a } else { b }
+    }
+}
+
+extern fn memcpy(ref dst: Pair, ref src: Pair, n: ulng): ref Pair
+
+fn bump(ref x: int) {
+    x += 5
+}
+
+fn first_ref(ref p: Pair): ref int {
+    p.0
+}
+
+fn main(): int {
+    // 1. Basic unnamed record from docs/examples/base.brf.
+    let p: Pair = Pair[10, 20]
+    if p.0 + p.1 != 30 { ret 1 }
+
+    // 2. Chained positional access (2-deep `d.0.1` and 3-deep `t.0.1.0`) and mutation.
+    let d: Deep = Deep[Pair[1, 2], Pair[3, 4]]
+    let td: TripleDeep = TripleDeep[d, 5]
+    if d.0.0 + d.0.1 + d.1.0 + d.1.1 != 10 { ret 2 }
+    if td.0.0.1 + td.0.1.0 + td.1 != 10 { ret 3 }
+    td.0.1.0 = 30
+    td.0.0.1 += 8
+    if td.0.1.0 != 30 || td.0.0.1 != 10 { ret 4 }
+
+    // 3. Passing & returning `ref` to unnamed fields, unary precedence, temporary access, range loop.
+    bump(p.0)
+    first_ref(p) += 1
+    if p.0 != 16 || -p.0 != -16 || Pair[7, 9].1 != 9 { ret 5 }
+
+    let range_sum: int = 0
+    let bounds: Pair = Pair[1, 5]
+    for i: int in bounds.0..bounds.1 {
+        range_sum += i
+    }
+    if range_sum != 10 { ret 6 }
+
+    // 4. Unnamed `ref` fields: read, write, `.adr`, and rebinding.
+    let a: int = 100
+    let b: int = 200
+    let rp: RefPair = RefPair[a, b]
+    rp.0 += 7
+    rp.1 += 3
+    if a != 107 || b != 203 || rp.0.adr != a.adr { ret 7 }
+    rp.0.adr = b.adr
+    rp.0 += 10
+    if b != 213 || a != 107 { ret 8 }
+
+    // 5. Mixed named + unnamed record fields.
+    let m: Mixed = Mixed[10, 20, a]
+    m.1 += 5
+    m.2 += 3
+    if m.tag != 10 || m.1 != 25 || a != 110 { ret 9 }
+
+    // 6. Recursive unnamed `ref` record (linked list).
+    let n2: Node = Node[12, null]
+    let n1: Node = Node[30, n2]
+    if n1.0 + n1.1.0 != 42 { ret 10 }
+
+    // 7. Module-qualified unnamed record & `ref`-returning call assignment target.
+    let w1: TupleMod.t = TupleMod.make(5, 6, 7)
+    let w2: TupleMod.t = TupleMod.make(2, 3, 4)
+    TupleMod.pick(w1, w2).1.0 += 10
+    if w1.1.0 != 16 || w2.1.0 != 3 { ret 11 }
+
+    // 8. Extern FFI with `ref Pair`.
+    let src: Pair = Pair[40, 2]
+    let dst: Pair = Pair[0, 0]
+    memcpy(dst, src, 8)
+    if dst.0 + dst.1 != 42 { ret 12 }
+
+    0
+}
+",
+        ),
+        0
+    );
+}
+
+#[test]
+fn unnamed_field_deep_chains_ranges_temporaries_and_zst() {
+    assert_eq!(
+        compile_source_and_run(
+            "unnamed_field_edge_cases",
+            "\
+type Empty []
+type L4 [ int, int, int, int ]
+type L3 [ int, int, L4 ]
+type L2 [ int, L3 ]
+type L1 [ L2 ]
+type NamedWrap [ inner: L2 ]
+type ZstTuple [ [], int, Empty, byt ]
+type Link [ int, ref Link ]
+
+fn make_pair(a: int, b: int): L4 {
+    L4[a, b, a + b, b - a]
+}
+
+fn main(): int {
+    // 4-level chained positional access (`p.0.1.2.3`) and mutation.
+    let deep: L1 = L1[L2[1, L3[2, 3, L4[10, 20, 30, 40]]]]
+    if deep.0.1.2.3 != 40 { ret 1 }
+    deep.0.1.2.3 += 2
+    if deep.0.1.2.3 != 42 { ret 2 }
+
+    // Mixed named -> chained positional access (`w.inner.1.2.0`).
+    let nw: NamedWrap = NamedWrap[L2[5, L3[6, 7, L4[11, 22, 33, 44]]]]
+    if nw.inner.1.2.0 != 11 { ret 3 }
+
+    // Positional field access directly before `..` and `..=` range operators.
+    let bounds: L4 = L4[1, 5, 2, 4]
+    let sum: int = 0
+    for i: int in bounds.0..bounds.1 {
+        sum += i
+    }
+    // 1 + 2 + 3 + 4 = 10
+    if sum != 10 { ret 4 }
+    let hits: int = 0
+    for bounds.2..=bounds.3 {
+        hits += 1
+    }
+    // 2, 3, 4 -> 3 iterations
+    if hits != 3 { ret 5 }
+
+    // Positional access on temporary struct literal and function call return.
+    if L4[7, 8, 9, 10].2 != 9 || make_pair(3, 9).3 != 6 { ret 6 }
+
+    // 3-node unnamed `ref` linked list (`n1.1.1.0` lexes `1.1` then `.0`) and rebinding.
+    let n3: Link = Link[20, null]
+    let n2: Link = Link[12, n3]
+    let n1: Link = Link[10, n2]
+    if n1.0 + n1.1.0 + n1.1.1.0 != 42 { ret 7 }
+    n1.1.adr = n3.adr
+    if n1.1.0 != 20 { ret 8 }
+
+    // Zero-sized unnamed fields can be read and assigned without corrupting adjacent fields.
+    let z: ZstTuple = ZstTuple[[], 100, Empty[], 7]
+    let u: [] = z.0
+    let e: Empty = z.2
+    z.0 = u
+    z.2 = e
+    if z.1 != 100 || z.3 != 7 { ret 9 }
+
+    0
+}
+",
+        ),
+        0
+    );
+}

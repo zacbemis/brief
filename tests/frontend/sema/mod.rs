@@ -1,5 +1,8 @@
 mod basics;
+mod builtins;
 mod control_flow;
+mod modules;
+mod multifile;
 mod pointers;
 mod structs;
 mod types_and_ops;

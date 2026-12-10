@@ -1,4 +1,4 @@
-use brief::syntax::ast::{AssignBase, AssignOp, BinaryOp, ExprKind, Stmt, UnaryOp};
+use brief::syntax::ast::{AssignOp, BinaryOp, Expr, ExprKind, FieldKey, Stmt, UnaryOp};
 
 use super::parse_source;
 
@@ -67,7 +67,7 @@ fn main() {
     assert!(program.functions[1].return_type.is_none());
     assert!(matches!(
         &program.functions[1].body.tail.as_deref().unwrap().kind,
-        ExprKind::Call { callee, args, .. } if callee == "add" && args.len() == 2
+        ExprKind::Call { callee, args } if callee.display_name() == "add" && args.len() == 2
     ));
 
     // A `(` on a new line after an identifier must NOT be parsed as a function call.
@@ -192,8 +192,8 @@ fn sum(self: Point): int {
     let new_tail = program.functions[0].body.tail.as_deref().unwrap();
     assert!(matches!(
         &new_tail.kind,
-        ExprKind::StructLit { name, args, .. }
-            if name == "Point"
+        ExprKind::StructLit { path, args }
+            if path.display_name() == "Point"
                 && args.len() == 2
                 && matches!(args[1].kind, ExprKind::Unary { op: UnaryOp::Neg, .. })
     ));
@@ -203,16 +203,22 @@ fn sum(self: Point): int {
     assert!(matches!(
         &sum_body.stmts[1],
         Stmt::Assign { target, op: AssignOp::Assign, .. }
-            if matches!(&target.base, AssignBase::Ident(name, _) if name == "p")
-                && target.fields.len() == 1
-                && target.fields[0].0 == "x"
+            if matches!(
+                &target.kind,
+                ExprKind::FieldAccess { target: base, field, .. }
+                    if matches!(&base.kind, ExprKind::Ident(name) if name == "p")
+                        && *field == FieldKey::Named("x".to_string())
+            )
     ));
     assert!(matches!(
         &sum_body.stmts[2],
         Stmt::Assign { target, op: AssignOp::Add, .. }
-            if matches!(&target.base, AssignBase::Ident(name, _) if name == "p")
-                && target.fields.len() == 1
-                && target.fields[0].0 == "y"
+            if matches!(
+                &target.kind,
+                ExprKind::FieldAccess { target: base, field, .. }
+                    if matches!(&base.kind, ExprKind::Ident(name) if name == "p")
+                        && *field == FieldKey::Named("y".to_string())
+            )
     ));
     assert!(matches!(
         &sum_body.tail.as_deref().unwrap().kind,
@@ -223,7 +229,7 @@ fn sum(self: Point): int {
         } if matches!(
             &lhs.kind,
             ExprKind::Unary { op: UnaryOp::Neg, operand }
-                if matches!(&operand.kind, ExprKind::FieldAccess { field, .. } if field == "x")
+                if matches!(&operand.kind, ExprKind::FieldAccess { field: FieldKey::Named(name), .. } if name == "x")
         )
     ));
 
@@ -248,7 +254,7 @@ fn rejects_malformed_struct_and_dot_syntax() {
         (
             "trailing_dot_float",
             "fn main(): int { 1. }",
-            "expected field name",
+            "expected field name or index",
         ),
         (
             "leading_dot_float",
@@ -256,13 +262,28 @@ fn rejects_malformed_struct_and_dot_syntax() {
             "expected expression, found `.`",
         ),
         (
-            "dot_after_exponent",
-            "fn main(): int { 1e2.3 }",
-            "expected field name",
+            "exponent_as_field_index",
+            "fn main(): int { p.0e1 }",
+            "expected field name or index, found float `0e1`",
+        ),
+        (
+            "chained_exponent_as_field_index",
+            "fn main(): int { p.0.1e2 }",
+            "expected field name or index, found float `0.1e2`",
+        ),
+        (
+            "overflowing_chained_field_index",
+            "fn main(): int { p.99999999999999999999999.0 }",
+            "field index `99999999999999999999999` out of range",
         ),
         (
             "missing_type_field_sep",
             "type Point[x: int y: int]",
+            "expected `,`, newline, or `]`",
+        ),
+        (
+            "missing_unnamed_field_sep",
+            "type Pair[int int]",
             "expected `,`, newline, or `]`",
         ),
         (
@@ -274,16 +295,6 @@ fn rejects_malformed_struct_and_dot_syntax() {
             "missing_ctor_arg_sep",
             "fn main(): int { Point[1 2].x }",
             "expected `,`, newline, or `]`",
-        ),
-        (
-            "assign_to_temp_field",
-            "fn main(): int { Point[1, 2].x = 3\n 0 }",
-            "invalid assignment target",
-        ),
-        (
-            "assign_to_grouped_field",
-            "fn main(): int { (p).x = 3\n 0 }",
-            "invalid assignment target",
         ),
         (
             "type_as_var_name",
@@ -327,14 +338,20 @@ fn main(): int {
     .unwrap();
 
     assert!(program.types[0].fields[0].is_ref);
-    assert_eq!(program.types[0].fields[0].name, "value");
+    assert_eq!(
+        program.types[0].fields[0]
+            .name
+            .as_ref()
+            .map(|(n, _)| n.as_str()),
+        Some("value")
+    );
 
     let pick = &program.functions[0];
     assert!(pick.params[0].is_ref);
     assert!(pick.params[1].is_ref);
     let ret = pick.return_type.as_ref().unwrap();
     assert!(ret.is_ref);
-    assert_eq!(ret.ty.name, "int");
+    assert_eq!(ret.ty.display_name(), "int");
 
     let main_stmts = &program.functions[1].body.stmts;
     assert!(matches!(
@@ -345,15 +362,17 @@ fn main(): int {
     assert!(matches!(
         &main_stmts[2],
         Stmt::Assign { target, op: AssignOp::Assign, .. }
-            if matches!(&target.base, AssignBase::Ident(n, _) if n == "r")
-                && target.fields.len() == 1
-                && target.fields[0].0 == "adr"
+            if matches!(
+                &target.kind,
+                ExprKind::FieldAccess { target: base, field, .. }
+                    if matches!(&base.kind, ExprKind::Ident(n) if n == "r")
+                        && *field == FieldKey::Named("adr".to_string())
+            )
     ));
     assert!(matches!(
         &main_stmts[3],
         Stmt::Assign { target, op: AssignOp::Add, .. }
-            if matches!(&target.base, AssignBase::Call { callee, .. } if callee == "pick")
-                && target.fields.is_empty()
+            if matches!(&target.kind, ExprKind::Call { callee, .. } if callee.display_name() == "pick")
     ));
 
     for (name, src, expected) in [
@@ -404,10 +423,10 @@ fn main(): int {
     assert_eq!(malloc.params.len(), 1);
     assert!(!malloc.params[0].is_ref);
     assert_eq!(malloc.params[0].name, "size");
-    assert_eq!(malloc.params[0].ty.name, "ulng");
+    assert_eq!(malloc.params[0].ty.display_name(), "ulng");
     let malloc_ret = malloc.return_type.as_ref().unwrap();
     assert!(malloc_ret.is_ref);
-    assert_eq!(malloc_ret.ty.name, "byt");
+    assert_eq!(malloc_ret.ty.display_name(), "byt");
 
     let free = &program.extern_functions[1];
     assert_eq!(free.name, "free");
@@ -416,7 +435,7 @@ fn main(): int {
     assert!(free.return_type.is_none());
 
     let noop = &program.extern_functions[2];
-    assert_eq!(noop.return_type.as_ref().unwrap().ty.name, "[]");
+    assert_eq!(noop.return_type.as_ref().unwrap().ty.display_name(), "[]");
 
     for (name, src, expected) in [
         (
@@ -443,6 +462,393 @@ fn main(): int {
             "extern_as_var_name",
             "fn main(): int { let extern: int = 1\n 0 }",
             "expected variable name, found `extern`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn parses_modules_nested_and_qualified_paths() {
+    let program = parse_source(
+        "\
+mod Empty {}
+
+mod Outer {
+    mod Inner {
+        type t [
+            val: int
+        ]
+
+        extern fn abs(n: int): int
+
+        fn make(v: int): t {
+            t[abs(v)]
+        }
+    }
+
+    fn pick(ref a: Inner.t, ref b: Inner.t): ref Inner.t {
+        a
+    }
+}
+
+fn main(): int {
+    let a: Outer.Inner.t = Outer.Inner.make(-5)
+    let b: Outer.Inner.t = Outer.Inner.t[10]
+    Outer.pick(a, b) = Outer.Inner.t[20]
+    Outer.pick(a, b).val += 1
+    let x: int = Outer.Inner.make(1).val + Outer.Inner.t[2].val
+    a.val
+    (1 + 2)
+    a.val
+    []
+    x
+}
+",
+    )
+    .unwrap();
+
+    assert_eq!(program.modules.len(), 2);
+    assert_eq!(program.modules[0].name, "Empty");
+    assert!(program.modules[0].modules.is_empty());
+    assert!(program.modules[0].types.is_empty());
+    assert!(program.modules[0].functions.is_empty());
+
+    let outer = &program.modules[1];
+    assert_eq!(outer.name, "Outer");
+    assert_eq!(outer.modules.len(), 1);
+    assert_eq!(outer.functions.len(), 1);
+    assert_eq!(outer.functions[0].params[0].ty.display_name(), "Inner.t");
+    assert_eq!(
+        outer.functions[0]
+            .return_type
+            .as_ref()
+            .unwrap()
+            .ty
+            .display_name(),
+        "Inner.t"
+    );
+
+    let inner = &outer.modules[0];
+    assert_eq!(inner.name, "Inner");
+    assert_eq!(inner.types.len(), 1);
+    assert_eq!(inner.extern_functions.len(), 1);
+    assert_eq!(inner.functions.len(), 1);
+
+    let main_stmts = &program.functions[0].body.stmts;
+    assert!(matches!(
+        &main_stmts[0],
+        Stmt::Let { ty, value, .. }
+            if ty.display_name() == "Outer.Inner.t"
+                && matches!(&value.kind, ExprKind::Call { callee, args } if callee.display_name() == "Outer.Inner.make" && args.len() == 1)
+    ));
+    assert!(matches!(
+        &main_stmts[1],
+        Stmt::Let { ty, value, .. }
+            if ty.display_name() == "Outer.Inner.t"
+                && matches!(&value.kind, ExprKind::StructLit { path, args } if path.display_name() == "Outer.Inner.t" && args.len() == 1)
+    ));
+    assert!(matches!(
+        &main_stmts[2],
+        Stmt::Assign { target, op: AssignOp::Assign, .. }
+            if matches!(&target.kind, ExprKind::Call { callee, .. } if callee.display_name() == "Outer.pick")
+    ));
+    assert!(matches!(
+        &main_stmts[3],
+        Stmt::Assign { target, op: AssignOp::Add, .. }
+            if matches!(
+                &target.kind,
+                ExprKind::FieldAccess { target: base, field, .. }
+                    if matches!(&base.kind, ExprKind::Call { callee, .. } if callee.display_name() == "Outer.pick")
+                        && *field == FieldKey::Named("val".to_string())
+            )
+    ));
+    // Newline-separated `a.val\n(1 + 2)` and `a.val\n[]` stay separate statements.
+    assert!(matches!(
+        &main_stmts[5],
+        Stmt::Expr(Expr {
+            kind: ExprKind::FieldAccess {
+                field: FieldKey::Named(name),
+                ..
+            },
+            ..
+        }) if name == "val"
+    ));
+    assert!(matches!(
+        &main_stmts[6],
+        Stmt::Expr(Expr {
+            kind: ExprKind::Grouping(_),
+            ..
+        })
+    ));
+    assert!(matches!(
+        &main_stmts[8],
+        Stmt::Expr(Expr {
+            kind: ExprKind::UnitLit,
+            ..
+        })
+    ));
+
+    for (name, src, expected) in [
+        (
+            "mod_missing_name",
+            "mod { }\nfn main(): int { 0 }",
+            "expected module name, found `{`",
+        ),
+        (
+            "mod_missing_lbrace",
+            "mod Foo",
+            "expected `{`, found end of file",
+        ),
+        (
+            "mod_unclosed",
+            "mod Foo { fn f() {}",
+            "expected `fn`, `extern`, `type`, `mod`, `use`, or `}`, found end of file",
+        ),
+        (
+            "mod_inside_block",
+            "fn main(): int { mod Foo {}\n 0 }",
+            "expected expression, found `mod`",
+        ),
+        (
+            "mod_as_var_name",
+            "fn main(): int { let mod: int = 1\n 0 }",
+            "expected variable name, found `mod`",
+        ),
+        (
+            "qualified_type_trailing_dot",
+            "fn f(x: Point.): int { 0 }\nfn main(): int { 0 }",
+            "expected type or module name, found `)`",
+        ),
+        (
+            "qualified_expr_trailing_dot",
+            "fn main(): int { Point. }",
+            "expected field name or index, found `}`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+
+    let deep_mods = format!(
+        "{}{}fn main(): int {{ 0 }}",
+        "mod M { ".repeat(140),
+        "} ".repeat(140)
+    );
+    let deep_err = parse_source(&deep_mods).unwrap_err();
+    assert!(
+        deep_err.contains("nesting exceeds maximum depth"),
+        "got: {deep_err}"
+    );
+}
+
+#[test]
+fn parses_unnamed_record_fields_and_positional_access() {
+    let program = parse_source(
+        "\
+type Pair [
+    int
+    int
+]
+
+type Inline[ref int, [], Point.t, ref Outer.Inner.t]
+
+type Mixed [
+    x: int
+    int
+    ref y: int
+    ref int
+]
+
+fn main(): int {
+    let p: Pair = Pair[10, 20]
+    p.0 = 1
+    p.0.1 += 2
+    p.0.1.2 = 3
+    p.0.adr = x.adr
+    Pair.pick(a, b).0 = 4
+    let sum: int = -p.0 + p.1 + n.0.1.2.3 + m.x.0.y.1 + Pair[1, 2].0
+    sum
+}
+",
+    )
+    .unwrap();
+
+    assert_eq!(program.types.len(), 3);
+    assert_eq!(program.types[0].fields.len(), 2);
+    assert!(
+        program.types[0]
+            .fields
+            .iter()
+            .all(|f| f.name.is_none() && !f.is_ref)
+    );
+    assert_eq!(program.types[0].fields[0].ty.display_name(), "int");
+
+    let inline = &program.types[1].fields;
+    assert_eq!(inline.len(), 4);
+    assert!(inline[0].is_ref && inline[0].name.is_none() && inline[0].ty.display_name() == "int");
+    assert!(!inline[1].is_ref && inline[1].name.is_none() && inline[1].ty.display_name() == "[]");
+    assert!(
+        !inline[2].is_ref && inline[2].name.is_none() && inline[2].ty.display_name() == "Point.t"
+    );
+    assert!(
+        inline[3].is_ref
+            && inline[3].name.is_none()
+            && inline[3].ty.display_name() == "Outer.Inner.t"
+    );
+
+    let mixed = &program.types[2].fields;
+    assert_eq!(mixed[0].name.as_ref().map(|(n, _)| n.as_str()), Some("x"));
+    assert!(mixed[1].name.is_none());
+    assert!(mixed[2].is_ref && mixed[2].name.as_ref().map(|(n, _)| n.as_str()) == Some("y"));
+    assert!(mixed[3].is_ref && mixed[3].name.is_none());
+
+    fn field_chain(mut expr: &Expr) -> Vec<FieldKey> {
+        let mut fields = Vec::new();
+        while let ExprKind::FieldAccess { target, field, .. } = &expr.kind {
+            fields.push(field.clone());
+            expr = target;
+        }
+        fields.reverse();
+        fields
+    }
+
+    let stmts = &program.functions[0].body.stmts;
+    assert!(matches!(
+        &stmts[1],
+        Stmt::Assign { target, op: AssignOp::Assign, .. }
+            if field_chain(target) == vec![FieldKey::Index(0)]
+    ));
+    assert!(matches!(
+        &stmts[2],
+        Stmt::Assign { target, op: AssignOp::Add, .. }
+            if field_chain(target) == vec![FieldKey::Index(0), FieldKey::Index(1)]
+    ));
+    assert!(matches!(
+        &stmts[3],
+        Stmt::Assign { target, op: AssignOp::Assign, .. }
+            if field_chain(target) == vec![FieldKey::Index(0), FieldKey::Index(1), FieldKey::Index(2)]
+    ));
+    assert!(matches!(
+        &stmts[4],
+        Stmt::Assign { target, op: AssignOp::Assign, .. }
+            if matches!(
+                &target.kind,
+                ExprKind::FieldAccess { target: inner, field, .. }
+                    if *field == FieldKey::Named("adr".to_string())
+                        && matches!(
+                            &inner.kind,
+                            ExprKind::FieldAccess { field: inner_field, .. }
+                                if *inner_field == FieldKey::Index(0)
+                        )
+            )
+    ));
+    assert!(matches!(
+        &stmts[5],
+        Stmt::Assign { target, op: AssignOp::Assign, .. }
+            if matches!(
+                &target.kind,
+                ExprKind::FieldAccess { target: base, field, .. }
+                    if matches!(&base.kind, ExprKind::Call { callee, .. } if callee.display_name() == "Pair.pick")
+                        && *field == FieldKey::Index(0)
+            )
+    ));
+}
+
+#[test]
+fn parses_use_declarations_and_rejects_malformed_forms() {
+    let program = parse_source(
+        "\
+use a.b
+use a.b as c
+use a.b.NestedModule as D
+
+mod App {
+    use std.memory as mem
+    fn f(): int { 0 }
+}
+
+fn main(): int { 0 }
+",
+    )
+    .unwrap();
+
+    assert_eq!(program.uses.len(), 3);
+    assert_eq!(program.uses[0].path.display_name(), "a.b");
+    assert!(program.uses[0].alias.is_none());
+    assert_eq!(program.uses[1].path.display_name(), "a.b");
+    assert_eq!(
+        program.uses[1].alias.as_ref().map(|(n, _)| n.as_str()),
+        Some("c")
+    );
+    assert_eq!(program.uses[2].path.display_name(), "a.b.NestedModule");
+    assert_eq!(
+        program.uses[2].alias.as_ref().map(|(n, _)| n.as_str()),
+        Some("D")
+    );
+
+    assert_eq!(program.modules[0].uses.len(), 1);
+    assert_eq!(program.modules[0].uses[0].path.display_name(), "std.memory");
+    assert_eq!(
+        program.modules[0].uses[0]
+            .alias
+            .as_ref()
+            .map(|(n, _)| n.as_str()),
+        Some("mem")
+    );
+
+    for (name, src, expected) in [
+        (
+            "bare_use",
+            "use\nfn main(): int { 0 }",
+            "expected module path, found `fn`",
+        ),
+        (
+            "trailing_dot",
+            "use a.\nfn main(): int { 0 }",
+            "expected module name, found `fn`",
+        ),
+        (
+            "missing_alias_after_as",
+            "use a.b as\nfn main(): int { 0 }",
+            "expected alias name, found `fn`",
+        ),
+        (
+            "grouped_use_rejected",
+            "use a.b.{c, d}\nfn main(): int { 0 }",
+            "expected module name, found `{`",
+        ),
+        (
+            "glob_use_rejected",
+            "use a.b.*\nfn main(): int { 0 }",
+            "expected module name, found `*`",
+        ),
+        (
+            "qualified_alias_rejected",
+            "use a.b as c.d\nfn main(): int { 0 }",
+            "expected `fn`, `extern`, `type`, `mod`, or `use`, found `.`",
+        ),
+        (
+            "use_inside_function_body",
+            "fn main(): int { use a.b\n 0 }",
+            "expected expression, found `use`",
+        ),
+        (
+            "use_as_var_name",
+            "fn main(): int { let use: int = 1\n 0 }",
+            "expected variable name, found `use`",
+        ),
+        (
+            "as_as_var_name",
+            "fn main(): int { let as: int = 1\n 0 }",
+            "expected variable name, found `as`",
         ),
     ] {
         let err = parse_source(src).unwrap_err();

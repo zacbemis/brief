@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::diag::{CompileError, Span};
+use crate::sema::ScopeCtx;
 use crate::sema::typed::TypedLocal;
 use crate::syntax::ast::{BinaryOp, Block, Expr, ExprKind, UnaryOp};
 use crate::types::{LocalId, TypeId};
@@ -13,6 +14,7 @@ pub(super) enum UntypedKind {
 }
 
 pub(super) struct FunctionScope {
+    pub(super) scope: ScopeCtx,
     pub(super) locals: Vec<TypedLocal>,
     scopes: Vec<HashMap<String, LocalId>>,
     pub(super) expected_return: TypeId,
@@ -21,8 +23,9 @@ pub(super) struct FunctionScope {
 }
 
 impl FunctionScope {
-    pub(super) fn new(expected_return: TypeId) -> Self {
+    pub(super) fn new(scope: ScopeCtx, expected_return: TypeId) -> Self {
         Self {
+            scope,
             locals: Vec::new(),
             scopes: Vec::new(),
             expected_return,

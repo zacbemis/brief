@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::diag::{CompileError, Span};
-use crate::sema::Checker;
-use crate::syntax::ast::TypeName;
+use crate::sema::{Checker, DeclItem, ScopeCtx};
+use crate::syntax::ast::{FieldKey, TypeName, TypeNameKind};
 use crate::types::{StructField, Type, TypeId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,77 +13,57 @@ enum LayoutState {
 }
 
 impl Checker<'_> {
-    /// Registers all top-level struct declarations, resolves field types,
+    /// Resolves field types for all registered struct declarations across all modules,
     /// detects recursive value-type cycles, and computes field layouts.
-    pub(super) fn register_types(&mut self) -> Result<(), CompileError> {
-        let mut struct_ids = Vec::with_capacity(self.program.types.len());
-        for decl in &self.program.types {
-            if self.types.lookup_primitive(&decl.name).is_some() {
-                return Err(CompileError::new(
-                    format!(
-                        "cannot define type with primitive type name `{}`",
-                        decl.name
-                    ),
-                    decl.name_span,
-                ));
-            }
-            if self.types_by_name.contains_key(&decl.name) {
-                return Err(CompileError::new(
-                    format!("duplicate type `{}`", decl.name),
-                    decl.name_span,
-                ));
-            }
-            let id = self.types.add_struct(decl.name.clone());
-            self.types_by_name.insert(decl.name.clone(), id);
-            struct_ids.push(id);
-        }
-
-        let mut raw_fields: Vec<Vec<(String, TypeId, Span)>> =
-            Vec::with_capacity(self.program.types.len());
-        for decl in &self.program.types {
+    pub(super) fn register_type_layouts(&mut self) -> Result<(), CompileError> {
+        let count = self.type_entries.len();
+        let mut raw_fields: Vec<Vec<(Option<String>, TypeId, Span)>> = Vec::with_capacity(count);
+        for idx in 0..count {
+            let scope = self.type_entries[idx].scope;
+            let qualified_name = self.type_entries[idx].qualified_name.clone();
+            let decl = self.type_entries[idx].decl;
             let mut seen_fields = HashSet::new();
             let mut fields = Vec::with_capacity(decl.fields.len());
             for field in &decl.fields {
-                if field.name == "adr" {
-                    return Err(CompileError::new(
-                        format!(
-                            "cannot name field `adr` in type `{}`; `.adr` is reserved",
-                            decl.name
-                        ),
-                        field.name_span,
-                    ));
-                }
-                if !seen_fields.insert(field.name.as_str()) {
-                    return Err(CompileError::new(
-                        format!("duplicate field `{}` in type `{}`", field.name, decl.name),
-                        field.name_span,
-                    ));
-                }
-                let inner_ty = self.resolve_type(&field.ty)?;
+                let field_name = if let Some((ref name, name_span)) = field.name {
+                    if name == "adr" {
+                        return Err(CompileError::new(
+                            format!(
+                                "cannot name field `adr` in type `{qualified_name}`; `.adr` is reserved",
+                            ),
+                            name_span,
+                        ));
+                    }
+                    if !seen_fields.insert(name.as_str()) {
+                        return Err(CompileError::new(
+                            format!("duplicate field `{name}` in type `{qualified_name}`"),
+                            name_span,
+                        ));
+                    }
+                    Some(name.clone())
+                } else {
+                    None
+                };
+                let inner_ty = self.resolve_type(scope, &field.ty)?;
                 let field_ty = if field.is_ref {
                     self.types.ref_of(inner_ty)
                 } else {
                     inner_ty
                 };
-                fields.push((field.name.clone(), field_ty, field.ty.span));
+                fields.push((field_name, field_ty, field.ty.span));
             }
             raw_fields.push(fields);
         }
 
-        let struct_index_by_id: HashMap<TypeId, usize> = struct_ids
+        let struct_index_by_id: HashMap<TypeId, usize> = self
+            .type_entries
             .iter()
             .enumerate()
-            .map(|(idx, &id)| (id, idx))
+            .map(|(idx, entry)| (entry.id, idx))
             .collect();
-        let mut layout_states = vec![LayoutState::Unvisited; self.program.types.len()];
-        for idx in 0..self.program.types.len() {
-            self.compute_struct_layout(
-                idx,
-                &struct_ids,
-                &raw_fields,
-                &struct_index_by_id,
-                &mut layout_states,
-            )?;
+        let mut layout_states = vec![LayoutState::Unvisited; count];
+        for idx in 0..count {
+            self.compute_struct_layout(idx, &raw_fields, &struct_index_by_id, &mut layout_states)?;
         }
 
         for fields in &raw_fields {
@@ -108,18 +88,20 @@ impl Checker<'_> {
     fn compute_struct_layout(
         &mut self,
         idx: usize,
-        struct_ids: &[TypeId],
-        raw_fields: &[Vec<(String, TypeId, Span)>],
+        raw_fields: &[Vec<(Option<String>, TypeId, Span)>],
         struct_index_by_id: &HashMap<TypeId, usize>,
         states: &mut [LayoutState],
     ) -> Result<(), CompileError> {
         match states[idx] {
             LayoutState::Done => return Ok(()),
             LayoutState::Visiting => {
-                let decl = &self.program.types[idx];
+                let entry = &self.type_entries[idx];
                 return Err(CompileError::new(
-                    format!("recursive type `{}` has infinite size", decl.name),
-                    decl.name_span,
+                    format!(
+                        "recursive type `{}` has infinite size",
+                        entry.qualified_name
+                    ),
+                    entry.decl.name_span,
                 ));
             }
             LayoutState::Unvisited => {}
@@ -128,17 +110,11 @@ impl Checker<'_> {
         states[idx] = LayoutState::Visiting;
         for &(_, field_ty, _) in &raw_fields[idx] {
             if let Some(&dep_idx) = struct_index_by_id.get(&field_ty) {
-                self.compute_struct_layout(
-                    dep_idx,
-                    struct_ids,
-                    raw_fields,
-                    struct_index_by_id,
-                    states,
-                )?;
+                self.compute_struct_layout(dep_idx, raw_fields, struct_index_by_id, states)?;
             }
         }
 
-        let decl = &self.program.types[idx];
+        let entry = &self.type_entries[idx];
         let mut offset = 0u32;
         let mut max_align = 1u32;
         let mut layout_fields = Vec::with_capacity(raw_fields[idx].len());
@@ -157,15 +133,15 @@ impl Checker<'_> {
             max_align = max_align.max(f_align);
             offset = align_up_checked(offset, f_align).ok_or_else(|| {
                 CompileError::new(
-                    format!("type `{}` exceeds maximum size", decl.name),
-                    decl.span,
+                    format!("type `{}` exceeds maximum size", entry.qualified_name),
+                    entry.decl.span,
                 )
             })?;
             let field_offset = offset;
             offset = offset.checked_add(f_size).ok_or_else(|| {
                 CompileError::new(
-                    format!("type `{}` exceeds maximum size", decl.name),
-                    decl.span,
+                    format!("type `{}` exceeds maximum size", entry.qualified_name),
+                    entry.decl.span,
                 )
             })?;
             layout_fields.push(StructField {
@@ -180,24 +156,60 @@ impl Checker<'_> {
         } else {
             let total = align_up_checked(offset, max_align).ok_or_else(|| {
                 CompileError::new(
-                    format!("type `{}` exceeds maximum size", decl.name),
-                    decl.span,
+                    format!("type `{}` exceeds maximum size", entry.qualified_name),
+                    entry.decl.span,
                 )
             })?;
             (total, max_align)
         };
 
+        let struct_id = self.type_entries[idx].id;
         self.types
-            .set_struct_layout(struct_ids[idx], layout_fields, size, align);
+            .set_struct_layout(struct_id, layout_fields, size, align);
         states[idx] = LayoutState::Done;
         Ok(())
     }
 
-    pub(super) fn resolve_type(&self, ty: &TypeName) -> Result<TypeId, CompileError> {
-        self.types
-            .lookup_primitive(&ty.name)
-            .or_else(|| self.types_by_name.get(&ty.name).copied())
-            .ok_or_else(|| CompileError::new(format!("unknown type `{}`", ty.name), ty.span))
+    pub(super) fn resolve_type(
+        &self,
+        scope: ScopeCtx,
+        ty: &TypeName,
+    ) -> Result<TypeId, CompileError> {
+        match &ty.kind {
+            TypeNameKind::Unit => Ok(TypeId::UNIT),
+            TypeNameKind::Path(path) => {
+                if path.segments.len() == 1 {
+                    let name = &path.segments[0].name;
+                    if let Some(prim) = self.types.lookup_primitive(name) {
+                        return Ok(prim);
+                    }
+                    match self.lookup_unqualified(scope, name) {
+                        Some(DeclItem::Type(id)) => Ok(id),
+                        Some(DeclItem::Module(_)) => Err(CompileError::new(
+                            format!("`{name}` is a module, not a type"),
+                            ty.span,
+                        )),
+                        Some(DeclItem::Func(_)) => Err(CompileError::new(
+                            format!("`{name}` is a function, not a type"),
+                            ty.span,
+                        )),
+                        None => Err(CompileError::new(format!("unknown type `{name}`"), ty.span)),
+                    }
+                } else {
+                    match self.resolve_qualified_path(scope, path)? {
+                        DeclItem::Type(id) => Ok(id),
+                        DeclItem::Module(_) => Err(CompileError::new(
+                            format!("`{}` is a module, not a type", path.display_name()),
+                            ty.span,
+                        )),
+                        DeclItem::Func(_) => Err(CompileError::new(
+                            format!("`{}` is a function, not a type", path.display_name()),
+                            ty.span,
+                        )),
+                    }
+                }
+            }
+        }
     }
 
     pub(super) fn require_ref_pointee(
@@ -220,16 +232,39 @@ impl Checker<'_> {
     pub(super) fn lookup_struct_field(
         &self,
         ty: TypeId,
-        field: &str,
+        field: &FieldKey,
         field_span: Span,
     ) -> Result<(TypeId, u32), CompileError> {
         match self.types.get(ty) {
-            Type::Struct(st) => match st.find_field(field) {
-                Some(f) => Ok((f.ty, f.offset)),
-                None => Err(CompileError::new(
-                    format!("no field `{field}` on type `{}`", st.name),
-                    field_span,
-                )),
+            Type::Struct(st) => match field {
+                FieldKey::Named(name) => match st.find_field(name) {
+                    Some(f) => Ok((f.ty, f.offset)),
+                    None => Err(CompileError::new(
+                        format!("no field `{name}` on type `{}`", st.name),
+                        field_span,
+                    )),
+                },
+                FieldKey::Index(index) => {
+                    let found = usize::try_from(*index)
+                        .ok()
+                        .and_then(|idx| st.fields.get(idx));
+                    match found {
+                        Some(f) => match &f.name {
+                            None => Ok((f.ty, f.offset)),
+                            Some(name) => Err(CompileError::new(
+                                format!(
+                                    "field `{index}` on type `{}` is named `{name}`; access it by name",
+                                    st.name
+                                ),
+                                field_span,
+                            )),
+                        },
+                        None => Err(CompileError::new(
+                            format!("no field `{index}` on type `{}`", st.name),
+                            field_span,
+                        )),
+                    }
+                }
             },
             _ => Err(CompileError::new(
                 format!(

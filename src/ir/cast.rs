@@ -39,7 +39,7 @@ impl FunctionLowerer<'_> {
         IrValue::Temp(dst)
     }
 
-    fn emit_trap_unless(&mut self, cond: IrValue) {
+    pub(super) fn emit_trap_unless(&mut self, cond: IrValue) {
         let ok_id = self.alloc_block();
         let trap_id = self.alloc_block();
         self.seal_block(IrTerminator::Jnz {

@@ -142,18 +142,16 @@ impl FunctionLowerer<'_> {
         fields: &[TypedExpr],
         dst_addr: IrValue,
     ) {
-        let field_layouts: Vec<(TypeId, u32)> = self
-            .types
-            .get(struct_ty)
-            .as_struct()
-            .expect("struct literal has struct type")
-            .fields
-            .iter()
-            .map(|f| (f.ty, f.offset))
-            .collect();
-
         let mut lowered = Vec::with_capacity(fields.len());
-        for (field_expr, (field_ty, field_offset)) in fields.iter().zip(field_layouts) {
+        for (idx, field_expr) in fields.iter().enumerate() {
+            let field = &self
+                .types
+                .get(struct_ty)
+                .as_struct()
+                .expect("struct literal has struct type")
+                .fields[idx];
+            let field_ty = field.ty;
+            let field_offset = field.offset;
             let val = self.lower_expr(field_expr);
             if self.is_terminated() {
                 return;
@@ -201,7 +199,12 @@ impl FunctionLowerer<'_> {
             self.lower_struct_lit_into_addr(*ty, fields, dst_addr);
             return;
         }
-        let lowered = self.lower_expr_no_alias(value);
+        let lowered =
+            if self.types.is_aggregate(target.ty) && may_alias_aggregate_store(target, value) {
+                self.lower_expr(value)
+            } else {
+                self.lower_expr_no_alias(value)
+            };
         if !self.is_terminated() && !self.types.is_zero_sized(target.ty) {
             self.emit_store_addr(target.ty, lowered, dst_addr);
         }
@@ -284,5 +287,15 @@ fn local_field_chain(expr: &TypedExpr) -> Option<(LocalId, u32)> {
     match base.kind {
         TypedExprKind::Local(local) => Some((local, offset)),
         _ => None,
+    }
+}
+
+fn may_alias_aggregate_store(target: &TypedPlace, value: &TypedExpr) -> bool {
+    let dst_is_deref = local_place_chain(target).is_none();
+    let (src_base, _) = collect_field_chain(value);
+    match src_base.kind {
+        TypedExprKind::Deref(_) | TypedExprKind::CastPtr(_) => true,
+        TypedExprKind::Local(_) => dst_is_deref,
+        _ => false,
     }
 }

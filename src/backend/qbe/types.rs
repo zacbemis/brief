@@ -3,8 +3,27 @@ use std::fmt::Write as _;
 
 use crate::types::{StructType, Type, TypeId, TypeTable};
 
+pub(super) fn push_mangled_segments(out: &mut String, qualified_name: &str) {
+    for (idx, seg) in qualified_name.split('.').enumerate() {
+        if idx > 0 {
+            out.push('_');
+        }
+        let _ = write!(out, "{}{seg}", seg.len());
+    }
+}
+
+fn qbe_struct_name(name: &str) -> String {
+    if name.contains('.') {
+        let mut out = String::from(":__brief_mty_");
+        push_mangled_segments(&mut out, name);
+        out
+    } else {
+        format!(":__brief_ty_{name}")
+    }
+}
+
 pub(super) fn emit_struct_type(out: &mut String, types: &TypeTable, st: &StructType) {
-    let _ = write!(out, "type :__brief_ty_{} = {{ ", st.name);
+    let _ = write!(out, "type {} = {{ ", qbe_struct_name(&st.name));
     let mut first = true;
     for field in &st.fields {
         let field_ty = types.get(field.ty);
@@ -30,99 +49,69 @@ fn qbe_struct_field_type(ty: &Type) -> Cow<'static, str> {
         Type::Flt => Cow::Borrowed("s"),
         Type::Dbl => Cow::Borrowed("d"),
         Type::Str => Cow::Borrowed(":str"),
-        Type::Struct(st) => Cow::Owned(format!(":__brief_ty_{}", st.name)),
+        Type::Struct(st) => Cow::Owned(qbe_struct_name(&st.name)),
         Type::Unit | Type::Never => unreachable!("zero-sized field skipped before QBE emission"),
     }
 }
 
-struct QbeTypeDesc {
-    base: Cow<'static, str>,
-    abi: Cow<'static, str>,
-    load: Option<&'static str>,
-    store: Option<&'static str>,
-}
-
-fn qbe_type_desc(types: &TypeTable, id: TypeId) -> QbeTypeDesc {
+pub(super) fn qbe_base_type(types: &TypeTable, id: TypeId) -> Cow<'static, str> {
     match types.get(id) {
-        Type::Byt | Type::Bln => QbeTypeDesc {
-            base: Cow::Borrowed("w"),
-            abi: Cow::Borrowed("ub"),
-            load: Some("loadub"),
-            store: Some("storeb"),
-        },
-        Type::Sht => QbeTypeDesc {
-            base: Cow::Borrowed("w"),
-            abi: Cow::Borrowed("sh"),
-            load: Some("loadsh"),
-            store: Some("storeh"),
-        },
-        Type::Usht => QbeTypeDesc {
-            base: Cow::Borrowed("w"),
-            abi: Cow::Borrowed("uh"),
-            load: Some("loaduh"),
-            store: Some("storeh"),
-        },
-        Type::Int | Type::Uint | Type::Chr => QbeTypeDesc {
-            base: Cow::Borrowed("w"),
-            abi: Cow::Borrowed("w"),
-            load: Some("loadw"),
-            store: Some("storew"),
-        },
-        Type::Lng | Type::Ulng | Type::Ref(_) | Type::Adr(_) => QbeTypeDesc {
-            base: Cow::Borrowed("l"),
-            abi: Cow::Borrowed("l"),
-            load: Some("loadl"),
-            store: Some("storel"),
-        },
-        Type::Flt => QbeTypeDesc {
-            base: Cow::Borrowed("s"),
-            abi: Cow::Borrowed("s"),
-            load: Some("loads"),
-            store: Some("stores"),
-        },
-        Type::Dbl => QbeTypeDesc {
-            base: Cow::Borrowed("d"),
-            abi: Cow::Borrowed("d"),
-            load: Some("loadd"),
-            store: Some("stored"),
-        },
-        Type::Str => QbeTypeDesc {
-            base: Cow::Borrowed(":str"),
-            abi: Cow::Borrowed(":str"),
-            load: None,
-            store: None,
-        },
-        Type::Struct(st) if st.size > 0 => {
-            let name = format!(":__brief_ty_{}", st.name);
-            QbeTypeDesc {
-                base: Cow::Owned(name.clone()),
-                abi: Cow::Owned(name),
-                load: None,
-                store: None,
-            }
+        Type::Byt | Type::Bln | Type::Sht | Type::Usht | Type::Int | Type::Uint | Type::Chr => {
+            Cow::Borrowed("w")
         }
+        Type::Lng | Type::Ulng | Type::Ref(_) | Type::Adr(_) => Cow::Borrowed("l"),
+        Type::Flt => Cow::Borrowed("s"),
+        Type::Dbl => Cow::Borrowed("d"),
+        Type::Str => Cow::Borrowed(":str"),
+        Type::Struct(st) if st.size > 0 => Cow::Owned(qbe_struct_name(&st.name)),
         Type::Unit | Type::Never | Type::Struct(_) => {
             unreachable!("zero-sized type has no QBE representation")
         }
     }
 }
 
-pub(super) fn qbe_base_type(types: &TypeTable, id: TypeId) -> Cow<'static, str> {
-    qbe_type_desc(types, id).base
-}
-
 pub(super) fn qbe_abi_type(types: &TypeTable, id: TypeId) -> Cow<'static, str> {
-    qbe_type_desc(types, id).abi
+    match types.get(id) {
+        Type::Byt | Type::Bln => Cow::Borrowed("ub"),
+        Type::Sht => Cow::Borrowed("sh"),
+        Type::Usht => Cow::Borrowed("uh"),
+        Type::Int | Type::Uint | Type::Chr => Cow::Borrowed("w"),
+        Type::Lng | Type::Ulng | Type::Ref(_) | Type::Adr(_) => Cow::Borrowed("l"),
+        Type::Flt => Cow::Borrowed("s"),
+        Type::Dbl => Cow::Borrowed("d"),
+        Type::Str => Cow::Borrowed(":str"),
+        Type::Struct(st) if st.size > 0 => Cow::Owned(qbe_struct_name(&st.name)),
+        Type::Unit | Type::Never | Type::Struct(_) => {
+            unreachable!("zero-sized type has no QBE representation")
+        }
+    }
 }
 
 pub(super) fn qbe_load_op(types: &TypeTable, id: TypeId) -> &'static str {
-    qbe_type_desc(types, id)
-        .load
-        .expect("aggregate types are not loaded with scalar load ops")
+    match types.get(id) {
+        Type::Byt | Type::Bln => "loadub",
+        Type::Sht => "loadsh",
+        Type::Usht => "loaduh",
+        Type::Int | Type::Uint | Type::Chr => "loadw",
+        Type::Lng | Type::Ulng | Type::Ref(_) | Type::Adr(_) => "loadl",
+        Type::Flt => "loads",
+        Type::Dbl => "loadd",
+        Type::Str | Type::Struct(_) | Type::Unit | Type::Never => {
+            unreachable!("aggregate or zero-sized type cannot use scalar load")
+        }
+    }
 }
 
 pub(super) fn qbe_store_op(types: &TypeTable, id: TypeId) -> &'static str {
-    qbe_type_desc(types, id)
-        .store
-        .expect("aggregate types are not stored with scalar store ops")
+    match types.get(id) {
+        Type::Byt | Type::Bln => "storeb",
+        Type::Sht | Type::Usht => "storeh",
+        Type::Int | Type::Uint | Type::Chr => "storew",
+        Type::Lng | Type::Ulng | Type::Ref(_) | Type::Adr(_) => "storel",
+        Type::Flt => "stores",
+        Type::Dbl => "stored",
+        Type::Str | Type::Struct(_) | Type::Unit | Type::Never => {
+            unreachable!("aggregate or zero-sized type cannot use scalar store")
+        }
+    }
 }

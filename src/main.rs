@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: brief <input.brf> [-o <output>] [--emit-qbe]";
+const USAGE: &str = "usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe]";
 
 enum CliAction {
     Help,
@@ -11,7 +11,7 @@ enum CliAction {
 }
 
 struct CliOptions {
-    input: PathBuf,
+    inputs: Vec<PathBuf>,
     output: Option<PathBuf>,
     emit_qbe: bool,
 }
@@ -38,12 +38,16 @@ fn main() -> ExitCode {
 }
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<CliAction, String> {
-    let mut input = None;
+    let mut inputs = Vec::new();
     let mut output = None;
     let mut emit_qbe = false;
     let mut positional_only = false;
 
-    let mut iter = args.into_iter();
+    let mut iter = args.into_iter().peekable();
+    if iter.peek().is_some_and(|arg| arg == "build") {
+        iter.next();
+    }
+
     while let Some(arg) = iter.next() {
         if !positional_only {
             match arg.as_str() {
@@ -72,26 +76,23 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<CliAction, Strin
             }
         }
 
-        if input.is_some() {
-            return Err("expected a single input file".to_string());
-        }
-        input = Some(PathBuf::from(arg));
+        inputs.push(PathBuf::from(arg));
     }
 
-    let input = input.ok_or_else(|| USAGE.to_string())?;
+    if inputs.is_empty() {
+        return Err(USAGE.to_string());
+    }
 
     Ok(CliAction::Compile(CliOptions {
-        input,
+        inputs,
         output,
         emit_qbe,
     }))
 }
 
 fn run(options: &CliOptions) -> Result<(), String> {
-    let source = fs::read_to_string(&options.input)
-        .map_err(|err| format!("failed to read `{}`: {err}", options.input.display()))?;
-
-    let qbe_ir = brief::compile_to_qbe(&options.input, &source)?;
+    let sources = brief::load_sources(&options.inputs)?;
+    let qbe_ir = brief::compile_sources_to_qbe(&sources)?;
 
     if options.emit_qbe {
         match &options.output {
@@ -105,17 +106,20 @@ fn run(options: &CliOptions) -> Result<(), String> {
     let output_path = options
         .output
         .clone()
-        .unwrap_or_else(|| default_output_path(&options.input));
+        .unwrap_or_else(|| default_output_path(&options.inputs));
 
     brief::backend::qbe::compile_to_executable(&qbe_ir, &output_path)
 }
 
-fn default_output_path(input: &Path) -> PathBuf {
-    let candidate = input
+fn default_output_path(inputs: &[PathBuf]) -> PathBuf {
+    let candidate = inputs[0]
         .file_stem()
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("a.out"));
-    if same_path_in_cwd(&candidate, input) {
+    if inputs
+        .iter()
+        .any(|input| same_path_in_cwd(&candidate, input))
+    {
         let mut with_ext = candidate.into_os_string();
         with_ext.push(".out");
         PathBuf::from(with_ext)
@@ -128,8 +132,16 @@ fn same_path_in_cwd(candidate: &Path, input: &Path) -> bool {
     if candidate == input {
         return true;
     }
-    if let Ok(stripped) = input.strip_prefix(".") {
-        return candidate == stripped;
+    if let Ok(stripped) = input.strip_prefix(".")
+        && candidate == stripped
+    {
+        return true;
+    }
+    if let (Ok(cwd), Ok(canon_input)) = (env::current_dir(), std::fs::canonicalize(input)) {
+        let candidate_abs = cwd.join(candidate);
+        if let Ok(canon_candidate) = std::fs::canonicalize(&candidate_abs) {
+            return canon_candidate == canon_input;
+        }
     }
     false
 }

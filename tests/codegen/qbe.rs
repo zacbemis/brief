@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use brief::compile_to_qbe;
+use brief::diag::SourceMap;
+use brief::{compile_sources_to_qbe, compile_to_qbe};
 
 #[test]
 fn emits_core_ir_structure() {
@@ -331,4 +332,230 @@ fn main(): int {
     assert_eq!(qbe.matches("=w extub %t").count(), 2, "qbe:\n{qbe}");
     assert_eq!(qbe.matches("=w extsh %t").count(), 1, "qbe:\n{qbe}");
     assert_eq!(qbe.matches("=w extuh %t").count(), 1, "qbe:\n{qbe}");
+}
+
+#[test]
+fn emits_module_mangled_symbols_and_raw_extern_symbols() {
+    let qbe = compile_to_qbe(
+        Path::new("modules.brf"),
+        "\
+mod A {
+    type t [
+        d: Dep.t
+    ]
+    type Empty []
+
+    mod B {
+        type t [
+            v: int
+        ]
+        fn c(): int { 1 }
+    }
+
+    fn B_c(): int { 2 }
+}
+
+mod A_B {
+    type t [
+        v: int
+    ]
+    fn c(): int { 3 }
+}
+
+mod Dep {
+    type t [
+        x: int
+    ]
+}
+
+mod LibC {
+    extern fn malloc(size: ulng): ref byt
+    extern fn free(ref memory: byt)
+    extern fn get_u8(): byt
+}
+
+fn A_B_c(): int { 4 }
+
+fn main(): int {
+    let a: A.t = A.t[Dep.t[10]]
+    let ab: A.B.t = A.B.t[20]
+    let u: A_B.t = A_B.t[30]
+    ref mem: byt = LibC.malloc(4)
+    let byte: byt = LibC.get_u8()
+    LibC.free(mem)
+    a.d.x + ab.v + u.v + A.B.c() + A.B_c() + A_B.c() + A_B_c() + int(byte)
+}
+",
+    )
+    .unwrap();
+
+    // Cross-module dependency order: `Dep.t` must be emitted before `A.t`; zero-sized `A.Empty` omitted.
+    let dep_t_pos = qbe
+        .find("type :__brief_mty_3Dep_1t = { w }\n")
+        .unwrap_or_else(|| panic!("missing Dep.t:\n{qbe}"));
+    let a_t_pos = qbe
+        .find("type :__brief_mty_1A_1t = { :__brief_mty_3Dep_1t }\n")
+        .unwrap_or_else(|| panic!("missing A.t:\n{qbe}"));
+    assert!(dep_t_pos < a_t_pos, "Dep.t must precede A.t:\n{qbe}");
+    assert!(!qbe.contains("Empty"), "qbe:\n{qbe}");
+
+    // Injective mangling separates `A.B.t` from `A_B.t`, and `A.B.c` / `A.B_c` / `A_B.c` / `A_B_c`.
+    assert!(
+        qbe.contains("type :__brief_mty_1A_1B_1t = { w }\n"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("type :__brief_mty_3A_B_1t = { w }\n"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("function w $__brief_mfn_1A_1B_1c()"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("function w $__brief_mfn_1A_3B_c()"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("function w $__brief_mfn_3A_B_1c()"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("function w $__brief_fn_A_B_c()"),
+        "qbe:\n{qbe}"
+    );
+
+    // `extern fn` inside a module still emits raw unmangled C symbols and subword normalization.
+    assert!(qbe.contains("=l call $malloc(l 4)\n"), "qbe:\n{qbe}");
+    assert!(qbe.contains("call $free(l %t"), "qbe:\n{qbe}");
+    assert!(qbe.contains("=ub call $get_u8()\n"), "qbe:\n{qbe}");
+    assert!(qbe.contains("=w extub %t"), "qbe:\n{qbe}");
+    assert!(!qbe.contains("LibC"), "qbe:\n{qbe}");
+}
+
+#[test]
+fn emits_unnamed_record_layout_and_offsets() {
+    let qbe = compile_to_qbe(
+        Path::new("unnamed.brf"),
+        "\
+type Pair [
+    int
+    []
+    lng
+]
+
+fn main(): int {
+    let p: Pair = Pair[10, [], 20]
+    p.0 + int(p.2)
+}
+",
+    )
+    .unwrap();
+
+    // Zero-sized unnamed `[]` field is omitted from the QBE aggregate layout; `lng` sits at offset 8.
+    assert!(
+        qbe.contains("type :__brief_ty_Pair = { w, l }\n"),
+        "qbe:\n{qbe}"
+    );
+    assert!(qbe.contains("add %l0, 8\n"), "qbe:\n{qbe}");
+}
+
+#[test]
+fn emits_compiler_builtins_cleanly() {
+    let qbe = compile_to_qbe(
+        Path::new("builtins.brf"),
+        "\
+type Padded [
+    a: byt
+    b: lng
+]
+
+extern fn malloc(size: ulng): ref byt
+extern fn free(ref memory: byt)
+
+fn never_called(): int { 99 }
+
+fn main(): int {
+    let s: ulng = @size(Padded)
+    let a: ulng = @align(Padded)
+    let u: ulng = @size({ never_called() }) + @size(\"never_interned\")
+    ref mem: byt = malloc(s)
+    if mem.adr == null {
+        @trap()
+    }
+    ref p: Padded = @cast(Padded, mem.adr)
+    p.a = @convert(byt, a)
+    let res: int = @convert(int, p.a) + @convert(int, u)
+    free(@cast(byt, p.adr))
+    res
+}
+",
+    )
+    .unwrap();
+
+    // `@size(Padded)` = 16, `@align(Padded)` = 8, `@size(never_called())` = 4, `@size(str)` = 16.
+    assert!(qbe.contains("storel 16, %l0\n"), "qbe:\n{qbe}");
+    assert!(qbe.contains("storel 8, %l1\n"), "qbe:\n{qbe}");
+    assert!(qbe.contains("add 4, 16\n"), "qbe:\n{qbe}");
+
+    // Unevaluated `@size(...)` operands must not emit calls or intern string data.
+    assert!(
+        !qbe.contains("call $__brief_fn_never_called"),
+        "qbe:\n{qbe}"
+    );
+    assert!(!qbe.contains("never_interned"), "qbe:\n{qbe}");
+
+    // `@trap()` lowers to QBE `hlt`.
+    assert!(qbe.contains("    hlt\n"), "qbe:\n{qbe}");
+}
+
+#[test]
+fn emits_multifile_program_with_merged_modules_and_shared_strings() {
+    let mut sources = SourceMap::new();
+    sources.add_file(
+        "main.brf",
+        "\
+fn main(): int {
+    let same: bln = Std.Io.greeting() == \"hello\"
+    if same {
+        Std.Math.add(20, 22)
+    } else {
+        0
+    }
+}
+",
+    );
+    sources.add_file(
+        "std/math.brf",
+        "\
+mod Std {
+    mod Math {
+        fn add(a: int, b: int): int { a + b }
+    }
+}
+",
+    );
+    sources.add_file(
+        "std/io.brf",
+        "\
+mod Std {
+    mod Io {
+        fn greeting(): str { \"hello\" }
+    }
+}
+",
+    );
+
+    let qbe = compile_sources_to_qbe(&sources).unwrap();
+    assert!(qbe.contains("export function w $main()"), "qbe:\n{qbe}");
+    assert!(
+        qbe.contains("function w $__brief_mfn_3Std_4Math_3add(w %p0, w %p1)"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("function :str $__brief_mfn_3Std_2Io_8greeting()"),
+        "qbe:\n{qbe}"
+    );
+    // Identical string literal across files is interned once.
+    assert_eq!(qbe.matches("data $__brief_str_").count(), 1, "qbe:\n{qbe}");
 }

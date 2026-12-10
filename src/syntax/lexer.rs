@@ -1,7 +1,10 @@
-use crate::diag::{CompileError, Span};
+use crate::diag::{CompileError, FileId, Span};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenKind {
+    Mod,
+    Use,
+    As,
     Extern,
     Fn,
     Type,
@@ -25,6 +28,7 @@ pub enum TokenKind {
     Colon,
     Comma,
     Dot,
+    At,
     Eq,
     DotDot,
     DotDotEq,
@@ -64,10 +68,20 @@ pub struct Token {
 }
 
 pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
+    lex_file(FileId::ROOT, source)
+}
+
+pub fn lex_file(file: FileId, source: &str) -> Result<Vec<Token>, CompileError> {
+    if source.len() > u32::MAX as usize {
+        return Err(CompileError::without_span(
+            "source file exceeds maximum supported size (4 GiB)",
+        ));
+    }
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
     let mut pos = 0;
     let mut saw_newline = false;
+    let span = |start, end| Span::in_file(file, start, end);
 
     while pos < bytes.len() {
         let ch = bytes[pos];
@@ -92,7 +106,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
             if bytes.get(pos + 2) == Some(&b'=') {
                 tokens.push(Token {
                     kind: TokenKind::DotDotEq,
-                    span: Span::new(pos, pos + 3),
+                    span: span(pos, pos + 3),
                     newline_before: saw_newline,
                 });
                 saw_newline = false;
@@ -100,7 +114,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
             } else {
                 tokens.push(Token {
                     kind: TokenKind::DotDot,
-                    span: Span::new(pos, pos + 2),
+                    span: span(pos, pos + 2),
                     newline_before: saw_newline,
                 });
                 saw_newline = false;
@@ -128,7 +142,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
         if let Some(kind) = double {
             tokens.push(Token {
                 kind,
-                span: Span::new(pos, pos + 2),
+                span: span(pos, pos + 2),
                 newline_before: saw_newline,
             });
             saw_newline = false;
@@ -140,6 +154,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
             b':' => Some(TokenKind::Colon),
             b',' => Some(TokenKind::Comma),
             b'.' => Some(TokenKind::Dot),
+            b'@' => Some(TokenKind::At),
             b'=' => Some(TokenKind::Eq),
             b'{' => Some(TokenKind::LBrace),
             b'}' => Some(TokenKind::RBrace),
@@ -161,7 +176,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
         if let Some(kind) = single {
             tokens.push(Token {
                 kind,
-                span: Span::new(pos, pos + 1),
+                span: span(pos, pos + 1),
                 newline_before: saw_newline,
             });
             saw_newline = false;
@@ -179,6 +194,9 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 }
                 let text = &source[start..pos];
                 let kind = match text {
+                    "mod" => TokenKind::Mod,
+                    "use" => TokenKind::Use,
+                    "as" => TokenKind::As,
                     "extern" => TokenKind::Extern,
                     "fn" => TokenKind::Fn,
                     "type" => TokenKind::Type,
@@ -198,7 +216,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 };
                 tokens.push(Token {
                     kind,
-                    span: Span::new(start, pos),
+                    span: span(start, pos),
                     newline_before: saw_newline,
                 });
                 saw_newline = false;
@@ -231,7 +249,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                     if pos == exp_start {
                         return Err(CompileError::new(
                             format!("invalid float literal `{}`", &source[start..pos]),
-                            Span::new(start, pos),
+                            span(start, pos),
                         ));
                     }
                 }
@@ -243,14 +261,14 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                     let value = text.parse::<u64>().map_err(|_| {
                         CompileError::new(
                             format!("integer literal `{text}` out of range"),
-                            Span::new(start, pos),
+                            span(start, pos),
                         )
                     })?;
                     TokenKind::IntLit(value)
                 };
                 tokens.push(Token {
                     kind,
-                    span: Span::new(start, pos),
+                    span: span(start, pos),
                     newline_before: saw_newline,
                 });
                 saw_newline = false;
@@ -261,17 +279,17 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 if pos >= bytes.len() || bytes[pos] == b'\n' || bytes[pos] == b'\r' {
                     return Err(CompileError::new(
                         "unterminated character literal",
-                        Span::new(start, pos),
+                        span(start, pos),
                     ));
                 }
                 if bytes[pos] == b'\'' {
                     return Err(CompileError::new(
                         "empty character literal",
-                        Span::new(start, pos + 1),
+                        span(start, pos + 1),
                     ));
                 }
                 let ch_val = if bytes[pos] == b'\\' {
-                    lex_escape(source, &mut pos, start)?
+                    lex_escape(file, source, &mut pos, start)?
                 } else {
                     let c = source[pos..].chars().next().unwrap();
                     pos += c.len_utf8();
@@ -280,13 +298,13 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 if bytes.get(pos) != Some(&b'\'') {
                     return Err(CompileError::new(
                         "unterminated character literal",
-                        Span::new(start, pos.min(bytes.len())),
+                        span(start, pos.min(bytes.len())),
                     ));
                 }
                 pos += 1;
                 tokens.push(Token {
                     kind: TokenKind::CharLit(ch_val),
-                    span: Span::new(start, pos),
+                    span: span(start, pos),
                     newline_before: saw_newline,
                 });
                 saw_newline = false;
@@ -306,11 +324,11 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                     if b == b'\n' || b == b'\r' {
                         return Err(CompileError::new(
                             "unterminated string literal",
-                            Span::new(start, pos),
+                            span(start, pos),
                         ));
                     }
                     if b == b'\\' {
-                        let escaped = lex_escape(source, &mut pos, start)?;
+                        let escaped = lex_escape(file, source, &mut pos, start)?;
                         value.push(escaped);
                     } else {
                         let c = source[pos..].chars().next().unwrap();
@@ -321,12 +339,12 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 if !closed {
                     return Err(CompileError::new(
                         "unterminated string literal",
-                        Span::new(start, pos),
+                        span(start, pos),
                     ));
                 }
                 tokens.push(Token {
                     kind: TokenKind::StrLit(value),
-                    span: Span::new(start, pos),
+                    span: span(start, pos),
                     newline_before: saw_newline,
                 });
                 saw_newline = false;
@@ -336,7 +354,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
                 let end = pos + bad.len_utf8();
                 return Err(CompileError::new(
                     format!("unexpected character `{bad}`"),
-                    Span::new(pos, end),
+                    span(pos, end),
                 ));
             }
         }
@@ -344,21 +362,27 @@ pub fn lex(source: &str) -> Result<Vec<Token>, CompileError> {
 
     tokens.push(Token {
         kind: TokenKind::Eof,
-        span: Span::new(bytes.len(), bytes.len()),
+        span: span(bytes.len(), bytes.len()),
         newline_before: saw_newline,
     });
 
     Ok(tokens)
 }
 
-fn lex_escape(source: &str, pos: &mut usize, lit_start: usize) -> Result<char, CompileError> {
+fn lex_escape(
+    file: FileId,
+    source: &str,
+    pos: &mut usize,
+    lit_start: usize,
+) -> Result<char, CompileError> {
     let bytes = source.as_bytes();
     let esc_start = *pos;
+    let span = |start, end| Span::in_file(file, start, end);
     *pos += 1; // consume '\'
     let Some(&esc) = bytes.get(*pos) else {
         return Err(CompileError::new(
             "unterminated escape sequence",
-            Span::new(lit_start, *pos),
+            span(lit_start, *pos),
         ));
     };
     *pos += 1;
@@ -374,7 +398,7 @@ fn lex_escape(source: &str, pos: &mut usize, lit_start: usize) -> Result<char, C
             if *pos + 2 > bytes.len() {
                 return Err(CompileError::new(
                     "incomplete hex escape sequence",
-                    Span::new(esc_start, bytes.len()),
+                    span(esc_start, bytes.len()),
                 ));
             }
             if !bytes[*pos].is_ascii_hexdigit() || !bytes[*pos + 1].is_ascii_hexdigit() {
@@ -386,7 +410,7 @@ fn lex_escape(source: &str, pos: &mut usize, lit_start: usize) -> Result<char, C
                 }
                 return Err(CompileError::new(
                     format!("invalid hex escape `\\x{}`", &source[*pos..end]),
-                    Span::new(esc_start, end),
+                    span(esc_start, end),
                 ));
             }
             let hex = &source[*pos..*pos + 2];
@@ -394,7 +418,7 @@ fn lex_escape(source: &str, pos: &mut usize, lit_start: usize) -> Result<char, C
             if val > 0x7F {
                 return Err(CompileError::new(
                     format!("hex escape `\\x{hex}` out of ASCII range (0x00..=0x7F)"),
-                    Span::new(esc_start, *pos + 2),
+                    span(esc_start, *pos + 2),
                 ));
             }
             *pos += 2;
@@ -404,7 +428,7 @@ fn lex_escape(source: &str, pos: &mut usize, lit_start: usize) -> Result<char, C
             if bytes.get(*pos) != Some(&b'{') {
                 return Err(CompileError::new(
                     "expected `{` after `\\u`",
-                    Span::new(esc_start, (*pos + 1).min(bytes.len())),
+                    span(esc_start, (*pos + 1).min(bytes.len())),
                 ));
             }
             *pos += 1;
@@ -415,7 +439,7 @@ fn lex_escape(source: &str, pos: &mut usize, lit_start: usize) -> Result<char, C
             if bytes.get(*pos) != Some(&b'}') {
                 return Err(CompileError::new(
                     "unterminated unicode escape sequence",
-                    Span::new(esc_start, *pos),
+                    span(esc_start, *pos),
                 ));
             }
             let hex = &source[hex_start..*pos];
@@ -423,19 +447,19 @@ fn lex_escape(source: &str, pos: &mut usize, lit_start: usize) -> Result<char, C
             if hex.is_empty() || hex.len() > 6 {
                 return Err(CompileError::new(
                     format!("invalid unicode escape `\\u{{{hex}}}`"),
-                    Span::new(esc_start, *pos),
+                    span(esc_start, *pos),
                 ));
             }
             let code = u32::from_str_radix(hex, 16).map_err(|_| {
                 CompileError::new(
                     format!("invalid unicode escape `\\u{{{hex}}}`"),
-                    Span::new(esc_start, *pos),
+                    span(esc_start, *pos),
                 )
             })?;
             char::from_u32(code).ok_or_else(|| {
                 CompileError::new(
                     format!("invalid unicode scalar value `\\u{{{hex}}}`"),
-                    Span::new(esc_start, *pos),
+                    span(esc_start, *pos),
                 )
             })
         }
@@ -444,7 +468,7 @@ fn lex_escape(source: &str, pos: &mut usize, lit_start: usize) -> Result<char, C
             let end = esc_start + 1 + bad.len_utf8();
             Err(CompileError::new(
                 format!("unknown escape sequence `\\{bad}`"),
-                Span::new(esc_start, end),
+                span(esc_start, end),
             ))
         }
     }

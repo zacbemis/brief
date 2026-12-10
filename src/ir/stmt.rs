@@ -41,10 +41,10 @@ impl FunctionLowerer<'_> {
             return;
         }
         match stmt {
-            TypedStmt::Init { local, value } => {
+            TypedStmt::Init { local, ty, value } => {
                 let place = TypedPlace {
                     kind: TypedPlaceKind::Local(*local),
-                    ty: value.ty,
+                    ty: *ty,
                 };
                 self.lower_store_place(&place, value);
             }
@@ -74,17 +74,25 @@ impl FunctionLowerer<'_> {
                         TypedAssignOp::Rem => IrBinOp::Rem,
                         _ => unreachable!(),
                     };
-                    let dst = self.alloc_temp();
-                    self.push_inst(IrInst::Binary {
-                        dst,
-                        ty: target.ty,
-                        operand_ty: target.ty,
-                        op: ir_op,
-                        lhs: lhs_val,
-                        rhs: rhs_val,
-                    });
-                    let res = self.normalize_subword(IrValue::Temp(dst), target.ty);
-                    self.emit_store_addr(target.ty, res, dst_addr);
+                    let res = if matches!(ir_op, IrBinOp::Div | IrBinOp::Rem)
+                        && self.types.get(target.ty).is_int()
+                    {
+                        self.lower_int_div_rem(ir_op, target.ty, lhs_val, rhs_val)
+                    } else {
+                        let dst = self.alloc_temp();
+                        self.push_inst(IrInst::Binary {
+                            dst,
+                            ty: target.ty,
+                            operand_ty: target.ty,
+                            op: ir_op,
+                            lhs: lhs_val,
+                            rhs: rhs_val,
+                        });
+                        self.normalize_subword(IrValue::Temp(dst), target.ty)
+                    };
+                    if !self.is_terminated() {
+                        self.emit_store_addr(target.ty, res, dst_addr);
+                    }
                 }
                 TypedAssignOp::PtrAdd { elem_size } | TypedAssignOp::PtrSub { elem_size } => {
                     let dst_addr = self.lower_place_addr(target);

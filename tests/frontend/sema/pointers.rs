@@ -471,6 +471,21 @@ fn main(): int {
             "type Empty[]\ntype HasEmpty[x: int, e: Empty]\nfn main(): int { let h: HasEmpty = HasEmpty[1, Empty[]]\n let b: bln = h.e.adr == null\n 0 }",
             "cannot take address of zero-sized type `Empty`",
         ),
+        (
+            "assign_to_struct_lit_field",
+            "type Point[x: int, y: int]\nfn main(): int { Point[1, 2].x = 3\n 0 }",
+            "invalid assignment target",
+        ),
+        (
+            "assign_to_grouped_rvalue",
+            "fn main(): int { (1 + 2) = 3\n 0 }",
+            "invalid assignment target",
+        ),
+        (
+            "discarded_if_else_branch_mismatch",
+            "fn main(): int { if true { 1 } else { false }\n 0 }",
+            "expected `int`, found `bln`",
+        ),
     ] {
         let err = check_err(src);
         assert!(

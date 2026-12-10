@@ -1,6 +1,8 @@
 use std::fmt::Write as _;
 
-use crate::backend::qbe::types::{qbe_abi_type, qbe_base_type, qbe_load_op, qbe_store_op};
+use crate::backend::qbe::types::{
+    push_mangled_segments, qbe_abi_type, qbe_base_type, qbe_load_op, qbe_store_op,
+};
 use crate::ir::{
     BlockId, IrBinOp, IrConvOp, IrExternFunction, IrFunction, IrInst, IrLocal, IrValue,
 };
@@ -9,6 +11,9 @@ use crate::types::{Callee, Type, TypeTable};
 pub(super) fn emit_func_symbol(out: &mut String, func: &IrFunction) {
     if func.is_exported {
         out.push_str(&func.name);
+    } else if func.name.contains('.') {
+        out.push_str("__brief_mfn_");
+        push_mangled_segments(out, &func.name);
     } else {
         out.push_str("__brief_fn_");
         out.push_str(&func.name);
@@ -26,7 +31,12 @@ pub(super) fn emit_block_label(out: &mut String, id: BlockId) {
 pub(super) fn emit_alloc(out: &mut String, types: &TypeTable, local: IrLocal) {
     let ty = types.get(local.ty);
     // QBE only provides alloc4, alloc8, and alloc16.
-    let align = ty.align().max(4);
+    let align = match ty.align() {
+        1..=4 => 4,
+        8 => 8,
+        16 => 16,
+        other => unreachable!("unsupported QBE stack alignment {other}"),
+    };
     let size = ty.size();
     let _ = writeln!(out, "    %l{} =l alloc{align} {size}", local.id.raw());
 }

@@ -1,10 +1,10 @@
 use crate::diag::{CompileError, Span};
-use crate::sema::Checker;
-use crate::sema::scope::{FunctionScope, UntypedKind};
+use crate::sema::scope::FunctionScope;
 use crate::sema::typed::{
     TypedBinaryOp, TypedExpr, TypedExprKind, TypedLogicalOp, TypedPtrOp, TypedUnaryOp,
 };
-use crate::syntax::ast::{BinaryOp, Block, Expr, ExprKind, UnaryOp};
+use crate::sema::{Checker, DeclItem};
+use crate::syntax::ast::{BinaryOp, Block, Expr, ExprKind, FieldKey, Path, UnaryOp};
 use crate::types::{Callee, Type, TypeId};
 
 impl Checker<'_> {
@@ -52,7 +52,7 @@ impl Checker<'_> {
                 None => Err(CompileError::new("cannot infer type of `null`", expr.span)),
             },
             ExprKind::Ident(name) => {
-                let (id, ty) = fn_scope.resolve_local(name, expr.span)?;
+                let (id, ty) = self.resolve_local_or_module_err(fn_scope, name, expr.span)?;
                 let local_expr = TypedExpr {
                     kind: TypedExprKind::Local(id),
                     ty,
@@ -66,19 +66,14 @@ impl Checker<'_> {
                     Ok(local_expr)
                 }
             }
-            ExprKind::Call {
-                callee,
-                callee_span,
+            ExprKind::Builtin {
+                name,
+                name_span,
                 args,
-            } => {
-                let call_expr = self.check_call_raw(
-                    fn_scope,
-                    callee,
-                    *callee_span,
-                    args,
-                    expr.span,
-                    reachable,
-                )?;
+            } => self.check_builtin_expr(fn_scope, name, *name_span, args, expr.span, reachable),
+            ExprKind::Call { callee, args } => {
+                let call_expr =
+                    self.check_call_raw(fn_scope, callee, args, expr.span, reachable)?;
                 if let Some(inner) = self.types.as_ref(call_expr.ty) {
                     Ok(TypedExpr {
                         kind: TypedExprKind::Deref(Box::new(call_expr)),
@@ -88,11 +83,9 @@ impl Checker<'_> {
                     Ok(call_expr)
                 }
             }
-            ExprKind::StructLit {
-                name,
-                name_span,
-                args,
-            } => self.check_struct_lit_expr(fn_scope, name, *name_span, args, expr.span, reachable),
+            ExprKind::StructLit { path, args } => {
+                self.check_struct_lit_expr(fn_scope, path, args, expr.span, reachable)
+            }
             ExprKind::FieldAccess {
                 target,
                 field,
@@ -131,38 +124,98 @@ impl Checker<'_> {
     fn check_struct_lit_expr(
         &mut self,
         fn_scope: &mut FunctionScope,
-        name: &str,
-        name_span: Span,
+        path: &Path,
         args: &[Expr],
         expr_span: Span,
         reachable: bool,
     ) -> Result<TypedExpr, CompileError> {
-        if self.types.lookup_primitive(name).is_some() {
-            return Err(CompileError::new(
-                format!("cannot construct primitive type `{name}` with `[...]`"),
-                name_span,
-            ));
+        let first = &path.segments[0];
+        if fn_scope.lookup_local(&first.name).is_some() {
+            return if path.segments.len() == 1 {
+                Err(CompileError::new(
+                    format!(
+                        "cannot construct local variable `{}` with `[...]`",
+                        first.name
+                    ),
+                    first.span,
+                ))
+            } else {
+                Err(CompileError::new(
+                    format!("`{}` is a local variable, not a module", first.name),
+                    first.span,
+                ))
+            };
         }
-        let struct_ty = self
-            .types_by_name
-            .get(name)
-            .copied()
-            .ok_or_else(|| CompileError::new(format!("unknown type `{name}`"), name_span))?;
-        let expected_field_types: Vec<TypeId> = self
+
+        let struct_ty = if path.segments.len() == 1 {
+            if self.types.lookup_primitive(&first.name).is_some() {
+                return Err(CompileError::new(
+                    format!(
+                        "cannot construct primitive type `{}` with `[...]`",
+                        first.name
+                    ),
+                    first.span,
+                ));
+            }
+            match self.lookup_unqualified(fn_scope.scope, &first.name) {
+                Some(DeclItem::Type(id)) => id,
+                Some(DeclItem::Module(_)) => {
+                    return Err(CompileError::new(
+                        format!("cannot construct module `{}` with `[...]`", first.name),
+                        first.span,
+                    ));
+                }
+                Some(DeclItem::Func(_)) => {
+                    return Err(CompileError::new(
+                        format!("cannot construct function `{}` with `[...]`", first.name),
+                        first.span,
+                    ));
+                }
+                None => {
+                    return Err(CompileError::new(
+                        format!("unknown type `{}`", first.name),
+                        first.span,
+                    ));
+                }
+            }
+        } else {
+            match self.resolve_qualified_path(fn_scope.scope, path)? {
+                DeclItem::Type(id) => id,
+                DeclItem::Module(_) => {
+                    return Err(CompileError::new(
+                        format!(
+                            "cannot construct module `{}` with `[...]`",
+                            path.display_name()
+                        ),
+                        path.span,
+                    ));
+                }
+                DeclItem::Func(_) => {
+                    return Err(CompileError::new(
+                        format!(
+                            "cannot construct function `{}` with `[...]`",
+                            path.display_name()
+                        ),
+                        path.span,
+                    ));
+                }
+            }
+        };
+
+        let field_count = self
             .types
             .get(struct_ty)
             .as_struct()
             .expect("registered struct type")
             .fields
-            .iter()
-            .map(|f| f.ty)
-            .collect();
+            .len();
 
-        if args.len() != expected_field_types.len() {
+        if args.len() != field_count {
             return Err(CompileError::new(
                 format!(
-                    "type `{name}` expects {} field(s), got {}",
-                    expected_field_types.len(),
+                    "type `{}` expects {} field(s), got {}",
+                    self.types.display(struct_ty),
+                    field_count,
                     args.len()
                 ),
                 expr_span,
@@ -171,7 +224,14 @@ impl Checker<'_> {
 
         let mut typed_fields = Vec::with_capacity(args.len());
         let mut arg_diverges = false;
-        for (arg, expected_ty) in args.iter().zip(expected_field_types) {
+        for (idx, arg) in args.iter().enumerate() {
+            let expected_ty = self
+                .types
+                .get(struct_ty)
+                .as_struct()
+                .expect("registered struct type")
+                .fields[idx]
+                .ty;
             let typed_arg =
                 self.check_expr(fn_scope, arg, Some(expected_ty), reachable && !arg_diverges)?;
             self.expect_type(typed_arg.ty, expected_ty, arg.span)?;
@@ -199,11 +259,11 @@ impl Checker<'_> {
         &mut self,
         fn_scope: &mut FunctionScope,
         target: &Expr,
-        field: &str,
+        field: &FieldKey,
         field_span: Span,
         reachable: bool,
     ) -> Result<TypedExpr, CompileError> {
-        if field == "adr" {
+        if field.is_adr() {
             return self.check_adr_access(fn_scope, target, field_span, reachable);
         }
         let typed_target = self.check_expr(fn_scope, target, None, reachable)?;
@@ -643,58 +703,7 @@ impl Checker<'_> {
                 span,
             ));
         }
-        let arg = &args[0];
-        let dst_is_int = self.types.get(target_ty).is_int();
-        let dst_is_float = self.types.get(target_ty).is_float();
-        let arg_untyped = fn_scope.untyped_kind(arg);
-        let arg_hint = if target_ty == TypeId::CHR && arg_untyped == UntypedKind::Int {
-            Some(TypeId::UINT)
-        } else if (dst_is_int && arg_untyped == UntypedKind::Int)
-            || (dst_is_float && arg_untyped == UntypedKind::Float)
-        {
-            Some(target_ty)
-        } else {
-            None
-        };
-        let typed_arg = self.check_expr(fn_scope, arg, arg_hint, reachable)?;
-        if typed_arg.ty == TypeId::NEVER {
-            return Ok(typed_arg);
-        }
-
-        let src_ty = typed_arg.ty;
-        let src_type = self.types.get(src_ty);
-        let dst_type = self.types.get(target_ty);
-
-        let allowed = src_ty == target_ty
-            || (src_type.is_int() && dst_type.is_int())
-            || (src_type.is_int() && dst_type.is_float())
-            || (src_type.is_float() && dst_type.is_int())
-            || (src_type.is_float() && dst_type.is_float())
-            || (src_ty == TypeId::CHR && target_ty == TypeId::UINT)
-            || (src_ty == TypeId::UINT && target_ty == TypeId::CHR);
-
-        if !allowed {
-            return Err(CompileError::new(
-                format!(
-                    "cannot convert `{}` to `{}`",
-                    self.types.display(src_ty),
-                    self.types.display(target_ty)
-                ),
-                span,
-            ));
-        }
-
-        if src_ty == target_ty {
-            return Ok(typed_arg);
-        }
-
-        Ok(TypedExpr {
-            kind: TypedExprKind::Cast {
-                expr: Box::new(typed_arg),
-                target: target_ty,
-            },
-            ty: target_ty,
-        })
+        self.check_conversion_value(fn_scope, target_ty, &args[0], span, reachable)
     }
 
     fn check_int_literal(
@@ -868,50 +877,105 @@ impl Checker<'_> {
     pub(super) fn check_call_raw(
         &mut self,
         fn_scope: &mut FunctionScope,
-        callee: &str,
-        callee_span: Span,
+        callee: &Path,
         args: &[Expr],
         expr_span: Span,
         reachable: bool,
     ) -> Result<TypedExpr, CompileError> {
-        if fn_scope.lookup_local(callee).is_some() {
-            return Err(CompileError::new(
-                format!("cannot call local variable `{callee}` as a function"),
-                callee_span,
-            ));
+        let first = &callee.segments[0];
+        if fn_scope.lookup_local(&first.name).is_some() {
+            return if callee.segments.len() == 1 {
+                Err(CompileError::new(
+                    format!("cannot call local variable `{}` as a function", first.name),
+                    first.span,
+                ))
+            } else {
+                Err(CompileError::new(
+                    format!("`{}` is a local variable, not a module", first.name),
+                    first.span,
+                ))
+            };
         }
 
-        if let Some(target_ty) = self.types.lookup_primitive(callee)
-            && target_ty != TypeId::UNIT
-        {
-            return self.check_conversion(fn_scope, callee, target_ty, args, expr_span, reachable);
-        }
+        let callee_ref = if callee.segments.len() == 1 {
+            if let Some(target_ty) = self.types.lookup_primitive(&first.name)
+                && target_ty != TypeId::UNIT
+            {
+                return self.check_conversion(
+                    fn_scope,
+                    &first.name,
+                    target_ty,
+                    args,
+                    expr_span,
+                    reachable,
+                );
+            }
 
-        if self.types_by_name.contains_key(callee) {
-            return Err(CompileError::new(
-                format!(
-                    "cannot call type `{callee}` as a function; use `{callee}[...]` to construct it"
-                ),
-                callee_span,
-            ));
-        }
-
-        let callee_ref = self.functions_by_name.get(callee).copied().ok_or_else(|| {
-            CompileError::new(format!("undefined function `{callee}`"), callee_span)
-        })?;
-
-        let sig = match callee_ref {
-            Callee::Defined(id) => &self.functions[id.index()],
-            Callee::Extern(id) => &self.extern_functions[id.index()],
+            match self.lookup_unqualified(fn_scope.scope, &first.name) {
+                Some(DeclItem::Func(callee_ref)) => callee_ref,
+                Some(DeclItem::Type(_)) => {
+                    return Err(CompileError::new(
+                        format!(
+                            "cannot call type `{}` as a function; use `{}[...]` to construct it",
+                            first.name, first.name
+                        ),
+                        first.span,
+                    ));
+                }
+                Some(DeclItem::Module(_)) => {
+                    return Err(CompileError::new(
+                        format!("cannot call module `{}` as a function", first.name),
+                        first.span,
+                    ));
+                }
+                None => {
+                    return Err(CompileError::new(
+                        format!("undefined function `{}`", first.name),
+                        first.span,
+                    ));
+                }
+            }
+        } else {
+            match self.resolve_qualified_path(fn_scope.scope, callee)? {
+                DeclItem::Func(callee_ref) => callee_ref,
+                DeclItem::Type(_) => {
+                    let display = callee.display_name();
+                    return Err(CompileError::new(
+                        format!(
+                            "cannot call type `{display}` as a function; use `{display}[...]` to construct it",
+                        ),
+                        callee.span,
+                    ));
+                }
+                DeclItem::Module(_) => {
+                    return Err(CompileError::new(
+                        format!(
+                            "cannot call module `{}` as a function",
+                            callee.display_name()
+                        ),
+                        callee.span,
+                    ));
+                }
+            }
         };
-        let expected_param_types: Vec<TypeId> = sig.params.iter().map(|(_, ty)| *ty).collect();
-        let return_ty = sig.return_type;
 
-        if args.len() != expected_param_types.len() {
+        let (param_count, return_ty) = match callee_ref {
+            Callee::Defined(id) => {
+                let sig = &self.functions[id.index()];
+                (sig.params.len(), sig.return_type)
+            }
+            Callee::Extern(id) => {
+                let sig = &self.extern_functions[id.index()];
+                (sig.params.len(), sig.return_type)
+            }
+        };
+
+        if args.len() != param_count {
             return Err(CompileError::new(
                 format!(
-                    "function `{callee}` expects {} argument(s), got {}",
-                    expected_param_types.len(),
+                    "function `{}` expects {} argument(s), got {}",
+                    callee.display_name(),
+                    param_count,
                     args.len()
                 ),
                 expr_span,
@@ -920,7 +984,11 @@ impl Checker<'_> {
 
         let mut typed_args = Vec::with_capacity(args.len());
         let mut arg_diverges = false;
-        for (arg, expected_ty) in args.iter().zip(expected_param_types) {
+        for (idx, arg) in args.iter().enumerate() {
+            let expected_ty = match callee_ref {
+                Callee::Defined(id) => self.functions[id.index()].params[idx].1,
+                Callee::Extern(id) => self.extern_functions[id.index()].params[idx].1,
+            };
             let typed_arg =
                 self.check_expr(fn_scope, arg, Some(expected_ty), reachable && !arg_diverges)?;
             self.expect_type(typed_arg.ty, expected_ty, arg.span)?;
@@ -945,7 +1013,7 @@ impl Checker<'_> {
     }
 }
 
-fn is_null_expr(expr: &Expr) -> bool {
+pub(super) fn is_null_expr(expr: &Expr) -> bool {
     match &expr.kind {
         ExprKind::NullLit => true,
         ExprKind::Grouping(inner) => is_null_expr(inner),
@@ -953,6 +1021,23 @@ fn is_null_expr(expr: &Expr) -> bool {
     }
 }
 
-fn block_tail_is_null(block: &Block) -> bool {
+pub(super) fn is_pure_null_expr(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::NullLit => true,
+        ExprKind::Grouping(inner) => is_pure_null_expr(inner),
+        ExprKind::Block(block) => block.tail.as_deref().is_some_and(is_pure_null_expr),
+        ExprKind::If {
+            then_branch,
+            else_branch: Some(else_expr),
+            ..
+        } => {
+            then_branch.tail.as_deref().is_some_and(is_pure_null_expr)
+                && is_pure_null_expr(else_expr)
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn block_tail_is_null(block: &Block) -> bool {
     block.tail.as_deref().is_some_and(is_null_expr)
 }

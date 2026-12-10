@@ -707,3 +707,61 @@ fn main(): int {
         42
     );
 }
+
+#[test]
+fn discarded_null_refs_grouped_assigns_and_overlapping_aggregate_blit() {
+    assert_eq!(
+        compile_source_and_run(
+            "ptr_discarded_null_and_overlap_blit",
+            "\
+type Holder [ ref ptr: int ]
+type Point [ x: int, y: int ]
+type FourLngs [ a: lng, b: lng, c: lng, d: lng ]
+type ThreeLngs [ a: lng, b: lng, c: lng ]
+
+fn maybe_null(): ref int {
+    null
+}
+
+fn main(): int {
+    // Discarded null `ref` fields, blocks, `if`/`else`, and `for` tails must not auto-deref.
+    ref nr: int = null
+    let h: Holder = Holder[null]
+    h.ptr
+    { nr }
+    { h.ptr }
+    { maybe_null() }
+    if true { nr } else { h.ptr }
+    if false { h.ptr } else { null }
+    for i: int in 0..2 {
+        if i == 0 { h.ptr } else { nr }
+    }
+
+    // Grouped assignment targets (value, field, and `.adr` rebinding).
+    let x: int = 1
+    let y: int = 2
+    (x) = 10
+    (x) += 5
+    let p: Point = Point[1, 2]
+    (p).x = 20
+    ((p).y) += 8
+    ref r: int = x
+    (r).adr = y.adr
+    r = 99
+    let grouped_ok: bln = x == 15 && y == 99 && p.x == 20 && p.y == 10
+
+    // Overlapping aggregate assignment via `@cast` (dst > src, partial overlap).
+    let buf: FourLngs = FourLngs[10, 20, 30, 40]
+    ref base_lng: lng = @cast(lng, buf.adr)
+    ref src_slice: ThreeLngs = @cast(ThreeLngs, base_lng.adr)
+    ref dst_slice: ThreeLngs = @cast(ThreeLngs, base_lng.adr + 1)
+    dst_slice = src_slice
+    let overlap_ok: bln = buf.a == 10 && buf.b == 10 && buf.c == 20 && buf.d == 30
+
+    if grouped_ok && overlap_ok { 0 } else { 1 }
+}
+",
+        ),
+        0
+    );
+}

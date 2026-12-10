@@ -241,3 +241,37 @@ fn main(): int {
 
     0
 }
+
+mod Point {
+    type t [
+        x: int
+        y: int
+    ]
+
+    fn new(x: int, y: int): t {
+        t[x, y]
+    }
+
+    fn sum(ref p: t): int {
+        p.x + p.y
+    }
+}
+
+fn main(): int {
+    let p: Point.t = Point.new(10, 20)
+
+    Point.sum(p)
+}
+
+type Pair [
+    int
+    int
+]
+
+fn main(): int {
+    let p: Pair = Pair[10, 20]
+
+    p.0 + p.1
+}
+
+brief build main.brf std/memory.brf std/io.brf

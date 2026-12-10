@@ -16,7 +16,7 @@ use crate::types::Type;
 pub use driver::compile_to_executable;
 
 pub fn emit(program: &IrProgram) -> String {
-    let mut out = String::new();
+    let mut out = String::with_capacity(program.functions.len() * 256 + 128);
 
     let mut emitted_header = false;
     if program.uses_str {

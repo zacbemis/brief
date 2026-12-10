@@ -1,5 +1,7 @@
 use crate::diag::{CompileError, Span};
-use crate::syntax::ast::{BinaryOp, Expr, ExprKind, UnaryOp};
+use crate::syntax::ast::{
+    BinaryOp, BuiltinArg, Expr, ExprKind, FieldKey, Path, PathSegment, UnaryOp,
+};
 use crate::syntax::lexer::TokenKind;
 use crate::syntax::parser::{Parser, describe_token};
 
@@ -82,16 +84,92 @@ impl Parser {
         let mut expr = self.parse_primary()?;
         while self.peek().kind == TokenKind::Dot {
             self.pos += 1;
-            let (field, field_span) = self.expect_ident("field name")?;
-            let span = expr.span.merge(field_span);
-            expr = Expr {
-                kind: ExprKind::FieldAccess {
-                    target: Box::new(expr),
-                    field,
-                    field_span,
-                },
-                span,
-            };
+            match &self.peek().kind {
+                TokenKind::Ident(_) => {
+                    let token = self.take_token();
+                    let TokenKind::Ident(field) = token.kind else {
+                        unreachable!();
+                    };
+                    let span = expr.span.merge(token.span);
+                    expr = Expr {
+                        kind: ExprKind::FieldAccess {
+                            target: Box::new(expr),
+                            field: FieldKey::Named(field),
+                            field_span: token.span,
+                        },
+                        span,
+                    };
+                }
+                TokenKind::IntLit(index) => {
+                    let index = *index;
+                    let field_span = self.peek().span;
+                    self.pos += 1;
+                    let span = expr.span.merge(field_span);
+                    expr = Expr {
+                        kind: ExprKind::FieldAccess {
+                            target: Box::new(expr),
+                            field: FieldKey::Index(index),
+                            field_span,
+                        },
+                        span,
+                    };
+                }
+                // Chained positional accesses like `p.0.1` lex `0.1` as a `FloatLit`.
+                // Split plain `<digits>.<digits>` tokens into two consecutive index accesses.
+                TokenKind::FloatLit(text) if is_chained_field_indices(text) => {
+                    let token = self.take_token();
+                    let TokenKind::FloatLit(text) = token.kind else {
+                        unreachable!();
+                    };
+                    let (first_str, second_str) = text.split_once('.').unwrap();
+                    let start = token.span.start as usize;
+                    let end = token.span.end as usize;
+                    let first_span = Span::in_file(token.span.file, start, start + first_str.len());
+                    let second_span =
+                        Span::in_file(token.span.file, start + first_str.len() + 1, end);
+                    let first_idx = first_str.parse::<u64>().map_err(|_| {
+                        CompileError::new(
+                            format!("field index `{first_str}` out of range"),
+                            first_span,
+                        )
+                    })?;
+                    let second_idx = second_str.parse::<u64>().map_err(|_| {
+                        CompileError::new(
+                            format!("field index `{second_str}` out of range"),
+                            second_span,
+                        )
+                    })?;
+
+                    let span1 = expr.span.merge(first_span);
+                    expr = Expr {
+                        kind: ExprKind::FieldAccess {
+                            target: Box::new(expr),
+                            field: FieldKey::Index(first_idx),
+                            field_span: first_span,
+                        },
+                        span: span1,
+                    };
+                    let span2 = expr.span.merge(second_span);
+                    expr = Expr {
+                        kind: ExprKind::FieldAccess {
+                            target: Box::new(expr),
+                            field: FieldKey::Index(second_idx),
+                            field_span: second_span,
+                        },
+                        span: span2,
+                    };
+                }
+                _ => {
+                    let token = self.peek();
+                    return Err(CompileError::new(
+                        format!(
+                            "expected field name or index, found {}",
+                            describe_token(&token.kind)
+                        ),
+                        token.span,
+                    ));
+                }
+            }
         }
         Ok(expr)
     }
@@ -160,11 +238,44 @@ impl Parser {
                     span,
                 })
             }
+            TokenKind::At => {
+                let at_span = self.peek().span;
+                self.pos += 1;
+                let (name, name_span) = self.expect_ident("builtin name")?;
+                let (args, close) = self.parse_builtin_args()?;
+                Ok(Expr {
+                    kind: ExprKind::Builtin {
+                        name,
+                        name_span,
+                        args,
+                    },
+                    span: at_span.merge(close),
+                })
+            }
             TokenKind::Ident(_) => {
                 let token = self.take_token();
-                let TokenKind::Ident(name) = token.kind else {
+                let TokenKind::Ident(first_name) = token.kind else {
                     unreachable!();
                 };
+                let mut segments = vec![PathSegment {
+                    name: first_name,
+                    span: token.span,
+                }];
+                while self.peek().kind == TokenKind::Dot
+                    && matches!(self.peek_at(1).kind, TokenKind::Ident(_))
+                {
+                    self.pos += 1;
+                    let (seg_name, seg_span) = self.expect_ident("field or item name")?;
+                    segments.push(PathSegment {
+                        name: seg_name,
+                        span: seg_span,
+                    });
+                }
+                let path_span = segments
+                    .first()
+                    .unwrap()
+                    .span
+                    .merge(segments.last().unwrap().span);
                 let same_line_or_grouped = self.paren_depth > 0 || !self.peek().newline_before;
                 // Only treat `(` or `[` as a call or struct constructor when on the same line
                 // (or inside parens), so `x\n(y + 1)` and `x\n[]` stay separate expressions.
@@ -172,27 +283,45 @@ impl Parser {
                     let (args, close) = self.parse_call_args()?;
                     Ok(Expr {
                         kind: ExprKind::Call {
-                            callee: name,
-                            callee_span: token.span,
+                            callee: Path {
+                                segments,
+                                span: path_span,
+                            },
                             args,
                         },
-                        span: token.span.merge(close),
+                        span: path_span.merge(close),
                     })
                 } else if self.peek().kind == TokenKind::LBracket && same_line_or_grouped {
                     let (args, close) = self.parse_struct_lit_args()?;
                     Ok(Expr {
                         kind: ExprKind::StructLit {
-                            name,
-                            name_span: token.span,
+                            path: Path {
+                                segments,
+                                span: path_span,
+                            },
                             args,
                         },
-                        span: token.span.merge(close),
+                        span: path_span.merge(close),
                     })
                 } else {
-                    Ok(Expr {
-                        kind: ExprKind::Ident(name),
-                        span: token.span,
-                    })
+                    let mut iter = segments.into_iter();
+                    let first = iter.next().unwrap();
+                    let mut expr = Expr {
+                        kind: ExprKind::Ident(first.name),
+                        span: first.span,
+                    };
+                    for seg in iter {
+                        let span = expr.span.merge(seg.span);
+                        expr = Expr {
+                            kind: ExprKind::FieldAccess {
+                                target: Box::new(expr),
+                                field: FieldKey::Named(seg.name),
+                                field_span: seg.span,
+                            },
+                            span,
+                        };
+                    }
+                    Ok(expr)
                 }
             }
             TokenKind::LParen => {
@@ -276,10 +405,51 @@ impl Parser {
         })
     }
 
-    fn parse_call_args(&mut self) -> Result<(Vec<Expr>, Span), CompileError> {
-        self.expect(&TokenKind::LParen, "`(`")?;
+    fn parse_builtin_args(&mut self) -> Result<(Vec<BuiltinArg>, Span), CompileError> {
+        let open = self.expect(&TokenKind::LParen, "`(`")?;
+        self.enter_depth(open)?;
         self.paren_depth += 1;
+        let result = self.parse_builtin_args_inner();
+        self.paren_depth -= 1;
+        self.depth -= 1;
+        result
+    }
 
+    fn parse_builtin_args_inner(&mut self) -> Result<(Vec<BuiltinArg>, Span), CompileError> {
+        let mut args = Vec::new();
+        if self.peek().kind != TokenKind::RParen {
+            loop {
+                if self.peek().kind == TokenKind::Ref {
+                    let ref_span = self.expect(&TokenKind::Ref, "`ref`")?;
+                    let ty = self.parse_type_name("type")?;
+                    let span = ref_span.merge(ty.span);
+                    args.push(BuiltinArg::RefType { ty, span });
+                } else {
+                    args.push(BuiltinArg::Expr(self.parse_expr()?));
+                }
+                if self.peek().kind == TokenKind::Comma {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        let close = self.expect(&TokenKind::RParen, "`)`")?;
+        Ok((args, close))
+    }
+
+    fn parse_call_args(&mut self) -> Result<(Vec<Expr>, Span), CompileError> {
+        let open = self.expect(&TokenKind::LParen, "`(`")?;
+        self.enter_depth(open)?;
+        self.paren_depth += 1;
+        let result = self.parse_call_args_inner();
+        self.paren_depth -= 1;
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_call_args_inner(&mut self) -> Result<(Vec<Expr>, Span), CompileError> {
         let mut args = Vec::new();
         if self.peek().kind != TokenKind::RParen {
             loop {
@@ -293,7 +463,6 @@ impl Parser {
         }
 
         let close = self.expect(&TokenKind::RParen, "`)`")?;
-        self.paren_depth -= 1;
         Ok((args, close))
     }
 
@@ -331,6 +500,16 @@ impl Parser {
         let close = self.expect(&TokenKind::RBracket, "`]`")?;
         Ok((args, close))
     }
+}
+
+fn is_chained_field_indices(text: &str) -> bool {
+    let Some((first, second)) = text.split_once('.') else {
+        return false;
+    };
+    !first.is_empty()
+        && !second.is_empty()
+        && first.bytes().all(|b| b.is_ascii_digit())
+        && second.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn infix_binding_power(kind: &TokenKind) -> Option<(BinaryOp, u8, u8)> {

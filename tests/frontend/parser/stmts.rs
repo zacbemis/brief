@@ -1,4 +1,4 @@
-use brief::syntax::ast::{AssignBase, AssignOp, BinaryOp, ExprKind, ForKind, Stmt, UnaryOp};
+use brief::syntax::ast::{AssignOp, BinaryOp, ExprKind, ForKind, Stmt, UnaryOp};
 
 use super::parse_source;
 
@@ -15,7 +15,7 @@ fn parses_let_and_assign_statements() {
     assert!(matches!(
         &body.stmts[2],
         Stmt::Assign { target, .. }
-            if matches!(&target.base, AssignBase::Ident(name, _) if name == "x")
+            if matches!(&target.kind, ExprKind::Ident(name) if name == "x")
     ));
     assert_eq!(
         body.tail.as_deref().unwrap().kind,
@@ -204,16 +204,6 @@ fn rejects_invalid_assignment_spacing_and_forms() {
             "expected `}`, found `+=`",
         ),
         (
-            "paren_target_eq",
-            "fn main(): int {\n    let x: int = 1\n    (x) = 2\n    x\n}",
-            "expected `}`, found `=`",
-        ),
-        (
-            "paren_target_plus_eq",
-            "fn main(): int {\n    let x: int = 1\n    (x) += 2\n    x\n}",
-            "expected `}`, found `+=`",
-        ),
-        (
             "chained_assign",
             "fn main(): int {\n    let x: int = 1\n    let y: int = 2\n    x = y = 3\n    x\n}",
             "expected newline or `}`, found `=`",
@@ -267,8 +257,8 @@ fn main() {
     .unwrap();
 
     match &program.functions[0].body.tail.as_deref().unwrap().kind {
-        ExprKind::Call { callee, args, .. } => {
-            assert_eq!(callee, "add");
+        ExprKind::Call { callee, args } => {
+            assert_eq!(callee.display_name(), "add");
             assert_eq!(args.len(), 2);
             match &args[0].kind {
                 ExprKind::Binary {
@@ -307,7 +297,9 @@ fn main() {
         .kind
     {
         ExprKind::Grouping(inner) => {
-            assert!(matches!(inner.kind, ExprKind::Call { ref callee, .. } if callee == "f"));
+            assert!(
+                matches!(inner.kind, ExprKind::Call { ref callee, .. } if callee.display_name() == "f")
+            );
         }
         other => panic!("expected grouping around call, got {other:?}"),
     }
@@ -407,20 +399,20 @@ fn f(u: [], x: int): [] {
 ",
     )
     .unwrap();
-    assert_eq!(standalone.functions[0].params[0].ty.name, "[]");
+    assert_eq!(standalone.functions[0].params[0].ty.display_name(), "[]");
     assert_eq!(
         standalone.functions[0]
             .return_type
             .as_ref()
             .unwrap()
             .ty
-            .name,
+            .display_name(),
         "[]"
     );
     assert_eq!(standalone.functions[0].body.stmts.len(), 4);
     assert!(matches!(
         &standalone.functions[0].body.stmts[0],
-        Stmt::Let { ty, value, .. } if ty.name == "[]" && value.kind == ExprKind::UnitLit
+        Stmt::Let { ty, value, .. } if ty.display_name() == "[]" && value.kind == ExprKind::UnitLit
     ));
     assert!(matches!(
         &standalone.functions[0].body.stmts[1],
@@ -572,7 +564,7 @@ fn loops(n: int): int {
                 ..
             },
             ..
-        } if binding.var == "i" && binding.ty.name == "int"
+        } if binding.var == "i" && binding.ty.display_name() == "int"
     ));
     assert!(matches!(
         &stmts[3],
@@ -585,7 +577,7 @@ fn loops(n: int): int {
             body,
             ..
         } if binding.var == "j"
-            && binding.ty.name == "int"
+            && binding.ty.display_name() == "int"
             && matches!(&body.stmts[..], [Stmt::Ret { value: None, .. }])
     ));
     assert!(matches!(

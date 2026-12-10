@@ -60,4 +60,33 @@ fn cli_flags_errors_and_large_piped_qbe() {
     }
     big.push_str("    acc % 100\n}\n");
     assert_eq!(compile_source_and_run("large_piped_qbe_il", &big), 0);
+
+    // Extensionless input in CWD passed via absolute path must not be overwritten by default output.
+    let dir = std::env::temp_dir().join(format!("brief_cli_abs_guard_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp dir");
+    let src_path = dir.join("plain");
+    let src_text = "fn main(): int { 7 }\n";
+    fs::write(&src_path, src_text).expect("write extensionless input");
+
+    let build = Command::new(env!("CARGO_BIN_EXE_brief"))
+        .current_dir(&dir)
+        .arg(&src_path)
+        .output()
+        .expect("run brief on absolute extensionless input");
+    assert!(
+        build.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&src_path).expect("read original source"),
+        src_text,
+        "source file was overwritten"
+    );
+    assert!(
+        dir.join("plain.out").exists(),
+        "expected fallback output plain.out"
+    );
+    let _ = fs::remove_dir_all(&dir);
 }

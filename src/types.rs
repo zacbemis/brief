@@ -80,7 +80,7 @@ impl LocalId {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructField {
-    pub name: String,
+    pub name: Option<String>,
     pub ty: TypeId,
     pub offset: u32,
 }
@@ -95,7 +95,7 @@ pub struct StructType {
 
 impl StructType {
     pub fn find_field(&self, name: &str) -> Option<&StructField> {
-        self.fields.iter().find(|f| f.name == name)
+        self.fields.iter().find(|f| f.name.as_deref() == Some(name))
     }
 }
 
@@ -329,6 +329,11 @@ impl TypeTable {
         size: u32,
         align: u32,
     ) {
+        debug_assert!(
+            !self.struct_order.contains(&id),
+            "set_struct_layout called twice for struct {:?}",
+            id
+        );
         let Type::Struct(st) = &mut self.types[id.index()] else {
             unreachable!("set_struct_layout called on non-struct type");
         };

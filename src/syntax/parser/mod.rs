@@ -3,7 +3,8 @@ mod stmt;
 
 use crate::diag::{CompileError, Span};
 use crate::syntax::ast::{
-    ExternFunction, FieldDecl, Function, Param, Program, ReturnType, TypeDecl, TypeName,
+    ExternFunction, FieldDecl, Function, ModuleDecl, Param, Path, PathSegment, Program, ReturnType,
+    TypeDecl, TypeName, TypeNameKind, UseDecl,
 };
 use crate::syntax::lexer::{Token, TokenKind};
 
@@ -28,11 +29,15 @@ pub(super) struct Parser {
 
 impl Parser {
     fn parse_program(&mut self) -> Result<Program, CompileError> {
+        let mut uses = Vec::new();
+        let mut modules = Vec::new();
         let mut types = Vec::new();
         let mut extern_functions = Vec::new();
         let mut functions = Vec::new();
         while !self.is_eof() {
             match self.peek().kind {
+                TokenKind::Use => uses.push(self.parse_use_decl()?),
+                TokenKind::Mod => modules.push(self.parse_module_decl()?),
                 TokenKind::Type => types.push(self.parse_type_decl()?),
                 TokenKind::Extern => extern_functions.push(self.parse_extern_function()?),
                 TokenKind::Fn => functions.push(self.parse_function()?),
@@ -40,7 +45,7 @@ impl Parser {
                     let token = self.peek();
                     return Err(CompileError::new(
                         format!(
-                            "expected `fn`, `extern`, or `type`, found {}",
+                            "expected `fn`, `extern`, `type`, `mod`, or `use`, found {}",
                             describe_token(&token.kind)
                         ),
                         token.span,
@@ -49,9 +54,100 @@ impl Parser {
             }
         }
         Ok(Program {
+            uses,
+            modules,
             types,
             extern_functions,
             functions,
+        })
+    }
+
+    fn parse_use_decl(&mut self) -> Result<UseDecl, CompileError> {
+        let use_span = self.expect(&TokenKind::Use, "`use`")?;
+        let (first_name, first_span) = self.expect_ident("module path")?;
+        let mut segments = vec![PathSegment {
+            name: first_name,
+            span: first_span,
+        }];
+        while self.peek().kind == TokenKind::Dot {
+            self.pos += 1;
+            let (seg_name, seg_span) = self.expect_ident("module name")?;
+            segments.push(PathSegment {
+                name: seg_name,
+                span: seg_span,
+            });
+        }
+        let path_span = first_span.merge(segments.last().unwrap().span);
+        let path = Path {
+            segments,
+            span: path_span,
+        };
+
+        let alias = if self.peek().kind == TokenKind::As {
+            self.pos += 1;
+            Some(self.expect_ident("alias name")?)
+        } else {
+            None
+        };
+
+        let end_span = alias.as_ref().map_or(path_span, |(_, span)| *span);
+        Ok(UseDecl {
+            path,
+            alias,
+            span: use_span.merge(end_span),
+        })
+    }
+
+    fn parse_module_decl(&mut self) -> Result<ModuleDecl, CompileError> {
+        let mod_span = self.expect(&TokenKind::Mod, "`mod`")?;
+        let (name, name_span) = self.expect_ident("module name")?;
+        let open = self.expect(&TokenKind::LBrace, "`{`")?;
+        self.enter_depth(open)?;
+        let result = self.parse_module_body(mod_span, name, name_span);
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_module_body(
+        &mut self,
+        mod_span: Span,
+        name: String,
+        name_span: Span,
+    ) -> Result<ModuleDecl, CompileError> {
+        let mut uses = Vec::new();
+        let mut modules = Vec::new();
+        let mut types = Vec::new();
+        let mut extern_functions = Vec::new();
+        let mut functions = Vec::new();
+        while self.peek().kind != TokenKind::RBrace {
+            match self.peek().kind {
+                TokenKind::Use => uses.push(self.parse_use_decl()?),
+                TokenKind::Mod => modules.push(self.parse_module_decl()?),
+                TokenKind::Type => types.push(self.parse_type_decl()?),
+                TokenKind::Extern => extern_functions.push(self.parse_extern_function()?),
+                TokenKind::Fn => functions.push(self.parse_function()?),
+                _ => {
+                    let token = self.peek();
+                    return Err(CompileError::new(
+                        format!(
+                            "expected `fn`, `extern`, `type`, `mod`, `use`, or `}}`, found {}",
+                            describe_token(&token.kind)
+                        ),
+                        token.span,
+                    ));
+                }
+            }
+        }
+        let close = self.expect(&TokenKind::RBrace, "`}`")?;
+        Ok(ModuleDecl {
+            name,
+            name_span,
+            uses,
+            modules,
+            types,
+            extern_functions,
+            functions,
+            span: mod_span.merge(close),
         })
     }
 
@@ -67,15 +163,26 @@ impl Parser {
             } else {
                 None
             };
-            let (field_name, field_name_span) = self.expect_ident("field name")?;
-            self.expect(&TokenKind::Colon, "`:`")?;
-            let ty = self.parse_type_name("field type")?;
-            let start_span = ref_span.unwrap_or(field_name_span);
+            let (field_name, ty, start_span) = if matches!(self.peek().kind, TokenKind::Ident(_))
+                && self.peek_at(1).kind == TokenKind::Colon
+            {
+                let (field_name, field_name_span) = self.expect_ident("field name")?;
+                self.expect(&TokenKind::Colon, "`:`")?;
+                let ty = self.parse_type_name("field type")?;
+                (
+                    Some((field_name, field_name_span)),
+                    ty,
+                    ref_span.unwrap_or(field_name_span),
+                )
+            } else {
+                let ty = self.parse_type_name("field name or type")?;
+                let start_span = ref_span.unwrap_or(ty.span);
+                (None, ty, start_span)
+            };
             let field_span = start_span.merge(ty.span);
             fields.push(FieldDecl {
                 is_ref: ref_span.is_some(),
                 name: field_name,
-                name_span: field_name_span,
                 ty,
                 span: field_span,
             });
@@ -203,12 +310,28 @@ impl Parser {
             let open = self.expect(&TokenKind::LBracket, "`[`")?;
             let close = self.expect(&TokenKind::RBracket, "`]`")?;
             return Ok(TypeName {
-                name: "[]".to_string(),
+                kind: TypeNameKind::Unit,
                 span: open.merge(close),
             });
         }
-        let (name, span) = self.expect_ident(expected)?;
-        Ok(TypeName { name, span })
+        let (first_name, first_span) = self.expect_ident(expected)?;
+        let mut segments = vec![PathSegment {
+            name: first_name,
+            span: first_span,
+        }];
+        while self.peek().kind == TokenKind::Dot {
+            self.pos += 1;
+            let (seg_name, seg_span) = self.expect_ident("type or module name")?;
+            segments.push(PathSegment {
+                name: seg_name,
+                span: seg_span,
+            });
+        }
+        let span = first_span.merge(segments.last().unwrap().span);
+        Ok(TypeName {
+            kind: TypeNameKind::Path(Path { segments, span }),
+            span,
+        })
     }
 
     pub(super) fn enter_depth(&mut self, span: Span) -> Result<(), CompileError> {
@@ -285,6 +408,9 @@ impl Parser {
 
 pub(super) fn describe_token(kind: &TokenKind) -> String {
     match kind {
+        TokenKind::Mod => "`mod`".to_string(),
+        TokenKind::Use => "`use`".to_string(),
+        TokenKind::As => "`as`".to_string(),
         TokenKind::Extern => "`extern`".to_string(),
         TokenKind::Fn => "`fn`".to_string(),
         TokenKind::Type => "`type`".to_string(),
@@ -308,6 +434,7 @@ pub(super) fn describe_token(kind: &TokenKind) -> String {
         TokenKind::Colon => "`:`".to_string(),
         TokenKind::Comma => "`,`".to_string(),
         TokenKind::Dot => "`.`".to_string(),
+        TokenKind::At => "`@`".to_string(),
         TokenKind::Eq => "`=`".to_string(),
         TokenKind::DotDot => "`..`".to_string(),
         TokenKind::DotDotEq => "`..=`".to_string(),

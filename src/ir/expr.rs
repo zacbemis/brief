@@ -48,6 +48,10 @@ impl FunctionLowerer<'_> {
             }
             TypedExprKind::UnitLit => IrValue::Unit,
             TypedExprKind::NullLit => IrValue::ConstInt(0),
+            TypedExprKind::Trap => {
+                self.seal_block(IrTerminator::Trap);
+                IrValue::Unit
+            }
             TypedExprKind::Local(local) => {
                 if self.types.is_zero_sized(expr.ty) {
                     return IrValue::Unit;
@@ -241,6 +245,10 @@ impl FunctionLowerer<'_> {
                     TypedBinaryOp::Gt => IrBinOp::Gt,
                     TypedBinaryOp::Ge => IrBinOp::Ge,
                 };
+                if matches!(ir_op, IrBinOp::Div | IrBinOp::Rem) && self.types.get(expr.ty).is_int()
+                {
+                    return self.lower_int_div_rem(ir_op, expr.ty, lhs_val, rhs_val);
+                }
                 let dst = self.alloc_temp();
                 self.push_inst(IrInst::Binary {
                     dst,
@@ -410,6 +418,113 @@ impl FunctionLowerer<'_> {
                 }
             }
         }
+    }
+
+    pub(super) fn lower_int_div_rem(
+        &mut self,
+        op: IrBinOp,
+        ty: TypeId,
+        lhs: IrValue,
+        rhs: IrValue,
+    ) -> IrValue {
+        match rhs {
+            IrValue::ConstInt(0) => {
+                self.seal_block(IrTerminator::Trap);
+                return dummy_value(ty);
+            }
+            IrValue::ConstInt(_) => {}
+            _ => {
+                let nz = self.alloc_temp();
+                self.push_inst(IrInst::Binary {
+                    dst: nz,
+                    ty: TypeId::BLN,
+                    operand_ty: ty,
+                    op: IrBinOp::Ne,
+                    lhs: rhs,
+                    rhs: IrValue::ConstInt(0),
+                });
+                self.emit_trap_unless(IrValue::Temp(nz));
+            }
+        }
+
+        if self.types.get(ty).is_signed_int() {
+            let min_val = match ty {
+                TypeId::SHT => i128::from(i16::MIN),
+                TypeId::INT => i128::from(i32::MIN),
+                TypeId::LNG => i128::from(i64::MIN),
+                _ => unreachable!("unexpected signed integer type"),
+            };
+            match rhs {
+                IrValue::ConstInt(c) if c != -1 => {}
+                IrValue::ConstInt(_) => {
+                    if lhs == IrValue::ConstInt(min_val) {
+                        self.seal_block(IrTerminator::Trap);
+                        return dummy_value(ty);
+                    }
+                    let not_min = self.alloc_temp();
+                    self.push_inst(IrInst::Binary {
+                        dst: not_min,
+                        ty: TypeId::BLN,
+                        operand_ty: ty,
+                        op: IrBinOp::Ne,
+                        lhs,
+                        rhs: IrValue::ConstInt(min_val),
+                    });
+                    self.emit_trap_unless(IrValue::Temp(not_min));
+                }
+                _ => {
+                    let check_min_id = self.alloc_block();
+                    let ok_id = self.alloc_block();
+                    let trap_id = self.alloc_block();
+
+                    let is_neg_one = self.alloc_temp();
+                    self.push_inst(IrInst::Binary {
+                        dst: is_neg_one,
+                        ty: TypeId::BLN,
+                        operand_ty: ty,
+                        op: IrBinOp::Eq,
+                        lhs: rhs,
+                        rhs: IrValue::ConstInt(-1),
+                    });
+                    self.seal_block(IrTerminator::Jnz {
+                        cond: IrValue::Temp(is_neg_one),
+                        then_block: check_min_id,
+                        else_block: ok_id,
+                    });
+
+                    self.switch_block(check_min_id);
+                    let not_min = self.alloc_temp();
+                    self.push_inst(IrInst::Binary {
+                        dst: not_min,
+                        ty: TypeId::BLN,
+                        operand_ty: ty,
+                        op: IrBinOp::Ne,
+                        lhs,
+                        rhs: IrValue::ConstInt(min_val),
+                    });
+                    self.seal_block(IrTerminator::Jnz {
+                        cond: IrValue::Temp(not_min),
+                        then_block: ok_id,
+                        else_block: trap_id,
+                    });
+
+                    self.switch_block(trap_id);
+                    self.seal_block(IrTerminator::Trap);
+                    self.switch_block(ok_id);
+                }
+            }
+        }
+
+        let dst = self.alloc_temp();
+        self.push_inst(IrInst::Binary {
+            dst,
+            ty,
+            operand_ty: ty,
+            op,
+            lhs,
+            rhs,
+        });
+        self.normalize_subword(IrValue::Temp(dst), ty)
     }
 }
 
