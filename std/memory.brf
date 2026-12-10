@@ -1,0 +1,98 @@
+mod std {
+    mod memory {
+        mod c {
+            extern fn malloc(size: ulng): ref byt
+            extern fn calloc(count: ulng, elem_size: ulng): ref byt
+            extern fn realloc(ref ptr: byt, new_size: ulng): ref byt
+            extern fn aligned_alloc(align: ulng, size: ulng): ref byt
+            extern fn free(ref ptr: byt)
+        }
+
+        mod layout {
+            fn array_size(count: ulng, elem_size: ulng): ulng {
+                let max_size: ulng = 18446744073709551615
+                if elem_size == 0 || count > max_size / elem_size {
+                    ret 0
+                }
+                count * elem_size
+            }
+
+            fn is_power_of_two(value: ulng): bln {
+                for value > 1 && value % 2 == 0 {
+                    value /= 2
+                }
+                value == 1
+            }
+        }
+
+        fn alloc(size: ulng): ref byt {
+            if size == 0 {
+                ret null
+            }
+            c.malloc(size)
+        }
+
+        fn alloc_zeroed(count: ulng, elem_size: ulng): ref byt {
+            if layout.array_size(count, elem_size) == 0 {
+                ret null
+            }
+            c.calloc(count, elem_size)
+        }
+
+        fn alloc_array(count: ulng, elem_size: ulng): ref byt {
+            alloc(layout.array_size(count, elem_size))
+        }
+
+        fn realloc(ref ptr: byt, new_size: ulng): ref byt {
+            if new_size == 0 {
+                free(ptr)
+                ret null
+            }
+            if ptr.adr == null {
+                ret alloc(new_size)
+            }
+            c.realloc(ptr, new_size)
+        }
+
+        fn realloc_array(ref ptr: byt, count: ulng, elem_size: ulng): ref byt {
+            if count == 0 || elem_size == 0 {
+                ret realloc(ptr, 0)
+            }
+            let size: ulng = layout.array_size(count, elem_size)
+            // Overflow must not take the zero-size path, which would free ptr.
+            if size == 0 {
+                ret null
+            }
+            realloc(ptr, size)
+        }
+
+        fn alloc_aligned(size: ulng, align: ulng): ref byt {
+            if size == 0 || !layout.is_power_of_two(align) {
+                ret null
+            }
+            // Some libc implementations require at least pointer-size alignment.
+            let alignment: ulng = @size(ref byt)
+            if align > alignment {
+                alignment = align
+            }
+
+            let remainder: ulng = size % alignment
+            let rounded_size: ulng = size
+            if remainder != 0 {
+                let padding: ulng = alignment - remainder
+                let max_size: ulng = 18446744073709551615
+                if size > max_size - padding {
+                    ret null
+                }
+                rounded_size += padding
+            }
+            c.aligned_alloc(alignment, rounded_size)
+        }
+
+        fn free(ref ptr: byt) {
+            if ptr.adr != null {
+                c.free(ptr)
+            }
+        }
+    }
+}

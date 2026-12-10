@@ -8,4 +8,5 @@ mod modules;
 mod multifile;
 mod pointers;
 mod primitives;
+mod std_memory;
 mod structs;

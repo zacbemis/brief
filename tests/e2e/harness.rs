@@ -2,6 +2,7 @@ use std::fs;
 use std::io::Write as _;
 #[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
+use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -13,7 +14,7 @@ fn unique_temp_stem(prefix: &str, name: &str) -> String {
     format!("{prefix}_{name}_{pid}_{seq}")
 }
 
-fn compile_and_run_status(name: &str, source: &str) -> ExitStatus {
+fn compile_and_run_status(name: &str, source: &str, extra_sources: &[&Path]) -> ExitStatus {
     let temp_dir = std::env::temp_dir();
     let stem = unique_temp_stem("brief_e2e", name);
     let source_path = temp_dir.join(format!("{stem}.brf"));
@@ -23,6 +24,7 @@ fn compile_and_run_status(name: &str, source: &str) -> ExitStatus {
 
     let compile = Command::new(env!("CARGO_BIN_EXE_brief"))
         .arg(&source_path)
+        .args(extra_sources)
         .arg("-o")
         .arg(&output_bin)
         .output()
@@ -47,14 +49,18 @@ fn compile_and_run_status(name: &str, source: &str) -> ExitStatus {
 }
 
 pub fn compile_source_and_run(name: &str, source: &str) -> i32 {
-    compile_and_run_status(name, source)
+    compile_sources_and_run(name, source, &[])
+}
+
+pub fn compile_sources_and_run(name: &str, source: &str, extra_sources: &[&Path]) -> i32 {
+    compile_and_run_status(name, source, extra_sources)
         .code()
         .expect("compiled binary terminated by signal")
 }
 
 #[cfg(unix)]
 pub fn compile_source_expect_signal(name: &str, source: &str) -> i32 {
-    let status = compile_and_run_status(name, source);
+    let status = compile_and_run_status(name, source, &[]);
     status.signal().unwrap_or_else(|| {
         panic!(
             "expected `{name}` to terminate with a signal, exited with {:?}",
@@ -95,6 +101,15 @@ pub fn compile_source_expect_err(name: &str, source: &str) -> String {
 }
 
 pub fn compile_with_c_helper_and_run(name: &str, brief_source: &str, c_source: &str) -> i32 {
+    compile_sources_with_c_helper_and_run(name, brief_source, &[], c_source)
+}
+
+pub fn compile_sources_with_c_helper_and_run(
+    name: &str,
+    brief_source: &str,
+    extra_sources: &[&Path],
+    c_source: &str,
+) -> i32 {
     let temp_dir = std::env::temp_dir();
     let stem = unique_temp_stem("brief_e2e_ffi", name);
     let brf_path = temp_dir.join(format!("{stem}.brf"));
@@ -122,6 +137,7 @@ pub fn compile_with_c_helper_and_run(name: &str, brief_source: &str, c_source: &
 
     let emit = Command::new(env!("CARGO_BIN_EXE_brief"))
         .arg(&brf_path)
+        .args(extra_sources)
         .arg("--emit-qbe")
         .output()
         .expect("run brief --emit-qbe");

@@ -64,6 +64,16 @@ fn main(): int {
 
 More examples live in [`docs/examples/`](docs/examples/).
 
+## Standard library
+
+Pass the memory module explicitly when building: `brief build main.brf std/memory.brf`.
+Use `use std.memory` (or `use std.memory as mem`) to access `alloc`,
+`alloc_zeroed`, `alloc_array`, `alloc_aligned`, `realloc`, `realloc_array`, and `free`.
+Allocation returns `null` for zero sizes, invalid alignment, size overflow, or
+allocator failure. `free(null)` is safe. Reallocating to zero frees the original
+allocation; a failed nonzero reallocation leaves it intact. Keep the original
+pointer until a nonzero reallocation succeeds.
+
 ## Currently Implemented
 
 - **Primitives**: `byt`, `bln`, `sht`, `usht`, `int`, `uint`, `lng`, `ulng`, `flt`, `dbl`, `chr`, `str`, and unit `[]`, with checked explicit conversions
