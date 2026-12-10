@@ -29,7 +29,7 @@ Standard library data structures (`Arr`, `Vec`, `Set`, `Map`, `Heap`, `Queue`, e
 - `fn take(ref self: t): T` — remove and return the next element (`Vec`: back, `Heap`: top, `Queue`: front; traps when empty)
 
 ### Indexed (`Arr`, `Vec`)
-- `fn at(ref self: t, index: ulng): ref T` — bounds-checked element reference (traps when out of bounds)
+- `@Index(ulng, T)` (`fn @index(ref self: t, index: ulng): ref T`) — bounds-checked element reference via `v.(i)` / `v.0` (traps when out of bounds)
 - `fn first(ref self: t): ref T` — first element reference (traps when empty)
 - `fn last(ref self: t): ref T` — last element reference (traps when empty)
 - `fn swap(ref self: t, a: ulng, b: ulng)` — swap two elements in place (traps when out of bounds)
@@ -50,7 +50,7 @@ Standard library data structures (`Arr`, `Vec`, `Set`, `Map`, `Heap`, `Queue`, e
 
 ### Keyed / Membership (`Set`, `Map`)
 - `fn has(ref self: t, key: K): bln` — membership check
-- `fn at(ref self: t, key: K): ref V` — direct keyed lookup (`Map`, traps if missing)
+- `@Index(K, V)` (`fn @index(ref self: t, key: K): ref V`) — direct keyed lookup (`Map`, traps if missing)
 - `fn remove(ref self: t, key: K)` — remove entry by key
 
 > `get(...)` is reserved for non-trapping lookups once Brief adds sum types / error returns (`#!notFound` / `#none`).
@@ -69,6 +69,6 @@ shorthand first checks positional record fields; returning `ref T` makes the ind
 (read-only character indexing), `@Eq` via `fn @eq`, and `@Ord` via `fn @ord`.
 
 ## Invariants
-- Bounds, empty-collection `at`/`first`/`last`/`peek`/`take`/`remove`, and capacity arithmetic overflows trap via `@trap()`.
+- Bounds, empty-collection `@index`/`first`/`last`/`peek`/`take`/`remove`, and capacity arithmetic overflows trap via `@trap()`.
 - Zero-sized element types are rejected.
 - Collection modules do not require `==` or `<` on unconstrained `T: Any`; structures needing equality, ordering, or hashing (`Set`, `Map`, `Heap`) will take explicit module-signature parameters (`Eq`, `Ord`, `Hash`).

@@ -43,7 +43,10 @@ mod std {
         }
 
         fn @index(ref self: t, index: ulng): ref T {
-            at(self, index)
+            if index >= self.length {
+                @trap()
+            }
+            self.data.adr + index
         }
 
         fn len(ref self: t): ulng {
@@ -58,22 +61,15 @@ mod std {
             self.length == 0
         }
 
-        fn at(ref self: t, index: ulng): ref T {
-            if index >= self.length {
-                @trap()
-            }
-            self.data.adr + index
-        }
-
         fn first(ref self: t): ref T {
-            at(self, 0)
+            self.0
         }
 
         fn last(ref self: t): ref T {
             if self.length == 0 {
                 @trap()
             }
-            at(self, self.length - 1)
+            self.(self.length - 1)
         }
 
         fn peek(ref self: t): ref T {
@@ -155,7 +151,7 @@ mod std {
             let i: ulng = self.length
             for i > index {
                 ref dst: T = self.data.adr + i
-                dst = at(self, i - 1)
+                dst = self.(i - 1)
                 i -= 1
             }
             ref slot: T = self.data.adr + index
@@ -164,19 +160,19 @@ mod std {
         }
 
         fn remove(ref self: t, index: ulng): T {
-            let value: T = at(self, index)
+            let value: T = self.(index)
             for i: ulng in index + 1..self.length {
-                at(self, i - 1) = at(self, i)
+                self.(i - 1) = self.(i)
             }
             self.length -= 1
             value
         }
 
         fn swap_remove(ref self: t, index: ulng): T {
-            let value: T = at(self, index)
+            let value: T = self.(index)
             let last_index: ulng = self.length - 1
             if index != last_index {
-                at(self, index) = at(self, last_index)
+                self.(index) = self.(last_index)
             }
             self.length -= 1
             value
@@ -189,9 +185,9 @@ mod std {
             if a == b {
                 ret
             }
-            let tmp: T = at(self, a)
-            at(self, a) = at(self, b)
-            at(self, b) = tmp
+            let tmp: T = self.(a)
+            self.(a) = self.(b)
+            self.(b) = tmp
         }
 
         fn reverse(ref self: t) {
@@ -233,7 +229,7 @@ mod std {
             // Read src through the vector after reserving: it may alias dst.
             for i: ulng in 0..count {
                 ref slot: T = dst.data.adr + (start + i)
-                slot = at(src, i)
+                slot = src.(i)
             }
             dst.length = start + count
         }

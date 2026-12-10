@@ -94,15 +94,15 @@ fn main(): int {
 
     ref raw: byt = memory.alloc(3)
     let buffer: Arr(byt) = Arr(byt).from(raw, 3)
-    buffer.at(0) = 65
-    buffer.at(1) = 0
-    buffer.at(2) = 66
+    buffer.0 = 65
+    buffer.1 = 0
+    buffer.2 = 66
     let runtime: Str = Str.from(raw, buffer.len())
     let literals: Arr(Str) = ["a", "A\0B"]
     let strings: Vec(Str) = ["a", "b"]
     strings.add(runtime)
-    let ok: bln = runtime.data.adr == raw.adr && runtime.eq(literals.at(1))
-        && strings.at(0).eq("a") && strings.at(1).eq("b") && strings.at(2).eq("A\0B")
+    let ok: bln = runtime.data.adr == raw.adr && runtime == literals.1
+        && strings.0 == "a" && strings.1 == "b" && strings.2 == "A\0B"
     strings.free()
     memory.free(raw)
     if ok { 0 } else { 5 }

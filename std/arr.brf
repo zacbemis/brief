@@ -24,7 +24,10 @@ mod std {
         }
 
         fn @index(ref self: t, index: ulng): ref T {
-            at(self, index)
+            if index >= self.length {
+                @trap()
+            }
+            self.data.adr + index
         }
 
         fn len(ref self: t): ulng {
@@ -35,27 +38,20 @@ mod std {
             self.length == 0
         }
 
-        fn at(ref self: t, index: ulng): ref T {
-            if index >= self.length {
-                @trap()
-            }
-            self.data.adr + index
-        }
-
         fn first(ref self: t): ref T {
-            at(self, 0)
+            self.0
         }
 
         fn last(ref self: t): ref T {
             if self.length == 0 {
                 @trap()
             }
-            at(self, self.length - 1)
+            self.(self.length - 1)
         }
 
         fn fill(ref self: t, value: T) {
             for i: ulng in 0..self.length {
-                at(self, i) = value
+                self.(i) = value
             }
         }
 
@@ -79,13 +75,13 @@ mod std {
             // Choose the direction that preserves unread source elements.
             if dst.data.adr < src.data.adr {
                 for i: ulng in 0..dst.length {
-                    at(dst, i) = at(src, i)
+                    dst.(i) = src.(i)
                 }
             } else {
                 let i: ulng = dst.length
                 for i > 0 {
                     i -= 1
-                    at(dst, i) = at(src, i)
+                    dst.(i) = src.(i)
                 }
             }
         }
@@ -97,9 +93,9 @@ mod std {
             if a == b {
                 ret
             }
-            let tmp: T = at(self, a)
-            at(self, a) = at(self, b)
-            at(self, b) = tmp
+            let tmp: T = self.(a)
+            self.(a) = self.(b)
+            self.(b) = tmp
         }
 
         fn reverse(ref self: t) {

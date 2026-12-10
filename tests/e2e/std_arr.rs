@@ -58,15 +58,15 @@ fn main(): int {
     if IntArr.len(values) != 4 || IntArr.is_empty(values) || values.data.adr != raw.adr { ret 2 }
     IntArr.fill(values, 10)
     for i: ulng in 0..4 {
-        if IntArr.at(values, i) != 10 { ret 3 }
+        if values.(i) != 10 { ret 3 }
     }
-    IntArr.at(values, 2) = 40
-    IntArr.at(values, 2) += 2
-    ref slot: int = IntArr.at(values, 2)
-    if slot != 42 || IntArr.at(values, 2).adr != raw.adr + 2 { ret 4 }
+    values.2 = 40
+    values.2 += 2
+    ref slot: int = values.2
+    if slot != 42 || values.2.adr != raw.adr + 2 { ret 4 }
     IntArr.first(values) = 17
     IntArr.last(values) = 38
-    if IntArr.at(values, 0) != 17 || IntArr.at(values, 3) != 38 { ret 5 }
+    if values.0 != 17 || values.3 != 38 { ret 5 }
 
     let local: int = 5
     let single: IntArr.t = IntArr.from(local, 1)
@@ -109,7 +109,7 @@ fn check(count: ulng): int {
     Bytes.last(bytes) = 230
     Doubles.last(doubles) = 2.5
     for i: ulng in 0..count - 1 {
-        if Bytes.at(bytes, i) != 250 || Doubles.at(doubles, i) != 1.25 { ret 5 }
+        if bytes.(i) != 250 || doubles.(i) != 1.25 { ret 5 }
     }
     ref last_byte: byt = byte_data.adr + (count - 1)
     ref last_double: dbl = double_data.adr + (count - 1)
@@ -140,8 +140,8 @@ mod StrArr = std.Arr(Str)
 fn main(): int {
     let points: Points.t = Points.from(@stack(Point, 2), 2)
     Points.fill(points, Point[10, 20])
-    Points.at(points, 1).x += 5
-    Points.at(points, 1).y = 42
+    points.1.x += 5
+    points.1.y = 42
     Points.swap(points, 0, 1)
     ref first: Point = Points.first(points)
     ref last: Point = Points.last(points)
@@ -154,7 +154,7 @@ fn main(): int {
     let copy: StrArr.t = StrArr.from(@stack(Str, 3), 3)
     StrArr.copy_from(copy, strings)
     StrArr.reverse(copy)
-    if !StrArr.first(copy).eq("end") || !StrArr.at(copy, 1).eq("middle") { ret 2 }
+    if !StrArr.first(copy).eq("end") || !copy.1.eq("middle") { ret 2 }
     if !StrArr.last(copy).eq("start") || !StrArr.first(strings).eq("start") { ret 3 }
     0
 }
@@ -180,14 +180,14 @@ fn main(): int {
     let values: IntArr.t = IntArr.from(@stack(int, 5), 5)
     IntArr.fill(values, 19)
     let middle: IntArr.t = IntArr.slice(values, 1, 4)
-    if IntArr.len(middle) != 3 || middle.data.adr != IntArr.at(values, 1).adr { ret 1 }
+    if IntArr.len(middle) != 3 || middle.data.adr != values.1.adr { ret 1 }
     IntArr.fill(middle, 42)
-    if IntArr.at(values, 0) != 19 || IntArr.at(values, 4) != 19 { ret 2 }
+    if values.0 != 19 || values.4 != 19 { ret 2 }
     for i: ulng in 1..4 {
-        if IntArr.at(values, i) != 42 { ret 3 }
+        if values.(i) != 42 { ret 3 }
     }
-    IntArr.at(values, 2) = 55
-    if IntArr.at(middle, 1) != 55 { ret 4 }
+    values.2 = 55
+    if middle.1 != 55 { ret 4 }
 
     let at_start: IntArr.t = IntArr.slice(values, 0, 0)
     let at_middle: IntArr.t = IntArr.slice(values, 2, 2)
@@ -210,7 +210,7 @@ use std.Arr(int) as IntArr
 
 fn seed(ref values: IntArr.t) {
     for i: ulng in 0..IntArr.len(values) {
-        IntArr.at(values, i) = @convert(int, i) + 1
+        values.(i) = @convert(int, i) + 1
     }
 }
 
@@ -222,7 +222,7 @@ fn main(): int {
     let same: IntArr.t = IntArr.slice(copy, 0, 5)
     IntArr.copy_from(copy, same)
     for i: ulng in 0..5 {
-        if IntArr.at(copy, i) != @convert(int, i) + 1 { ret 1 }
+        if copy.(i) != @convert(int, i) + 1 { ret 1 }
     }
     let empty: IntArr.t = IntArr.empty()
     IntArr.copy_from(empty, empty)
@@ -231,7 +231,7 @@ fn main(): int {
     let right: IntArr.t = IntArr.slice(values, 1, 5)
     IntArr.copy_from(left, right)
     for i: ulng in 0..4 {
-        if IntArr.at(values, i) != @convert(int, i) + 2 { ret 2 }
+        if values.(i) != @convert(int, i) + 2 { ret 2 }
     }
     if IntArr.last(values) != 5 { ret 3 }
 
@@ -239,7 +239,7 @@ fn main(): int {
     IntArr.copy_from(right, left)
     if IntArr.first(values) != 1 { ret 4 }
     for i: ulng in 1..5 {
-        if IntArr.at(values, i) != @convert(int, i) { ret 5 }
+        if values.(i) != @convert(int, i) { ret 5 }
     }
     0
 }
@@ -266,17 +266,17 @@ fn main(): int {
 
     let odd: IntArr.t = IntArr.from(@stack(int, 5), 5)
     for i: ulng in 0..5 {
-        IntArr.at(odd, i) = @convert(int, i) + 1
+        odd.(i) = @convert(int, i) + 1
     }
     IntArr.reverse(odd)
     for i: ulng in 0..5 {
-        if IntArr.at(odd, i) != 5 - @convert(int, i) { ret 3 }
+        if odd.(i) != 5 - @convert(int, i) { ret 3 }
     }
 
     let even: IntArr.t = IntArr.slice(odd, 0, 4)
     IntArr.reverse(even)
     for i: ulng in 0..4 {
-        if IntArr.at(even, i) != @convert(int, i) + 2 { ret 4 }
+        if even.(i) != @convert(int, i) + 2 { ret 4 }
     }
     if IntArr.last(odd) != 1 { ret 5 }
     0
@@ -301,7 +301,7 @@ fn main(): int {
     let values: IntArr.t = IntArr.from(data, 4)
     if IntArr.len(values) != 4 || IntArr.last(values) != 0 { ret 2 }
     IntArr.fill(values, 5)
-    IntArr.at(values, 2) += 40
+    values.2 += 40
     ref third: int = data.adr + 2
     if data != 5 || third != 45 { ret 3 }
     mem.free(raw)
@@ -321,8 +321,8 @@ fn invalid_view_operations_trap() {
         compile_source_expect_signal("std_arr_trap_signal", "fn main(): int { @trap() }");
     for (name, operation) in [
         ("from_null", "IntArr.from(null, 1)"),
-        ("at_empty", "IntArr.at(empty, 0) = 1"),
-        ("at_len", "IntArr.at(single, 1) = 1"),
+        ("index_empty", "empty.0 = 1"),
+        ("index_len", "single.1 = 1"),
         ("first_empty", "IntArr.first(empty) = 1"),
         ("last_empty", "IntArr.last(empty) = 1"),
         ("slice_reversed", "IntArr.slice(single, 1, 0)"),

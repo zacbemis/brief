@@ -11,7 +11,7 @@ fn main(): int {
     if raw.adr == null { ret 1 }
     let values: IntArr.t = IntArr.from(@cast(int, raw.adr), old_len)
     for i: ulng in 0..IntArr.len(values) {
-        IntArr.at(values, i) = 10 + @convert(int, i)
+        values.(i) = 10 + @convert(int, i)
     }
 
     ref grown_raw: byt = mem.realloc_array(raw, new_len, @size(int))
@@ -32,7 +32,7 @@ fn main(): int {
     let heap_copy: IntArr.t = IntArr.from(@cast(int, zeroed.adr), new_len)
     let result: int = 0
     for i: ulng in 0..new_len {
-        if IntArr.at(heap_copy, i) != 0 { result = 4 }
+        if heap_copy.(i) != 0 { result = 4 }
     }
 
     let stack_copy: IntArr.t = IntArr.from(@stack(int, new_len), new_len)
@@ -40,7 +40,7 @@ fn main(): int {
     IntArr.copy_from(heap_copy, stack_copy)
     for i: ulng in 0..new_len {
         let expected: int = if i < old_len { 10 + @convert(int, i) } else { -1 }
-        if IntArr.at(heap_copy, i) != expected { result = 5 }
+        if heap_copy.(i) != expected { result = 5 }
     }
 
     mem.free(zeroed)

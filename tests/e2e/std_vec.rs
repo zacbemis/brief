@@ -109,14 +109,14 @@ fn main(): int {
     IntVec.add(v, 1)
     IntVec.add(v, 2)
     IntVec.add(v, 3)
-    IntVec.at(v, 1) = 40
-    IntVec.at(v, 1) += 2
-    ref slot: int = IntVec.at(v, 1)
+    v.1 = 40
+    v.1 += 2
+    ref slot: int = v.1
     if slot != 42 || slot.adr != v.data.adr + 1 { ret 1 }
     IntVec.first(v) = 17
     IntVec.last(v) += 35
     IntVec.peek(v) += 1
-    if IntVec.at(v, 0) != 17 || IntVec.at(v, 2) != 39 { ret 2 }
+    if v.0 != 17 || v.2 != 39 { ret 2 }
     if IntVec.first(v).adr != v.data.adr || IntVec.last(v).adr != v.data.adr + 2 || IntVec.peek(v).adr != v.data.adr + 2 { ret 3 }
     IntVec.free(v)
     0
@@ -195,7 +195,7 @@ fn main(): int {
     IntVec.insert(v, 2, 30)
     if IntVec.len(v) != 5 || IntVec.cap(v) != 8 { ret 2 }
     for i: ulng in 0..5 {
-        if IntVec.at(v, i) != (@convert(int, i) + 1) * 10 { ret 3 }
+        if v.(i) != (@convert(int, i) + 1) * 10 { ret 3 }
     }
 
     if IntVec.remove(v, 0) != 10 || IntVec.len(v) != 4 { ret 4 }
@@ -206,7 +206,7 @@ fn main(): int {
     IntVec.add(v, 60)
     IntVec.add(v, 80)
     if IntVec.swap_remove(v, 0) != 20 || IntVec.len(v) != 3 { ret 8 }
-    if IntVec.first(v) != 80 || IntVec.at(v, 1) != 40 || IntVec.last(v) != 60 { ret 9 }
+    if IntVec.first(v) != 80 || v.1 != 40 || IntVec.last(v) != 60 { ret 9 }
     if IntVec.swap_remove(v, 1) != 40 || IntVec.len(v) != 2 || IntVec.last(v) != 60 { ret 10 }
     if IntVec.swap_remove(v, 1) != 60 || IntVec.len(v) != 1 || IntVec.first(v) != 80 { ret 11 }
     if IntVec.remove(v, 0) != 80 || !IntVec.is_empty(v) || IntVec.cap(v) != 8 { ret 12 }
@@ -236,19 +236,19 @@ fn main(): int {
         IntVec.add(v, i)
     }
     IntVec.swap(v, 1, 2)
-    if IntVec.at(v, 1) != 3 || IntVec.at(v, 2) != 2 { ret 3 }
+    if v.1 != 3 || v.2 != 2 { ret 3 }
     IntVec.swap(v, 2, 1)
     IntVec.reverse(v)
     if IntVec.len(v) != 4 { ret 4 }
     for i: ulng in 0..4 {
-        if IntVec.at(v, i) != 4 - @convert(int, i) { ret 5 }
+        if v.(i) != 4 - @convert(int, i) { ret 5 }
     }
     IntVec.reverse(v)
     IntVec.add(v, 5)
     IntVec.reverse(v)
     if IntVec.len(v) != 5 || IntVec.cap(v) != 8 { ret 6 }
     for i: ulng in 0..5 {
-        if IntVec.at(v, i) != 5 - @convert(int, i) { ret 7 }
+        if v.(i) != 5 - @convert(int, i) { ret 7 }
     }
     IntVec.free(v)
     0
@@ -283,14 +283,14 @@ fn main(): int {
     IntVec.add_all(dst, dst)
     if IntVec.len(dst) != 6 || IntVec.cap(dst) != 8 { ret 5 }
     for i: ulng in 0..6 {
-        if IntVec.at(dst, i) != (@convert(int, i % 3) + 1) * 10 { ret 6 }
+        if dst.(i) != (@convert(int, i % 3) + 1) * 10 { ret 6 }
     }
     IntVec.reserve_exact(dst, 6)
     ref saved: int = dst.data.adr
     IntVec.add_all(dst, dst)
     if IntVec.len(dst) != 12 || IntVec.cap(dst) != 12 || dst.data.adr != saved.adr { ret 7 }
     for i: ulng in 0..12 {
-        if IntVec.at(dst, i) != (@convert(int, i % 3) + 1) * 10 { ret 8 }
+        if dst.(i) != (@convert(int, i % 3) + 1) * 10 { ret 8 }
     }
     IntVec.free(dst)
     0
@@ -317,7 +317,7 @@ fn main(): int {
     let copy: IntVec.t = IntVec.clone(original)
     if IntVec.len(copy) != 3 || IntVec.cap(copy) != 3 || copy.data.adr == original.data.adr { ret 3 }
     for i: ulng in 0..3 {
-        if IntVec.at(copy, i) != IntVec.at(original, i) { ret 4 }
+        if copy.(i) != original.(i) { ret 4 }
     }
     IntVec.first(copy) = 27
     IntVec.last(original) = 99
@@ -352,10 +352,10 @@ fn main(): int {
     Doubles.last(doubles) = 42.5
     if Doubles.take(doubles) != 42.5 || Doubles.first(doubles) != 1.25 { ret 2 }
     for i: ulng in 0..9 {
-        if Bytes.at(bytes, i) != @convert(byt, 248 - i) { ret 3 }
+        if bytes.(i) != @convert(byt, 248 - i) { ret 3 }
     }
     for i: ulng in 1..8 {
-        if Doubles.at(doubles, i) != @convert(dbl, i) + 0.25 { ret 4 }
+        if doubles.(i) != @convert(dbl, i) + 0.25 { ret 4 }
     }
     Bytes.free(bytes)
     Doubles.free(doubles)
@@ -379,8 +379,8 @@ fn main(): int {
     let points: Points.t = Points.with_capacity(1)
     Points.add(points, Point[10, 20])
     Points.insert(points, 0, Point[30, 40])
-    Points.at(points, 1).x += 5
-    Points.at(points, 1).y = 42
+    points.1.x += 5
+    points.1.y = 42
     Points.swap(points, 0, 1)
     let removed: Point = Points.remove(points, 0)
     if removed.x != 15 || removed.y != 42 { ret 1 }
@@ -397,7 +397,7 @@ fn main(): int {
     Strings.insert(strings, 1, "middle")
     let copy: Strings.t = Strings.clone(strings)
     Strings.reverse(copy)
-    if !Strings.first(copy).eq("end") || !Strings.at(copy, 1).eq("middle") { ret 4 }
+    if !Strings.first(copy).eq("end") || !copy.1.eq("middle") { ret 4 }
     if !Strings.last(copy).eq("start") || !Strings.first(strings).eq("start") { ret 5 }
     Strings.last(copy) = "changed"
     if !Strings.remove(copy, 1).eq("middle") || !Strings.last(copy).eq("changed") { ret 6 }
@@ -459,12 +459,12 @@ fn values(): std.Vec(int) {
 fn main(): int {
     let a: Arr(int) = [1, 2, 3, 4, 5]
     let v: Vec(int) = [1, 2, 3, 4, 5]
-    let x: int = a.at(0)
+    let x: int = a.0
     if x != 1 || a.len() != 5 || v.len() != 5 { ret 1 }
-    a.at(0) = 99
-    a.at(0) += 1
+    a.0 = 99
+    a.0 += 1
     v.add(6)
-    if a.at(0) != 100 || a.at(4) != 5 || v.at(0) != 1 { ret 2 }
+    if a.0 != 100 || a.4 != 5 || v.0 != 1 { ret 2 }
     if v.peek() != 6 || v.take() != 6 || v.peek() != 5 { ret 3 }
     let empty_a: Arr(int) = []
     let empty_v: Vec(int) = []
@@ -473,16 +473,16 @@ fn main(): int {
     if !empty_a.is_empty() || empty_a.data.adr != null { ret 4 }
     if !empty_v.is_empty() || zero.cap() != 0 || zero.data.adr != null { ret 5 }
 
-    let copied: Vec(int) = std.Vec(int).from(a.at(0), a.len())
-    a.at(0) = 11
-    if copied.at(0) != 100 || copied.at(4) != 5 { ret 6 }
+    let copied: Vec(int) = std.Vec(int).from(a.0, a.len())
+    a.0 = 11
+    if copied.0 != 100 || copied.4 != 5 { ret 6 }
 
     let returned: Vec(int) = values()
-    if returned.at(0) != 1 || returned.at(4) != 5 { ret 7 }
+    if returned.0 != 1 || returned.4 != 5 { ret 7 }
 
     let nested: Vec(Arr(int)) = [[1, 2], [3, 4]]
-    nested.at(0).at(1) += 40
-    if nested.at(0).at(1) != 42 || nested.at(1).at(0) != 3 { ret 8 }
+    nested.0.1 += 40
+    if nested.0.1 != 42 || nested.1.0 != 3 { ret 8 }
     if @size(std.Vec(int)) != @size(v) || @align(Vec(int)) != @align(v) { ret 9 }
     v.free()
     copied.free()
@@ -517,7 +517,7 @@ mod Geo {
         p.x *= factor
         p.y *= factor
     }
-    fn pick(ref v: Vec(t)): ref t { v.at(0) }
+    fn pick(ref v: Vec(t)): ref t { v.0 }
 }
 mod Shadow { fn double(): int { 3 } }
 fn double(n: int): int { n * 2 }
@@ -525,29 +525,29 @@ fn dot(p: Geo, q: Geo): int { p.x * q.x + p.y * q.y }
 
 fn pick(ref v: Vec(Geo), ref hits: int): ref Geo {
     hits += 1
-    v.at(0)
+    v.0
 }
 
 fn main(): int {
     let p: Geo = Geo.new(1, 2)
     let q: Geo = Geo.t[3, 4]
     let v: Vec(Geo) = [p, q]
-    v.at(0).x += 5
-    v.at(0).scale(2)
+    v.0.x += 5
+    v.0.scale(2)
     let hits: int = 0
     pick(v, hits).scale(3)
     pick(v, hits).x.double()
     Geo.pick(v).scale(1)
-    if hits != 2 || v.at(0).x != 36 || p.dot(q) != 11 { ret 1 }
+    if hits != 2 || v.0.x != 36 || p.dot(q) != 11 { ret 1 }
     if Geo.new(4, 5).sum() != 9 || Geo.new(4, 5).x.double() != 8 { ret 1 }
-    if v.at(0).adr != v.data.adr { ret 2 }
+    if v.0.adr != v.data.adr { ret 2 }
     let Shadow: int = 21
     if Shadow.double() != 42 || (5 + 1).double() != 12 { ret 3 }
 
     let s: Str = "original"
     let strings: Vec(Str) = [s, { s = "changed"
         s }, "last"]
-    if !strings.at(0).eq("original") || !strings.at(1).eq("changed") || !strings.at(2).eq("last") { ret 4 }
+    if !strings.0.eq("original") || !strings.1.eq("changed") || !strings.2.eq("last") { ret 4 }
     strings.free()
     v.free()
     0
@@ -579,8 +579,8 @@ fn invalid_operations_trap() {
     let trap_signal =
         compile_source_expect_signal("std_vec_trap_signal", "fn main(): int { @trap() }");
     for (name, operation) in [
-        ("at_empty", "IntVec.at(empty, 0) = 1"),
-        ("at_len", "IntVec.at(single, 1) = 1"),
+        ("index_empty", "empty.0 = 1"),
+        ("index_len", "single.1 = 1"),
         ("first_empty", "IntVec.first(empty) = 1"),
         ("last_empty", "IntVec.last(empty) = 1"),
         ("peek_empty", "IntVec.peek(empty) = 1"),

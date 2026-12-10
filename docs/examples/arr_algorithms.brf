@@ -11,7 +11,7 @@ fn selection_sort(ref values: IntArr.t) {
     for i: ulng in 0..n {
         let smallest: ulng = i
         for j: ulng in (i + 1)..n {
-            if IntArr.at(values, j) < IntArr.at(values, smallest) {
+            if values.(j) < values.(smallest) {
                 smallest = j
             }
         }
@@ -29,9 +29,9 @@ fn rotate_left(ref values: IntArr.t, split: ulng) {
 
 fn check_translation(): int {
     let source: Points.t = Points.from(@stack(Point, 3), 3)
-    Points.at(source, 0) = Point[1, 2]
-    Points.at(source, 1) = Point[-3, 4]
-    Points.at(source, 2) = Point[2, -1]
+    source.0 = Point[1, 2]
+    source.1 = Point[-3, 4]
+    source.2 = Point[2, -1]
 
     let n: ulng = Points.len(source)
     ref raw: byt = mem.alloc_array(n, @size(Point))
@@ -42,7 +42,7 @@ fn check_translation(): int {
     let sum_x: int = 0
     let sum_y: int = 0
     for i: ulng in 0..n {
-        ref point: Point = Points.at(translated, i)
+        ref point: Point = translated.(i)
         point.x += 10
         point.y -= 2
         sum_x += point.x
@@ -56,21 +56,21 @@ fn check_translation(): int {
 
 fn main(): int {
     let values: IntArr.t = IntArr.from(@stack(int, 5), 5)
-    IntArr.at(values, 0) = 4
-    IntArr.at(values, 1) = 1
-    IntArr.at(values, 2) = 5
-    IntArr.at(values, 3) = 2
-    IntArr.at(values, 4) = 3
+    values.0 = 4
+    values.1 = 1
+    values.2 = 5
+    values.3 = 2
+    values.4 = 3
 
     selection_sort(values)
     for i: ulng in 0..5 {
-        if IntArr.at(values, i) != @convert(int, i) + 1 { ret 1 }
+        if values.(i) != @convert(int, i) + 1 { ret 1 }
     }
 
     rotate_left(values, 2)
     // [1, 2, 3, 4, 5] rotated left twice becomes [3, 4, 5, 1, 2].
     for i: ulng in 0..5 {
-        if IntArr.at(values, i) != @convert(int, (i + 2) % 5) + 1 { ret 2 }
+        if values.(i) != @convert(int, (i + 2) % 5) + 1 { ret 2 }
     }
     check_translation()
 }
