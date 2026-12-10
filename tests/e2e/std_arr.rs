@@ -16,6 +16,32 @@ fn run(name: &str, source: &str) {
 }
 
 #[test]
+fn array_examples_build_and_run() {
+    let arr = Path::new(ARR_SOURCE);
+    let stack_sources: &[&Path] = &[arr];
+    let heap_sources: &[&Path] = &[arr, Path::new(MEMORY_SOURCE)];
+    for (name, source, modules) in [
+        (
+            "arr_stack",
+            include_str!("../../docs/examples/arr_stack.brf"),
+            stack_sources,
+        ),
+        (
+            "arr_heap",
+            include_str!("../../docs/examples/arr_heap.brf"),
+            heap_sources,
+        ),
+        (
+            "arr_algorithms",
+            include_str!("../../docs/examples/arr_algorithms.brf"),
+            heap_sources,
+        ),
+    ] {
+        assert_eq!(compile_sources_and_run(name, source, modules), 0, "{name}");
+    }
+}
+
+#[test]
 fn constructs_views_and_returns_writable_element_refs() {
     run(
         "std_arr_refs",

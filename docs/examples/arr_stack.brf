@@ -1,0 +1,53 @@
+// Build: brief docs/examples/arr_stack.brf std/arr.brf -o arr_stack
+// Run: ./arr_stack
+
+type Point[x: int, y: int]
+use std.Arr(int) as IntArr
+use std.Arr(Point) as Points
+
+fn check_points(n: ulng): int {
+    ref data: Point = @stack(Point, n)
+    let points: Points.t = Points.from(data, n)
+    Points.fill(points, Point[1, 0])
+    for i: ulng in 0..Points.len(points) {
+        Points.at(points, i).x += @convert(int, i)
+        Points.at(points, i).y = 10
+    }
+    ref last: Point = Points.last(points)
+    if last.x != @convert(int, n) || last.y != 10 { ret 5 }
+    0
+}
+
+fn main(): int {
+    ref data: int = @stack(int, 6)
+    let values: IntArr.t = IntArr.from(data, 6)
+    IntArr.fill(values, 1)
+    IntArr.at(values, 5) = 6
+
+    // A slice shares storage with the original view.
+    let middle: IntArr.t = IntArr.slice(values, 1, 5)
+    for i: ulng in 0..IntArr.len(middle) {
+        IntArr.at(middle, i) += @convert(int, i) + 1
+    }
+    if IntArr.len(values) != 6 || IntArr.at(values, 4) != 5 { ret 1 }
+
+    // Shift five elements right, leaving the first element unchanged.
+    let left: IntArr.t = IntArr.slice(values, 0, 5)
+    let right: IntArr.t = IntArr.slice(values, 1, 6)
+    IntArr.copy_from(right, left)
+    if IntArr.first(values) != 1 { ret 2 }
+    for i: ulng in 1..6 {
+        if IntArr.at(values, i) != @convert(int, i) { ret 2 }
+    }
+
+    IntArr.swap(values, 0, 5)
+    IntArr.reverse(values)
+    let copy: IntArr.t = IntArr.from(@stack(int, 6), 6)
+    IntArr.copy_from(copy, values)
+    // The result is [1, 4, 3, 2, 1, 5].
+    if IntArr.first(copy) != 1 || IntArr.last(copy) != 5 { ret 3 }
+    for i: ulng in 1..5 {
+        if IntArr.at(copy, i) != 5 - @convert(int, i) { ret 4 }
+    }
+    check_points(3)
+}

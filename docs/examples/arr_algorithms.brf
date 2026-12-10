@@ -1,0 +1,76 @@
+// Build: brief docs/examples/arr_algorithms.brf std/arr.brf std/memory.brf -o arr_algorithms
+// Run: ./arr_algorithms
+
+type Point[x: int, y: int]
+use std.Arr(int) as IntArr
+use std.Arr(Point) as Points
+use std.memory as mem
+
+fn selection_sort(ref values: IntArr.t) {
+    let n: ulng = IntArr.len(values)
+    for i: ulng in 0..n {
+        let smallest: ulng = i
+        for j: ulng in (i + 1)..n {
+            if IntArr.at(values, j) < IntArr.at(values, smallest) {
+                smallest = j
+            }
+        }
+        IntArr.swap(values, i, smallest)
+    }
+}
+
+fn rotate_left(ref values: IntArr.t, split: ulng) {
+    let left: IntArr.t = IntArr.slice(values, 0, split)
+    let right: IntArr.t = IntArr.slice(values, split, IntArr.len(values))
+    IntArr.reverse(left)
+    IntArr.reverse(right)
+    IntArr.reverse(values)
+}
+
+fn check_translation(): int {
+    let source: Points.t = Points.from(@stack(Point, 3), 3)
+    Points.at(source, 0) = Point[1, 2]
+    Points.at(source, 1) = Point[-3, 4]
+    Points.at(source, 2) = Point[2, -1]
+
+    let n: ulng = Points.len(source)
+    ref raw: byt = mem.alloc_array(n, @size(Point))
+    if raw.adr == null { ret 3 }
+    let translated: Points.t = Points.from(@cast(Point, raw.adr), n)
+    Points.copy_from(translated, source)
+
+    let sum_x: int = 0
+    let sum_y: int = 0
+    for i: ulng in 0..n {
+        ref point: Point = Points.at(translated, i)
+        point.x += 10
+        point.y -= 2
+        sum_x += point.x
+        sum_y += point.y
+    }
+    mem.free(raw)
+
+    if sum_x != 30 || sum_y != -1 { ret 4 }
+    0
+}
+
+fn main(): int {
+    let values: IntArr.t = IntArr.from(@stack(int, 5), 5)
+    IntArr.at(values, 0) = 4
+    IntArr.at(values, 1) = 1
+    IntArr.at(values, 2) = 5
+    IntArr.at(values, 3) = 2
+    IntArr.at(values, 4) = 3
+
+    selection_sort(values)
+    for i: ulng in 0..5 {
+        if IntArr.at(values, i) != @convert(int, i) + 1 { ret 1 }
+    }
+
+    rotate_left(values, 2)
+    // [1, 2, 3, 4, 5] rotated left twice becomes [3, 4, 5, 1, 2].
+    for i: ulng in 0..5 {
+        if IntArr.at(values, i) != @convert(int, (i + 2) % 5) + 1 { ret 2 }
+    }
+    check_translation()
+}

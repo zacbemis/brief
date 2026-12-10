@@ -1,0 +1,49 @@
+// Build: brief docs/examples/arr_heap.brf std/arr.brf std/memory.brf -o arr_heap
+// Run: ./arr_heap
+
+use std.Arr(int) as IntArr
+use std.memory as mem
+
+fn main(): int {
+    let old_len: ulng = 3
+    let new_len: ulng = 5
+    ref raw: byt = mem.alloc_array(old_len, @size(int))
+    if raw.adr == null { ret 1 }
+    let values: IntArr.t = IntArr.from(@cast(int, raw.adr), old_len)
+    for i: ulng in 0..IntArr.len(values) {
+        IntArr.at(values, i) = 10 + @convert(int, i)
+    }
+
+    ref grown_raw: byt = mem.realloc_array(raw, new_len, @size(int))
+    if grown_raw.adr == null {
+        mem.free(raw)
+        ret 2
+    }
+    // Reallocation may move the buffer. Use a fresh view, not `values`.
+    let grown: IntArr.t = IntArr.from(@cast(int, grown_raw.adr), new_len)
+    let tail: IntArr.t = IntArr.slice(grown, old_len, new_len)
+    IntArr.fill(tail, -1)
+
+    ref zeroed: byt = mem.alloc_zeroed(new_len, @size(int))
+    if zeroed.adr == null {
+        mem.free(grown_raw)
+        ret 3
+    }
+    let heap_copy: IntArr.t = IntArr.from(@cast(int, zeroed.adr), new_len)
+    let result: int = 0
+    for i: ulng in 0..new_len {
+        if IntArr.at(heap_copy, i) != 0 { result = 4 }
+    }
+
+    let stack_copy: IntArr.t = IntArr.from(@stack(int, new_len), new_len)
+    IntArr.copy_from(stack_copy, grown)
+    IntArr.copy_from(heap_copy, stack_copy)
+    for i: ulng in 0..new_len {
+        let expected: int = if i < old_len { 10 + @convert(int, i) } else { -1 }
+        if IntArr.at(heap_copy, i) != expected { result = 5 }
+    }
+
+    mem.free(zeroed)
+    mem.free(grown_raw)
+    result
+}
