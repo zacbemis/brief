@@ -232,7 +232,7 @@ fn rejects_unexpected_character() {
         "got: {formatted}"
     );
 
-    for bad in ['^', '&', '|', '~', ';'] {
+    for bad in ['^', '|', '~', ';'] {
         let src = format!("fn main(): int {{ 1 {bad} 2 }}");
         let err = lex(&src).unwrap_err();
         assert!(
@@ -242,6 +242,13 @@ fn rejects_unexpected_character() {
             err.message
         );
     }
+}
+
+#[test]
+fn distinguishes_contract_separator_from_logical_and() {
+    let tokens = lex("& &&").unwrap();
+    assert_eq!(tokens[0].kind, TokenKind::Amp);
+    assert_eq!(tokens[1].kind, TokenKind::AndAnd);
 }
 
 #[test]

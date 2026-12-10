@@ -35,10 +35,19 @@ pub struct ModuleAliasDecl {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContractDecl {
+    pub name: String,
+    pub name_span: Span,
+    pub type_args: Vec<TypeName>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleDecl {
     pub name: String,
     pub name_span: Span,
     pub params: Vec<TypeParam>,
+    pub contracts: Vec<ContractDecl>,
     pub uses: Vec<UseDecl>,
     pub module_aliases: Vec<ModuleAliasDecl>,
     pub modules: Vec<ModuleDecl>,
@@ -325,6 +334,10 @@ pub enum ExprKind {
         target: Box<Expr>,
         field: FieldKey,
         field_span: Span,
+    },
+    Index {
+        target: Box<Expr>,
+        index: Box<Expr>,
     },
     Unary {
         op: UnaryOp,

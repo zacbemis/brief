@@ -5,8 +5,8 @@ pub(crate) use expr::{expr_to_path, expr_to_type_name};
 
 use crate::diag::{CompileError, Span};
 use crate::syntax::ast::{
-    ExternFunction, FieldDecl, Function, ModuleAliasDecl, ModuleDecl, Param, Path, PathSegment,
-    Program, ReturnType, TypeDecl, TypeName, TypeNameKind, TypeParam, UseDecl,
+    ContractDecl, ExternFunction, FieldDecl, Function, ModuleAliasDecl, ModuleDecl, Param, Path,
+    PathSegment, Program, ReturnType, TypeDecl, TypeName, TypeNameKind, TypeParam, UseDecl,
 };
 use crate::syntax::lexer::{Token, TokenKind};
 
@@ -113,9 +113,10 @@ impl Parser {
         } else {
             Vec::new()
         };
+        let contracts = self.parse_module_contracts()?;
         let open = self.expect(&TokenKind::LBrace, "`{`")?;
         self.enter_depth(open)?;
-        let result = self.parse_module_body(mod_span, name, name_span, params);
+        let result = self.parse_module_body(mod_span, name, name_span, params, contracts);
         self.depth -= 1;
         result.map(ParsedModuleItem::Decl)
     }
@@ -155,12 +156,40 @@ impl Parser {
         Ok(params)
     }
 
+    fn parse_module_contracts(&mut self) -> Result<Vec<ContractDecl>, CompileError> {
+        let mut contracts = Vec::new();
+        if self.peek().kind != TokenKind::Colon {
+            return Ok(contracts);
+        }
+        self.pos += 1;
+        loop {
+            let at = self.expect(&TokenKind::At, "`@`")?;
+            let (name, name_span) = self.expect_ident("contract name")?;
+            let (type_args, end) = if self.peek().kind == TokenKind::LParen {
+                self.parse_type_args()?
+            } else {
+                (Vec::new(), name_span)
+            };
+            contracts.push(ContractDecl {
+                name,
+                name_span,
+                type_args,
+                span: at.merge(end),
+            });
+            if self.peek().kind != TokenKind::Amp {
+                return Ok(contracts);
+            }
+            self.pos += 1;
+        }
+    }
+
     fn parse_module_body(
         &mut self,
         mod_span: Span,
         name: String,
         name_span: Span,
         params: Vec<TypeParam>,
+        contracts: Vec<ContractDecl>,
     ) -> Result<ModuleDecl, CompileError> {
         let mut uses = Vec::new();
         let mut module_aliases = Vec::new();
@@ -195,6 +224,7 @@ impl Parser {
             name,
             name_span,
             params,
+            contracts,
             uses,
             module_aliases,
             modules,
@@ -558,6 +588,7 @@ pub(super) fn describe_token(kind: &TokenKind) -> String {
         TokenKind::LtEq => "`<=`".to_string(),
         TokenKind::Gt => "`>`".to_string(),
         TokenKind::GtEq => "`>=`".to_string(),
+        TokenKind::Amp => "`&`".to_string(),
         TokenKind::AndAnd => "`&&`".to_string(),
         TokenKind::OrOr => "`||`".to_string(),
         TokenKind::Eof => "end of file".to_string(),

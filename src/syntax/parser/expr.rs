@@ -86,6 +86,21 @@ impl Parser {
         while self.peek().kind == TokenKind::Dot {
             self.pos += 1;
             match &self.peek().kind {
+                TokenKind::LParen => {
+                    self.pos += 1;
+                    self.paren_depth += 1;
+                    let index = self.parse_expr();
+                    self.paren_depth -= 1;
+                    let index = index?;
+                    let close = self.expect(&TokenKind::RParen, "`)`")?;
+                    expr = Expr {
+                        span: expr.span.merge(close),
+                        kind: ExprKind::Index {
+                            target: Box::new(expr),
+                            index: Box::new(index),
+                        },
+                    };
+                }
                 TokenKind::Ident(_) => {
                     let token = self.take_token();
                     let TokenKind::Ident(field) = token.kind else {

@@ -3,11 +3,27 @@ use crate::sema::Checker;
 use crate::sema::scope::FunctionScope;
 use crate::sema::typed::{TypedExpr, TypedExprKind, TypedPlace, TypedPlaceKind};
 use crate::syntax::ast::{BinaryOp, Expr, ExprKind, FieldKey};
-use crate::types::TypeId;
+use crate::types::{Callee, TypeId};
 
 pub(super) enum PlaceOrTemp {
     Place(TypedPlace),
     Temp(TypedExpr),
+}
+
+impl PlaceOrTemp {
+    fn ty(&self) -> TypeId {
+        match self {
+            Self::Place(place) => place.ty,
+            Self::Temp(value) => value.ty,
+        }
+    }
+
+    pub(super) fn into_expr(self) -> TypedExpr {
+        match self {
+            Self::Place(place) => place_to_expr(place),
+            Self::Temp(value) => value,
+        }
+    }
 }
 
 impl Checker<'_> {
@@ -75,31 +91,38 @@ impl Checker<'_> {
                 target,
                 field,
                 field_span,
-            } => {
-                if field.is_adr() {
-                    let adr_expr =
-                        self.check_adr_access(fn_scope, target, *field_span, reachable)?;
-                    if adr_expr.ty == TypeId::NEVER {
-                        return Ok(adr_expr);
-                    }
-                    let inner = self
-                        .types
-                        .as_adr(adr_expr.ty)
-                        .expect("check_adr_access returns adr type");
-                    let ref_ty = self.types.ref_of(inner);
-                    return Ok(TypedExpr {
-                        kind: TypedExprKind::CastPtr(Box::new(adr_expr)),
-                        ty: ref_ty,
-                    });
+            } if field.is_adr() => {
+                let adr_expr = self.check_adr_access(fn_scope, target, *field_span, reachable)?;
+                if adr_expr.ty == TypeId::NEVER {
+                    return Ok(adr_expr);
                 }
-                self.check_field_ref_expr(
-                    fn_scope,
-                    target,
-                    field,
-                    *field_span,
-                    expr.span,
-                    reachable,
-                )
+                let inner = self
+                    .types
+                    .as_adr(adr_expr.ty)
+                    .expect("check_adr_access returns adr type");
+                let ref_ty = self.types.ref_of(inner);
+                Ok(TypedExpr {
+                    kind: TypedExprKind::CastPtr(Box::new(adr_expr)),
+                    ty: ref_ty,
+                })
+            }
+            ExprKind::FieldAccess { .. } | ExprKind::Index { .. } => {
+                let projection = self.check_projection(fn_scope, expr, reachable)?;
+                let ty = projection.ty();
+                if ty == TypeId::NEVER || self.types.as_ref(ty).is_some() {
+                    Ok(projection.into_expr())
+                } else if let PlaceOrTemp::Place(place) = projection {
+                    self.require_ref_pointee(ty, expr.span)?;
+                    Ok(TypedExpr {
+                        kind: TypedExprKind::AddrOf(Box::new(place)),
+                        ty: self.types.ref_of(ty),
+                    })
+                } else {
+                    Err(CompileError::new(
+                        "cannot create reference to temporary value",
+                        expr.span,
+                    ))
+                }
             }
             ExprKind::Binary {
                 op: BinaryOp::Add | BinaryOp::Sub,
@@ -223,64 +246,107 @@ impl Checker<'_> {
         }
     }
 
-    fn check_field_ref_expr(
+    // Keep the raw field slot or call result until its caller decides whether to dereference it.
+    pub(super) fn check_projection(
         &mut self,
         fn_scope: &mut FunctionScope,
-        target: &Expr,
-        field: &FieldKey,
-        field_span: Span,
-        full_span: Span,
+        expr: &Expr,
         reachable: bool,
-    ) -> Result<TypedExpr, CompileError> {
-        match self.check_place_or_temp(fn_scope, target, reachable)? {
-            PlaceOrTemp::Place(base_place) => {
-                let (field_ty, offset) =
-                    self.lookup_struct_field(base_place.ty, field, field_span)?;
-                if self.types.as_ref(field_ty).is_some() {
-                    Ok(TypedExpr {
-                        kind: TypedExprKind::FieldAccess {
-                            target: Box::new(place_to_expr(base_place)),
-                            offset,
-                        },
-                        ty: field_ty,
-                    })
-                } else {
-                    self.require_ref_pointee(field_ty, full_span)?;
-                    let ref_ty = self.types.ref_of(field_ty);
-                    Ok(TypedExpr {
-                        kind: TypedExprKind::AddrOf(Box::new(TypedPlace {
-                            kind: TypedPlaceKind::Field {
-                                base: Box::new(base_place),
-                                offset,
-                            },
-                            ty: field_ty,
-                        })),
-                        ty: ref_ty,
-                    })
-                }
-            }
-            PlaceOrTemp::Temp(typed_target) => {
-                if typed_target.ty == TypeId::NEVER {
-                    return Ok(typed_target);
-                }
-                let (field_ty, offset) =
-                    self.lookup_struct_field(typed_target.ty, field, field_span)?;
-                if self.types.as_ref(field_ty).is_some() {
-                    Ok(TypedExpr {
-                        kind: TypedExprKind::FieldAccess {
-                            target: Box::new(typed_target),
-                            offset,
-                        },
-                        ty: field_ty,
-                    })
-                } else {
-                    Err(CompileError::new(
-                        "cannot create reference to temporary value",
-                        full_span,
-                    ))
-                }
-            }
+    ) -> Result<PlaceOrTemp, CompileError> {
+        let target = match &expr.kind {
+            ExprKind::FieldAccess { target, .. } | ExprKind::Index { target, .. } => target,
+            _ => unreachable!("not a projection"),
+        };
+        let base = self.check_place_or_temp(fn_scope, target, reachable)?;
+        let ty = base.ty();
+        if ty == TypeId::NEVER {
+            return Ok(base);
         }
+        let index_contract = self.type_contracts.get(&ty).and_then(|c| c.index);
+        match &expr.kind {
+            ExprKind::Index { index, .. } => {
+                let (_, _, callee) = index_contract
+                    .or_else(|| {
+                        let pointee = self.types.as_adr(ty)?;
+                        let contract = self.type_contracts.get(&pointee)?.index?;
+                        self.types.as_ref(self.callee_sig(contract.2).params[0].1)?;
+                        Some(contract)
+                    })
+                    .ok_or_else(|| {
+                        CompileError::new(
+                            format!(
+                                "type `{}` does not implement `@Index`",
+                                self.types.display(ty)
+                            ),
+                            target.span,
+                        )
+                    })?;
+                self.check_index_call(fn_scope, base, callee, target.span, index, reachable)
+            }
+            ExprKind::FieldAccess {
+                field, field_span, ..
+            } => {
+                if let FieldKey::Index(idx) = field
+                    && let Some((_, _, callee)) = index_contract
+                    && !usize::try_from(*idx)
+                        .ok()
+                        .and_then(|idx| self.types.get(ty).as_struct()?.fields.get(idx))
+                        .is_some_and(|field| field.name.is_none())
+                {
+                    let index = Expr {
+                        kind: ExprKind::IntLit(*idx),
+                        span: *field_span,
+                    };
+                    return self.check_index_call(
+                        fn_scope,
+                        base,
+                        callee,
+                        target.span,
+                        &index,
+                        reachable,
+                    );
+                }
+                let (ty, offset) = self.lookup_struct_field(ty, field, *field_span)?;
+                Ok(match base {
+                    PlaceOrTemp::Place(base) => PlaceOrTemp::Place(TypedPlace {
+                        kind: TypedPlaceKind::Field {
+                            base: Box::new(base),
+                            offset,
+                        },
+                        ty,
+                    }),
+                    PlaceOrTemp::Temp(base) => PlaceOrTemp::Temp(TypedExpr {
+                        kind: TypedExprKind::FieldAccess {
+                            target: Box::new(base),
+                            offset,
+                        },
+                        ty,
+                    }),
+                })
+            }
+            _ => unreachable!("not a projection"),
+        }
+    }
+
+    fn check_index_call(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        base: PlaceOrTemp,
+        callee: Callee,
+        target_span: Span,
+        index: &Expr,
+        reachable: bool,
+    ) -> Result<PlaceOrTemp, CompileError> {
+        let expected = self.callee_sig(callee).params[0].1;
+        let receiver = self.coerce_receiver(base, expected, target_span)?;
+        let call = self.check_call_args(
+            fn_scope,
+            callee,
+            Some(receiver),
+            std::slice::from_ref(index),
+            reachable,
+        )?;
+        Ok(PlaceOrTemp::Temp(call))
     }
 
     pub(super) fn check_adr_access(
@@ -340,81 +406,39 @@ impl Checker<'_> {
                     ))
                 }
             }
-            ExprKind::FieldAccess {
-                target: inner_target,
-                field,
-                field_span,
-            } => {
-                if field.is_adr() {
-                    return Err(CompileError::new(
-                        "cannot access `.adr` on an address",
-                        adr_span,
-                    ));
-                }
-                match self.check_place_or_temp(fn_scope, inner_target, reachable)? {
-                    PlaceOrTemp::Place(base_place) => {
-                        let (field_ty, offset) =
-                            self.lookup_struct_field(base_place.ty, field, *field_span)?;
-                        if let Some(inner) = self.types.as_ref(field_ty) {
-                            let adr_ty = self.types.adr_of(inner);
-                            Ok(TypedExpr {
-                                kind: TypedExprKind::CastPtr(Box::new(TypedExpr {
-                                    kind: TypedExprKind::FieldAccess {
-                                        target: Box::new(place_to_expr(base_place)),
-                                        offset,
-                                    },
-                                    ty: field_ty,
-                                })),
-                                ty: adr_ty,
-                            })
-                        } else {
-                            if self.types.is_zero_sized(field_ty) {
-                                return Err(CompileError::new(
-                                    format!(
-                                        "cannot take address of zero-sized type `{}`",
-                                        self.types.display(field_ty)
-                                    ),
-                                    adr_span,
-                                ));
-                            }
-                            let adr_ty = self.types.adr_of(field_ty);
-                            Ok(TypedExpr {
-                                kind: TypedExprKind::AddrOf(Box::new(TypedPlace {
-                                    kind: TypedPlaceKind::Field {
-                                        base: Box::new(base_place),
-                                        offset,
-                                    },
-                                    ty: field_ty,
-                                })),
-                                ty: adr_ty,
-                            })
-                        }
+            ExprKind::FieldAccess { field, .. } if field.is_adr() => Err(CompileError::new(
+                "cannot access `.adr` on an address",
+                adr_span,
+            )),
+            ExprKind::FieldAccess { .. } | ExprKind::Index { .. } => {
+                let projection = self.check_projection(fn_scope, target, reachable)?;
+                let ty = projection.ty();
+                if ty == TypeId::NEVER {
+                    Ok(projection.into_expr())
+                } else if let Some(inner) = self.types.as_ref(ty) {
+                    Ok(TypedExpr {
+                        kind: TypedExprKind::CastPtr(Box::new(projection.into_expr())),
+                        ty: self.types.adr_of(inner),
+                    })
+                } else if let PlaceOrTemp::Place(place) = projection {
+                    if self.types.is_zero_sized(ty) {
+                        return Err(CompileError::new(
+                            format!(
+                                "cannot take address of zero-sized type `{}`",
+                                self.types.display(ty)
+                            ),
+                            adr_span,
+                        ));
                     }
-                    PlaceOrTemp::Temp(typed_inner) => {
-                        if typed_inner.ty == TypeId::NEVER {
-                            return Ok(typed_inner);
-                        }
-                        let (field_ty, offset) =
-                            self.lookup_struct_field(typed_inner.ty, field, *field_span)?;
-                        if let Some(inner) = self.types.as_ref(field_ty) {
-                            let adr_ty = self.types.adr_of(inner);
-                            Ok(TypedExpr {
-                                kind: TypedExprKind::CastPtr(Box::new(TypedExpr {
-                                    kind: TypedExprKind::FieldAccess {
-                                        target: Box::new(typed_inner),
-                                        offset,
-                                    },
-                                    ty: field_ty,
-                                })),
-                                ty: adr_ty,
-                            })
-                        } else {
-                            Err(CompileError::new(
-                                "cannot take address of temporary value",
-                                target.span,
-                            ))
-                        }
-                    }
+                    Ok(TypedExpr {
+                        kind: TypedExprKind::AddrOf(Box::new(place)),
+                        ty: self.types.adr_of(ty),
+                    })
+                } else {
+                    Err(CompileError::new(
+                        "cannot take address of temporary value",
+                        target.span,
+                    ))
                 }
             }
             ExprKind::Grouping(inner) => {
@@ -485,57 +509,21 @@ impl Checker<'_> {
                 target,
                 field,
                 field_span,
-            } => {
-                if field.is_adr() {
-                    return Ok(PlaceOrTemp::Temp(self.check_adr_access(
-                        fn_scope,
-                        target,
-                        *field_span,
-                        reachable,
-                    )?));
-                }
-                match self.check_place_or_temp(fn_scope, target, reachable)? {
-                    PlaceOrTemp::Place(base_place) => {
-                        let (field_ty, offset) =
-                            self.lookup_struct_field(base_place.ty, field, *field_span)?;
-                        let field_place = TypedPlace {
-                            kind: TypedPlaceKind::Field {
-                                base: Box::new(base_place),
-                                offset,
-                            },
-                            ty: field_ty,
-                        };
-                        if let Some(inner) = self.types.as_ref(field_ty) {
-                            Ok(PlaceOrTemp::Place(TypedPlace {
-                                kind: TypedPlaceKind::Deref(Box::new(place_to_expr(field_place))),
-                                ty: inner,
-                            }))
-                        } else {
-                            Ok(PlaceOrTemp::Place(field_place))
-                        }
-                    }
-                    PlaceOrTemp::Temp(typed_target) => {
-                        if typed_target.ty == TypeId::NEVER {
-                            return Ok(PlaceOrTemp::Temp(typed_target));
-                        }
-                        let (field_ty, offset) =
-                            self.lookup_struct_field(typed_target.ty, field, *field_span)?;
-                        let access = TypedExpr {
-                            kind: TypedExprKind::FieldAccess {
-                                target: Box::new(typed_target),
-                                offset,
-                            },
-                            ty: field_ty,
-                        };
-                        if let Some(inner) = self.types.as_ref(field_ty) {
-                            Ok(PlaceOrTemp::Place(TypedPlace {
-                                kind: TypedPlaceKind::Deref(Box::new(access)),
-                                ty: inner,
-                            }))
-                        } else {
-                            Ok(PlaceOrTemp::Temp(access))
-                        }
-                    }
+            } if field.is_adr() => Ok(PlaceOrTemp::Temp(self.check_adr_access(
+                fn_scope,
+                target,
+                *field_span,
+                reachable,
+            )?)),
+            ExprKind::FieldAccess { .. } | ExprKind::Index { .. } => {
+                let projection = self.check_projection(fn_scope, expr, reachable)?;
+                if let Some(inner) = self.types.as_ref(projection.ty()) {
+                    Ok(PlaceOrTemp::Place(TypedPlace {
+                        kind: TypedPlaceKind::Deref(Box::new(projection.into_expr())),
+                        ty: inner,
+                    }))
+                } else {
+                    Ok(projection)
                 }
             }
             ExprKind::Grouping(inner) => self.check_place_or_temp(fn_scope, inner, reachable),
@@ -551,7 +539,7 @@ impl Checker<'_> {
         base: &Expr,
         adr_span: Span,
         reachable: bool,
-    ) -> Result<TypedPlace, CompileError> {
+    ) -> Result<PlaceOrTemp, CompileError> {
         let base = unwrap_grouping(base);
         match &base.kind {
             ExprKind::Ident(name) => {
@@ -562,52 +550,47 @@ impl Checker<'_> {
                         adr_span,
                     ));
                 }
-                Ok(TypedPlace {
+                Ok(PlaceOrTemp::Place(TypedPlace {
                     kind: TypedPlaceKind::Local(local),
                     ty,
-                })
+                }))
             }
             ExprKind::Call { .. } | ExprKind::MethodCall { .. } => Err(CompileError::new(
                 "cannot rebind temporary reference",
                 base.span,
             )),
-            ExprKind::FieldAccess {
-                target,
-                field,
-                field_span,
-            } => {
-                let parent_place = self.check_assign_value_place(fn_scope, target, reachable)?;
-                let (field_ty, field_offset) =
-                    self.lookup_struct_field(parent_place.ty, field, *field_span)?;
-                if self.types.as_ref(field_ty).is_none() {
-                    return Err(CompileError::new(
-                        format!("cannot assign to address of non-reference field `{field}`"),
-                        adr_span,
-                    ));
+            ExprKind::FieldAccess { .. } | ExprKind::Index { .. } => {
+                match self.check_projection(fn_scope, base, reachable)? {
+                    PlaceOrTemp::Place(place) if self.types.as_ref(place.ty).is_some() => {
+                        Ok(PlaceOrTemp::Place(place))
+                    }
+                    PlaceOrTemp::Place(_) => {
+                        let ExprKind::FieldAccess { field, .. } = &base.kind else {
+                            unreachable!("computed indexing does not return a reference slot");
+                        };
+                        Err(CompileError::new(
+                            format!("cannot assign to address of non-reference field `{field}`"),
+                            adr_span,
+                        ))
+                    }
+                    PlaceOrTemp::Temp(value) if value.ty == TypeId::NEVER => {
+                        Ok(PlaceOrTemp::Temp(value))
+                    }
+                    PlaceOrTemp::Temp(value)
+                        if self.types.as_ref(value.ty).is_some()
+                            && matches!(value.kind, TypedExprKind::Call { .. }) =>
+                    {
+                        Err(CompileError::new(
+                            "cannot rebind temporary reference",
+                            base.span,
+                        ))
+                    }
+                    PlaceOrTemp::Temp(_) => {
+                        Err(CompileError::new("invalid assignment target", base.span))
+                    }
                 }
-                Ok(TypedPlace {
-                    kind: TypedPlaceKind::Field {
-                        base: Box::new(parent_place),
-                        offset: field_offset,
-                    },
-                    ty: field_ty,
-                })
             }
             _ => Err(CompileError::new("invalid assignment target", base.span)),
-        }
-    }
-
-    pub(super) fn check_assign_value_place(
-        &mut self,
-        fn_scope: &mut FunctionScope,
-        target: &Expr,
-        reachable: bool,
-    ) -> Result<TypedPlace, CompileError> {
-        match self.check_place_or_temp(fn_scope, target, reachable)? {
-            PlaceOrTemp::Place(place) => Ok(place),
-            PlaceOrTemp::Temp(_) => {
-                Err(CompileError::new("invalid assignment target", target.span))
-            }
         }
     }
 }

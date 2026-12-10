@@ -35,17 +35,19 @@ impl Checker<'_> {
                 let target_ty = expected.ok_or_else(|| {
                     CompileError::new("cannot infer type for string literal", expr.span)
                 })?;
-                let from_callee =
-                    self.try_resolve_str_literal_ctor(target_ty)
-                        .ok_or_else(|| {
-                            CompileError::new(
-                                format!(
-                                    "type `{}` cannot be constructed from a string literal",
-                                    self.types.display(target_ty)
-                                ),
-                                expr.span,
-                            )
-                        })?;
+                let from_callee = self
+                    .type_contracts
+                    .get(&target_ty)
+                    .and_then(|c| c.str_literal)
+                    .ok_or_else(|| {
+                        CompileError::new(
+                            format!(
+                                "type `{}` cannot be constructed from a string literal",
+                                self.types.display(target_ty)
+                            ),
+                            expr.span,
+                        )
+                    })?;
                 Ok(TypedExpr {
                     kind: TypedExprKind::StrLit {
                         value: value.clone(),
@@ -61,7 +63,8 @@ impl Checker<'_> {
             ExprKind::UnitLit => {
                 if let Some(ty) = expected
                     && ty != TypeId::UNIT
-                    && let Some((elem_ty, from_callee)) = self.try_resolve_list_literal_ctor(ty)
+                    && let Some((elem_ty, from_callee)) =
+                        self.type_contracts.get(&ty).and_then(|c| c.sequence)
                 {
                     return Ok(TypedExpr {
                         kind: TypedExprKind::ListLit {
@@ -128,11 +131,9 @@ impl Checker<'_> {
             ExprKind::StructLit { path, args } => {
                 self.check_struct_lit_expr(fn_scope, path, args, expr.span, reachable)
             }
-            ExprKind::FieldAccess {
-                target,
-                field,
-                field_span,
-            } => self.check_field_access_expr(fn_scope, target, field, *field_span, reachable),
+            ExprKind::FieldAccess { .. } | ExprKind::Index { .. } => Ok(self
+                .check_place_or_temp(fn_scope, expr, reachable)?
+                .into_expr()),
             ExprKind::Unary { op, operand } => {
                 self.check_unary_expr(fn_scope, *op, operand, expr.span, expected, reachable)
             }
@@ -171,27 +172,6 @@ impl Checker<'_> {
         }
     }
 
-    fn try_resolve_str_literal_ctor(&self, target_ty: TypeId) -> Option<Callee> {
-        let callee = self.owned_function(target_ty, "from_str")?;
-        let sig = self.callee_sig(callee);
-        let [(_, data), (_, TypeId::ULNG)] = sig.params.as_slice() else {
-            return None;
-        };
-        (self.types.as_ref(*data) == Some(TypeId::BYT) && sig.return_type == target_ty)
-            .then_some(callee)
-    }
-
-    fn try_resolve_list_literal_ctor(&self, target_ty: TypeId) -> Option<(TypeId, Callee)> {
-        let callee = self.owned_function(target_ty, "from")?;
-        let sig = self.callee_sig(callee);
-        let [(_, data), (_, TypeId::ULNG)] = sig.params.as_slice() else {
-            return None;
-        };
-        let elem_ty = self.types.as_ref(*data)?;
-        (sig.return_type == target_ty && !self.types.is_zero_sized(elem_ty))
-            .then_some((elem_ty, callee))
-    }
-
     fn check_list_literal(
         &mut self,
         fn_scope: &mut FunctionScope,
@@ -200,17 +180,19 @@ impl Checker<'_> {
         span: Span,
         reachable: bool,
     ) -> Result<TypedExpr, CompileError> {
-        let (elem_ty, from_callee) =
-            self.try_resolve_list_literal_ctor(target_ty)
-                .ok_or_else(|| {
-                    CompileError::new(
-                        format!(
-                            "type `{}` cannot be constructed from a list literal",
-                            self.types.display(target_ty)
-                        ),
-                        span,
-                    )
-                })?;
+        let (elem_ty, from_callee) = self
+            .type_contracts
+            .get(&target_ty)
+            .and_then(|c| c.sequence)
+            .ok_or_else(|| {
+                CompileError::new(
+                    format!(
+                        "type `{}` cannot be constructed from a list literal",
+                        self.types.display(target_ty)
+                    ),
+                    span,
+                )
+            })?;
         let mut typed_elements = Vec::with_capacity(elements.len());
         let diverges = self.check_value_args_into(
             fn_scope,
@@ -366,36 +348,6 @@ impl Checker<'_> {
         })
     }
 
-    fn check_field_access_expr(
-        &mut self,
-        fn_scope: &mut FunctionScope,
-        target: &Expr,
-        field: &FieldKey,
-        field_span: Span,
-        reachable: bool,
-    ) -> Result<TypedExpr, CompileError> {
-        if field.is_adr() {
-            return self.check_adr_access(fn_scope, target, field_span, reachable);
-        }
-        let typed_target = self.check_expr(fn_scope, target, None, reachable)?;
-        let (field_ty, offset) = self.lookup_struct_field(typed_target.ty, field, field_span)?;
-        let access = TypedExpr {
-            kind: TypedExprKind::FieldAccess {
-                target: Box::new(typed_target),
-                offset,
-            },
-            ty: field_ty,
-        };
-        if let Some(inner) = self.types.as_ref(field_ty) {
-            Ok(TypedExpr {
-                kind: TypedExprKind::Deref(Box::new(access)),
-                ty: inner,
-            })
-        } else {
-            Ok(access)
-        }
-    }
-
     fn check_unary_expr(
         &mut self,
         fn_scope: &mut FunctionScope,
@@ -545,114 +497,15 @@ impl Checker<'_> {
                     return self.finish_arith_binary(op, lhs.span, rhs.span, typed_lhs, typed_rhs);
                 }
                 let (typed_lhs, typed_rhs) =
-                    self.check_binary_pair(fn_scope, lhs, rhs, numeric_hint, true, reachable)?;
+                    self.check_binary_pair(fn_scope, lhs, rhs, numeric_hint, reachable)?;
                 self.finish_arith_binary(op, lhs.span, rhs.span, typed_lhs, typed_rhs)
             }
-            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
-                // Do not propagate `adr` hints across ordering operators so `p.adr < null`
-                // fails symmetrically with `null < p.adr`.
-                let (typed_lhs, typed_rhs) =
-                    self.check_binary_pair(fn_scope, lhs, rhs, None, false, reachable)?;
-                let ty = if typed_lhs.ty != TypeId::NEVER && typed_rhs.ty != TypeId::NEVER {
-                    let lhs_type = self.types.get(typed_lhs.ty);
-                    if !lhs_type.is_numeric()
-                        && typed_lhs.ty != TypeId::CHR
-                        && self.types.as_adr(typed_lhs.ty).is_none()
-                    {
-                        return Err(CompileError::new(
-                            format!(
-                                "cannot order values of type `{}`",
-                                self.types.display(typed_lhs.ty)
-                            ),
-                            lhs.span,
-                        ));
-                    }
-                    self.expect_type(typed_rhs.ty, typed_lhs.ty, rhs.span)?;
-                    TypeId::BLN
-                } else {
-                    for (side_ty, side_span) in [(typed_lhs.ty, lhs.span), (typed_rhs.ty, rhs.span)]
-                    {
-                        if side_ty != TypeId::NEVER {
-                            let side_type = self.types.get(side_ty);
-                            if !side_type.is_numeric()
-                                && side_ty != TypeId::CHR
-                                && self.types.as_adr(side_ty).is_none()
-                            {
-                                return Err(CompileError::new(
-                                    format!(
-                                        "cannot order values of type `{}`",
-                                        self.types.display(side_ty)
-                                    ),
-                                    side_span,
-                                ));
-                            }
-                        }
-                    }
-                    TypeId::NEVER
-                };
-                let typed_op = match op {
-                    BinaryOp::Lt => TypedBinaryOp::Lt,
-                    BinaryOp::Le => TypedBinaryOp::Le,
-                    BinaryOp::Gt => TypedBinaryOp::Gt,
-                    BinaryOp::Ge => TypedBinaryOp::Ge,
-                    _ => unreachable!(),
-                };
-                Ok(TypedExpr {
-                    kind: TypedExprKind::Binary {
-                        op: typed_op,
-                        lhs: Box::new(typed_lhs),
-                        rhs: Box::new(typed_rhs),
-                    },
-                    ty,
-                })
-            }
-            BinaryOp::Eq | BinaryOp::Ne => {
-                let (typed_lhs, typed_rhs) = if is_null_expr(lhs) && !is_null_expr(rhs) {
-                    let r = self.check_expr(fn_scope, rhs, None, reachable)?;
-                    let r_hint = (r.ty != TypeId::NEVER).then_some(r.ty);
-                    let l = self.check_expr(fn_scope, lhs, r_hint, reachable)?;
-                    (l, r)
-                } else if !is_null_expr(lhs) && is_null_expr(rhs) {
-                    let l = self.check_expr(fn_scope, lhs, None, reachable)?;
-                    let l_hint = (l.ty != TypeId::NEVER).then_some(l.ty);
-                    let r =
-                        self.check_expr(fn_scope, rhs, l_hint, reachable && l.ty != TypeId::NEVER)?;
-                    (l, r)
-                } else {
-                    self.check_binary_pair(fn_scope, lhs, rhs, None, true, reachable)?
-                };
-                for (side_ty, side_span) in [(typed_lhs.ty, lhs.span), (typed_rhs.ty, rhs.span)] {
-                    let side_type = self.types.get(side_ty);
-                    if matches!(side_type, Type::Unit | Type::Struct(_)) {
-                        return Err(CompileError::new(
-                            format!(
-                                "cannot compare values of type `{}`",
-                                self.types.display(side_ty)
-                            ),
-                            side_span,
-                        ));
-                    }
-                }
-                let ty = if typed_lhs.ty != TypeId::NEVER && typed_rhs.ty != TypeId::NEVER {
-                    self.expect_type(typed_rhs.ty, typed_lhs.ty, rhs.span)?;
-                    TypeId::BLN
-                } else {
-                    TypeId::NEVER
-                };
-                let typed_op = match op {
-                    BinaryOp::Eq => TypedBinaryOp::Eq,
-                    BinaryOp::Ne => TypedBinaryOp::Ne,
-                    _ => unreachable!(),
-                };
-                Ok(TypedExpr {
-                    kind: TypedExprKind::Binary {
-                        op: typed_op,
-                        lhs: Box::new(typed_lhs),
-                        rhs: Box::new(typed_rhs),
-                    },
-                    ty,
-                })
-            }
+            BinaryOp::Eq
+            | BinaryOp::Ne
+            | BinaryOp::Lt
+            | BinaryOp::Le
+            | BinaryOp::Gt
+            | BinaryOp::Ge => self.check_comparison(fn_scope, op, lhs, rhs, reachable),
             BinaryOp::And | BinaryOp::Or => {
                 let typed_lhs = self.check_expr(fn_scope, lhs, Some(TypeId::BLN), reachable)?;
                 let lhs_diverges = typed_lhs.ty == TypeId::NEVER;
@@ -680,6 +533,130 @@ impl Checker<'_> {
                 })
             }
         }
+    }
+
+    fn check_comparison(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        op: BinaryOp,
+        lhs: &Expr,
+        rhs: &Expr,
+        reachable: bool,
+    ) -> Result<TypedExpr, CompileError> {
+        let (typed_lhs, typed_rhs) =
+            if is_contextual_literal(fn_scope, lhs) && !is_contextual_literal(fn_scope, rhs) {
+                let broke_before = fn_scope.loop_breaks.last().copied();
+                let right = self.check_expr(fn_scope, rhs, None, reachable)?;
+                let broke_on_right = fn_scope.loop_breaks.last().copied();
+                if let Some((broke, before)) = fn_scope.loop_breaks.last_mut().zip(broke_before) {
+                    *broke = before;
+                }
+                let hint = (right.ty != TypeId::NEVER).then_some(right.ty);
+                let left = self.check_expr(fn_scope, lhs, hint, reachable)?;
+                // Type inference visits the RHS first, but at runtime an exiting LHS prevents it.
+                if left.ty != TypeId::NEVER
+                    && let Some((broke, right_broke)) =
+                        fn_scope.loop_breaks.last_mut().zip(broke_on_right)
+                {
+                    *broke |= right_broke;
+                }
+                (left, right)
+            } else {
+                let left = self.check_expr(fn_scope, lhs, None, reachable)?;
+                let hint = (left.ty != TypeId::NEVER).then_some(left.ty);
+                let right = self.check_expr(fn_scope, rhs, hint, reachable && hint.is_some())?;
+                (left, right)
+            };
+
+        let equality = matches!(op, BinaryOp::Eq | BinaryOp::Ne);
+        let contract_for = |ty| {
+            self.type_contracts
+                .get(&ty)
+                .and_then(|c| if equality { c.eq } else { c.ord })
+        };
+        let check_operand = |ty, span| {
+            let kind = self.types.get(ty);
+            let builtin = if equality {
+                !matches!(kind, Type::Unit | Type::Struct(_))
+            } else {
+                kind.is_numeric() || ty == TypeId::CHR || self.types.as_adr(ty).is_some()
+            };
+            if ty == TypeId::NEVER || builtin || contract_for(ty).is_some() {
+                Ok(())
+            } else {
+                let verb = if equality { "compare" } else { "order" };
+                Err(CompileError::new(
+                    format!("cannot {verb} values of type `{}`", self.types.display(ty)),
+                    span,
+                ))
+            }
+        };
+        check_operand(typed_lhs.ty, lhs.span)?;
+        if equality || typed_lhs.ty == TypeId::NEVER {
+            check_operand(typed_rhs.ty, rhs.span)?;
+        }
+
+        let diverges = typed_lhs.ty == TypeId::NEVER || typed_rhs.ty == TypeId::NEVER;
+        if !diverges {
+            self.expect_type(typed_rhs.ty, typed_lhs.ty, rhs.span)?;
+        }
+        let ty = if diverges { TypeId::NEVER } else { TypeId::BLN };
+        let operand_ty = if typed_lhs.ty == TypeId::NEVER {
+            typed_rhs.ty
+        } else {
+            typed_lhs.ty
+        };
+        let (left, right) = if let Some(callee) = contract_for(operand_ty) {
+            let call = TypedExpr {
+                kind: TypedExprKind::Call {
+                    callee,
+                    args: vec![typed_lhs, typed_rhs],
+                },
+                ty: if diverges {
+                    TypeId::NEVER
+                } else {
+                    self.callee_sig(callee).return_type
+                },
+            };
+            match op {
+                BinaryOp::Eq => return Ok(call),
+                BinaryOp::Ne => {
+                    return Ok(TypedExpr {
+                        kind: TypedExprKind::Unary {
+                            op: TypedUnaryOp::Not,
+                            operand: Box::new(call),
+                        },
+                        ty,
+                    });
+                }
+                _ => (
+                    call,
+                    TypedExpr {
+                        kind: TypedExprKind::IntLit(0),
+                        ty: TypeId::INT,
+                    },
+                ),
+            }
+        } else {
+            (typed_lhs, typed_rhs)
+        };
+        let op = match op {
+            BinaryOp::Eq => TypedBinaryOp::Eq,
+            BinaryOp::Ne => TypedBinaryOp::Ne,
+            BinaryOp::Lt => TypedBinaryOp::Lt,
+            BinaryOp::Le => TypedBinaryOp::Le,
+            BinaryOp::Gt => TypedBinaryOp::Gt,
+            BinaryOp::Ge => TypedBinaryOp::Ge,
+            _ => unreachable!("not a comparison"),
+        };
+        Ok(TypedExpr {
+            kind: TypedExprKind::Binary {
+                op,
+                lhs: Box::new(left),
+                rhs: Box::new(right),
+            },
+            ty,
+        })
     }
 
     fn check_if_expr(
@@ -767,7 +744,6 @@ impl Checker<'_> {
         lhs: &Expr,
         rhs: &Expr,
         hint: Option<TypeId>,
-        allow_adr_hint: bool,
         reachable: bool,
     ) -> Result<(TypedExpr, TypedExpr), CompileError> {
         if hint.is_none() && fn_scope.is_untyped_numeric(lhs) && !fn_scope.is_untyped_numeric(rhs) {
@@ -778,11 +754,7 @@ impl Checker<'_> {
         } else {
             let typed_lhs = self.check_expr(fn_scope, lhs, hint, reachable)?;
             let lhs_hint = if typed_lhs.ty != TypeId::NEVER {
-                if allow_adr_hint || self.types.as_adr(typed_lhs.ty).is_none() {
-                    Some(typed_lhs.ty)
-                } else {
-                    None
-                }
+                Some(typed_lhs.ty)
             } else {
                 hint
             };
@@ -1087,7 +1059,7 @@ impl Checker<'_> {
             )
     }
 
-    fn coerce_receiver(
+    pub(super) fn coerce_receiver(
         &mut self,
         receiver: PlaceOrTemp,
         expected: TypeId,
@@ -1221,7 +1193,7 @@ impl Checker<'_> {
         self.check_call_args(fn_scope, callee_ref, None, args, reachable)
     }
 
-    fn callee_sig(&self, callee: Callee) -> &FuncSig {
+    pub(super) fn callee_sig(&self, callee: Callee) -> &FuncSig {
         match callee {
             Callee::Defined(id) => &self.functions[id.index()],
             Callee::Extern(id) => &self.extern_functions[id.index()],
@@ -1248,7 +1220,7 @@ impl Checker<'_> {
         Ok(())
     }
 
-    fn check_call_args(
+    pub(super) fn check_call_args(
         &mut self,
         fn_scope: &mut FunctionScope,
         callee: Callee,
@@ -1300,6 +1272,18 @@ impl Checker<'_> {
         }
 
         Ok(arg_diverges)
+    }
+}
+
+fn is_contextual_literal(fn_scope: &mut FunctionScope, expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::StrLit(_) | ExprKind::ListLit(_) | ExprKind::UnitLit | ExprKind::NullLit => true,
+        ExprKind::Grouping(inner) => is_contextual_literal(fn_scope, inner),
+        ExprKind::Block(block) => block
+            .tail
+            .as_deref()
+            .is_some_and(|tail| is_contextual_literal(fn_scope, tail)),
+        _ => fn_scope.is_untyped_numeric(expr),
     }
 }
 

@@ -1,5 +1,5 @@
 mod std {
-    mod Str {
+    mod Str: @StrLiteral & @Index(ulng, chr) & @Eq & @Ord {
         // A borrowed UTF-8 view. The backing bytes must remain alive and unchanged.
         // Empty views always have a null data address.
         type t [

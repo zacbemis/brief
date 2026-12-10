@@ -55,6 +55,7 @@ pub enum TokenKind {
     LtEq,
     Gt,
     GtEq,
+    Amp,
     AndAnd,
     OrOr,
     Eof,
@@ -170,6 +171,7 @@ pub fn lex_file(file: FileId, source: &str) -> Result<Vec<Token>, CompileError> 
             b'!' => Some(TokenKind::Bang),
             b'<' => Some(TokenKind::Lt),
             b'>' => Some(TokenKind::Gt),
+            b'&' => Some(TokenKind::Amp),
             _ => None,
         };
 

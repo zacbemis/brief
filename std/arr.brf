@@ -1,5 +1,5 @@
 mod std {
-    mod Arr(T: Any) {
+    mod Arr(T: Any): @Sequence(T) & @Index(ulng, T) {
         type t [
             ref data: T
             length: ulng
@@ -17,6 +17,10 @@ mod std {
                 @trap()
             }
             t[data, length]
+        }
+
+        fn from_seq(ref data: T, length: ulng): t {
+            from(data, length)
         }
 
         fn len(ref self: t): ulng {

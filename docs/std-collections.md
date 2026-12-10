@@ -55,6 +55,16 @@ Standard library data structures (`Arr`, `Vec`, `Set`, `Map`, `Heap`, `Queue`, e
 
 > `get(...)` is reserved for non-trapping lookups once Brief adds sum types / error returns (`#!notFound` / `#none`).
 
+## Compiler Contracts
+
+Modules opt into syntax on their `type t` with a contract list (`: @Sequence(T) & @Index(ulng, T)`).
+`Arr` and `Vec` use `@Sequence(T)` for list literals (`[1, 2]` and contextual `[]`) via `from_seq`.
+`@Index(K, T)` provides `value.(key)` via `at`; numeric shorthand like `value.0` first looks for a
+positional record field. An `at` returning `ref T` makes the index assignable.
+
+`Str` uses `@StrLiteral` for string literals via `from_str`, `@Index(ulng, chr)` for read-only character
+indexing, `@Eq` for `==` and `!=` via `eq`, and `@Ord` for ordering operators via `cmp`.
+
 ## Invariants
 - Bounds, empty-collection `at`/`first`/`last`/`peek`/`take`/`remove`, and capacity arithmetic overflows trap via `@trap()`.
 - Zero-sized element types are rejected.

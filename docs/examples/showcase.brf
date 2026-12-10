@@ -67,7 +67,7 @@ fn main(): int {
     pick_max(lo, hi) += 2
 
     let label: Str = "brief"
-    let ok: bln = label.eq("brief") && 'b' != 'B' && @convert(int, 1.9) == 1
+    let ok: bln = label == "brief" && 'b' != 'B' && @convert(int, 1.9) == 1
 
     if ok {
         d + list_sum + triple_sum + hi

@@ -63,6 +63,7 @@ impl Parser {
                                 | ExprKind::Call { .. }
                                 | ExprKind::MethodCall { .. }
                                 | ExprKind::FieldAccess { .. }
+                                | ExprKind::Index { .. }
                                 | ExprKind::Grouping(_)
                         )
                         && let Some(op) = assign_op(&self.peek().kind)

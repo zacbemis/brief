@@ -1,0 +1,234 @@
+use brief::check_sources;
+use brief::diag::SourceMap;
+
+use super::{check_err, compile};
+
+const STR: &str = include_str!("../../../std/str.brf");
+
+#[test]
+fn validates_contract_names_arity_and_required_type() {
+    for (decl, expected) in [
+        ("mod M: @Foo {}", "unknown contract `@Foo`"),
+        (
+            "mod M: @Eq(int) {}",
+            "contract `@Eq` expects 0 type argument(s), got 1",
+        ),
+        (
+            "mod M: @Index(int) {}",
+            "contract `@Index` expects 2 type argument(s), got 1",
+        ),
+        (
+            "mod M: @Sequence {}",
+            "contract `@Sequence` expects 1 type argument(s), got 0",
+        ),
+        (
+            "mod M: @Eq & @Eq {}",
+            "duplicate contract `@Eq` on module `M`",
+        ),
+        (
+            "mod M: @Eq {}",
+            "module `M` declaring contract `@Eq` must define `type t`",
+        ),
+        ("mod M(T: Any): @Foo {}", "unknown contract `@Foo`"),
+        (
+            "mod M(T: Any): @Index(T) {}",
+            "contract `@Index` expects 2 type argument(s), got 1",
+        ),
+        (
+            "mod M(T: Any): @Eq & @Eq {}",
+            "duplicate contract `@Eq` on module `M`",
+        ),
+        (
+            "mod M(T: Any): @Ord {}",
+            "module `M` declaring contract `@Ord` must define `type t`",
+        ),
+        (
+            "mod M: @Sequence([]) { type t[x: int] }",
+            "cannot use zero-sized element type `[]`",
+        ),
+    ] {
+        let err = check_err(&format!("{decl}\nfn main(): int {{ 0 }}"));
+        assert!(err.contains(expected), "{decl}: {err}");
+    }
+}
+
+#[test]
+fn validates_required_signatures_even_without_operator_use() {
+    for (contract, function, wrong) in [
+        (
+            "Sequence(int)",
+            "from_seq",
+            "fn from_seq(ref data: byt, len: ulng): t { t[0] }",
+        ),
+        (
+            "StrLiteral",
+            "from_str",
+            "fn from_str(ref data: byt, len: int): t { t[len] }",
+        ),
+        (
+            "Index(int, int)",
+            "at",
+            "fn at(self: t, key: ulng): int { self.val }",
+        ),
+        (
+            "Index(int, int)",
+            "at",
+            "fn at(self: int, key: int): int { self }",
+        ),
+        (
+            "Index(int, int)",
+            "at",
+            "fn at(ref self: t, key: int): chr { 'a' }",
+        ),
+        ("Eq", "eq", "fn eq(ref self: t, other: t): bln { true }"),
+        ("Ord", "cmp", "fn cmp(self: t, other: t): ulng { 0 }"),
+    ] {
+        let name = contract.split('(').next().unwrap();
+        for impl_ in ["", wrong] {
+            let err = check_err(&format!(
+                "mod M: @{contract} {{ type t[val: int]\n {impl_} }}\nfn main(): int {{ 0 }}"
+            ));
+            let expected = format!("module `M` contract `@{name}` requires `fn {function}(");
+            assert!(err.contains(&expected), "{err}");
+        }
+    }
+
+    let template = "mod M(T: Any): @Index(ulng, T) { type t[x: int] }";
+    compile(&format!("{template}\nfn main(): int {{ 0 }}")).unwrap();
+    for main in [
+        "fn main(): int { let m: M(int) = M(int).t[0]\n 0 }",
+        "fn invalid(m: M(int)) {}\nfn main(): int { 0 }",
+        "type Container[x: M(int)]\nfn main(): int { 0 }",
+    ] {
+        let err = check_err(&format!("{template}\n{main}"));
+        assert!(
+            err.contains("module `M(int)` contract `@Index` requires `fn at("),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn resolves_merged_contracts_in_the_declaration_files_scope() {
+    let mut files = SourceMap::new();
+    files.add_file(
+        "a.brf",
+        "use Keys.K\nmod M: @Index(K, int) {}\nmod Keys { mod K { type t[n: int] } }",
+    );
+    files.add_file(
+        "b.brf",
+        "mod M {\n type t[x: int]\n fn at(self: t, key: Keys.K): int { key.n + self.x }\n}\n\
+         fn main(): int { let m: M = M.t[1]\n m.(Keys.K.t[41]) }",
+    );
+    check_sources(&files).unwrap();
+
+    files.add_file("c.brf", "mod M: @Index(Keys.K, int) {}");
+    let err = files.format_error(&check_sources(&files).unwrap_err());
+    assert!(
+        err.contains("duplicate contract `@Index` on module `M`"),
+        "{err}"
+    );
+}
+
+#[test]
+fn function_names_alone_do_not_enable_contract_syntax() {
+    let module = r#"
+mod M {
+    type t[x: int]
+    fn from_seq(ref data: int, len: ulng): t { t[42] }
+    fn from_str(ref data: byt, len: ulng): t { t[42] }
+    fn eq(self: t, other: t): bln { true }
+    fn cmp(self: t, other: t): int { 0 }
+    fn at(self: t, key: ulng): int { self.x }
+}
+"#;
+    for (expr, expected) in [
+        (
+            "let x: M = [1]",
+            "cannot be constructed from a list literal",
+        ),
+        ("let x: M = []", "expected `M.t`, found `[]`"),
+        (
+            "let x: M = \"x\"",
+            "cannot be constructed from a string literal",
+        ),
+        ("m == m", "cannot compare values of type `M.t`"),
+        ("m < m", "cannot order values of type `M.t`"),
+        ("m.(0)", "type `M.t` does not implement `@Index`"),
+        ("m.0", "field `0` on type `M.t` is named `x`"),
+    ] {
+        let err = check_err(&format!(
+            "{module}\nfn main(): int {{ let m: M = M.t[0]\n{expr}\n0 }}"
+        ));
+        assert!(err.contains(expected), "{expr}: {err}");
+    }
+}
+
+#[test]
+fn index_checks_access_mode_receiver_and_key() {
+    let library = format!(
+        "{STR}\n\
+         mod Arr: @Index(ulng, int) {{ type t[ref data: int]\n fn at(ref self: t, key: ulng): ref int {{ self.data.adr + key }} }}\n\
+         mod Map: @Index(std.Str, int) {{ type t[x: int]\n fn at(self: t, key: std.Str): int {{ self.x }} }}\n\
+         fn make(): Arr {{ Arr.t[null] }}"
+    );
+    let vars = r#"
+    let a: Arr = make()
+    let s: std.Str = "hi"
+    let m: Map = Map.t[1]
+"#;
+    for (body, expected) in [
+        ("s.(0) = 'a'", "invalid assignment target"),
+        ("s.0 = 'a'", "invalid assignment target"),
+        ("s.(0).adr", "cannot take address of temporary value"),
+        (
+            "ref r: chr = s.0",
+            "cannot create reference to temporary value",
+        ),
+        ("a.(0).adr = null", "cannot rebind temporary reference"),
+        ("a.0.adr = null", "cannot rebind temporary reference"),
+        ("make().(0)", "cannot create reference to temporary value"),
+        ("make().0", "cannot create reference to temporary value"),
+        ("a.(true)", "expected `ulng`, found `bln`"),
+        ("m.0", "expected `std.Str.t`, found `int`"),
+    ] {
+        let err = check_err(&format!(
+            "{library}\nfn main(): int {{ {vars}\n{body}\n0 }}"
+        ));
+        assert!(err.contains(expected), "{body}: {err}");
+    }
+}
+
+#[test]
+fn comparisons_infer_literals_on_either_side() {
+    let extra = r#"
+mod Bag: @Sequence(int) & @Eq & @Ord {
+    type t[len: ulng]
+    fn from_seq(ref data: int, length: ulng): t { t[length] }
+    fn eq(self: t, other: t): bln { self.len == other.len }
+    fn cmp(self: t, other: t): int { @convert(int, self.len) - @convert(int, other.len) }
+}
+fn left_diverges_first(s: std.Str): int {
+    for {
+        { ret 42
+          "left" } == { if s == "stop" { break }
+                        s }
+    }
+}
+fn main(): int {
+    let s: std.Str = "hi"
+    let v: Bag = [1, 2]
+    let ok: bln = s == "hi" && ("hi") == s && s != "z" && s < "z" && { "a" } <= s
+        && v == [1, 2] && [1, 2] == v && [] < v && v > ([])
+    if ok { 0 } else { 1 }
+}
+"#;
+    compile(&format!("{STR}\n{extra}")).unwrap();
+    for (literal, kind) in [("\"a\"", "string"), ("[1]", "list")] {
+        let err = check_err(&format!("fn main(): int {{ {literal} == {literal}\n0 }}"));
+        assert!(
+            err.contains(&format!("cannot infer type for {kind} literal")),
+            "{err}"
+        );
+    }
+}

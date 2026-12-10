@@ -3,6 +3,44 @@ use brief::syntax::ast::{AssignOp, BinaryOp, ExprKind, ForKind, Stmt, UnaryOp};
 use super::parse_source;
 
 #[test]
+fn parses_computed_index_expressions_and_assignments() {
+    let program = parse_source(
+        r#"
+fn f() {
+    a.(i) = 50
+    a.(i) += 5
+    a.(i
+        + 1)
+    m.("key")
+    a.(0).(1)
+    a.(0).x
+}
+"#,
+    )
+    .unwrap();
+    let body = &program.functions[0].body;
+    for (stmt, op) in body.stmts.iter().zip([AssignOp::Assign, AssignOp::Add]) {
+        assert!(matches!(stmt, Stmt::Assign { op: actual, target, .. }
+            if *actual == op && matches!(&target.kind, ExprKind::Index { index, .. }
+                if matches!(&index.kind, ExprKind::Ident(name) if name == "i"))));
+    }
+    assert!(matches!(&body.stmts[2], Stmt::Expr(expr)
+        if matches!(&expr.kind, ExprKind::Index { index, .. }
+            if matches!(index.kind, ExprKind::Binary { op: BinaryOp::Add, .. }))));
+    assert!(matches!(&body.stmts[3], Stmt::Expr(expr)
+        if matches!(&expr.kind, ExprKind::Index { index, .. }
+            if index.kind == ExprKind::StrLit("key".into()))));
+    assert!(matches!(&body.stmts[4], Stmt::Expr(expr)
+        if matches!(&expr.kind, ExprKind::Index { target, index }
+            if index.kind == ExprKind::IntLit(1) && matches!(target.kind, ExprKind::Index { .. }))));
+    assert!(matches!(&body.tail.as_ref().unwrap().kind,
+        ExprKind::FieldAccess { target, .. } if matches!(target.kind, ExprKind::Index { .. })));
+    for src in ["fn f() { a.() }", "fn f() { a.(1, 2) }", "fn f() { a.(1 }"] {
+        assert!(parse_source(src).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn parses_let_and_assign_statements() {
     let program = parse_source(
         "fn main(): int {\n    let x: int = 10\n    let y: int = x + 5\n    x = y * 2\n    x\n}\n",

@@ -3,15 +3,18 @@ use std::path::Path;
 #[cfg(unix)]
 use crate::harness::compile_sources_expect_signal;
 use crate::harness::{
-    STR_SOURCE, compile_source_and_run, compile_sources_and_run, compile_with_str_and_run,
+    STR_SOURCE, compile_source_and_run, compile_sources_and_run, compile_sources_expect_err,
+    compile_with_str_and_run,
 };
+
+const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
 
 #[test]
 fn dispatches_to_a_user_defined_literal_constructor_without_the_stdlib() {
     let result = compile_source_and_run(
         "custom_string_literal",
         r#"
-mod Tagged {
+mod Tagged: @StrLiteral {
     type t [ first: byt, length_with_tag: ulng ]
 
     fn from_str(ref data: byt, length: ulng): t {
@@ -76,15 +79,15 @@ use std.memory
 
 fn main(): int {
     let empty: Str = Str.from(null, 0)
-    let empty_list: Str = []
     let zero: byt = 255
     let empty_buffer: Str = Str.from(zero, 0)
-    if !empty.is_empty() || empty.data.adr != null || empty_list.data.adr != null || empty_buffer.data.adr != null { ret 1 }
+    if !empty.is_empty() || empty.data.adr != null || empty_buffer.data.adr != null { ret 1 }
 
     // Scalar boundaries: U+0080, U+07FF, U+0800, U+D7FF, U+E000, U+FFFF,
     // U+10000, and U+10FFFF.
-    let boundaries: Str = [194, 128, 223, 191, 224, 160, 128, 237, 159, 191,
+    let raw_boundaries: Arr(byt) = [194, 128, 223, 191, 224, 160, 128, 237, 159, 191,
         238, 128, 128, 239, 191, 191, 240, 144, 128, 128, 244, 143, 191, 191]
+    let boundaries: Str = Str.from(raw_boundaries.0, raw_boundaries.len())
     if boundaries.count() != 8 || boundaries.len() != 24 { ret 2 }
     if !boundaries.eq("\u{80}\u{7FF}\u{800}\u{D7FF}\u{E000}\u{FFFF}\u{10000}\u{10FFFF}") { ret 3 }
     if boundaries.at(0) != '\u{80}' || boundaries.at(2) != '\u{800}' || boundaries.at(7) != '\u{10FFFF}' { ret 4 }
@@ -117,10 +120,11 @@ fn main(): int {
 
 #[test]
 fn slices_and_compares_utf8_views_by_byte() {
-    let result = compile_with_str_and_run(
+    let result = compile_sources_and_run(
         "std_str_slices_and_comparisons",
         r#"
 use std.Str
+use std.Arr
 
 fn main(): int {
     let text: Str = "café 🚀"
@@ -132,7 +136,8 @@ fn main(): int {
     if !middle.eq("é") || middle.data.adr != text.data.adr + 3 || !text.slice(6, 10).eq("🚀") { ret 2 }
     if empty.data.adr != null || empty_end.data.adr != null || !Str.empty().slice(0, 0).is_empty() { ret 3 }
 
-    let bytes: Str = [97, 0, 98]
+    let raw: Arr(byt) = [97, 0, 98]
+    let bytes: Str = Str.from(raw.0, raw.len())
     if !bytes.eq("a\0b") || bytes.eq("a") || bytes.eq("a\0c") || bytes.cmp("a\0b") != 0 { ret 4 }
     if bytes.cmp("a\0c") != -1 || bytes.cmp("a\0a") != 1 || bytes.cmp("a") != 1 { ret 5 }
     let prefix: Str = "a"
@@ -146,6 +151,7 @@ fn main(): int {
     0
 }
 "#,
+        &[Path::new(STR_SOURCE), Path::new(ARR_SOURCE)],
     );
     assert_eq!(result, 0);
 }
@@ -186,7 +192,29 @@ fn traps_on_invalid_runtime_utf8() {
         ("invalid_fourth", "240, 144, 128, 65"),
         ("truncated", "65, 240, 159, 154"),
     ] {
-        let source = format!("use std.Str\nfn main(): int {{ let text: Str = [{bytes}]\n0 }}");
-        assert!(compile_sources_expect_signal(name, &source, &[Path::new(STR_SOURCE)]) > 0);
+        let source = format!(
+            "use std.Str\nuse std.Arr\nfn main(): int {{ let raw: Arr(byt) = [{bytes}]\n\
+             let text: Str = Str.from(raw.0, raw.len())\n0 }}"
+        );
+        assert!(
+            compile_sources_expect_signal(
+                name,
+                &source,
+                &[Path::new(STR_SOURCE), Path::new(ARR_SOURCE)]
+            ) > 0
+        );
     }
+}
+
+#[test]
+fn rejects_byte_lists_as_str_literals() {
+    let err = compile_sources_expect_err(
+        "std_str_no_sequence",
+        "use std.Str\nfn main(): int { let s: Str = [65]\n0 }",
+        &[Path::new(STR_SOURCE)],
+    );
+    assert!(
+        err.contains("cannot be constructed from a list literal"),
+        "{err}"
+    );
 }

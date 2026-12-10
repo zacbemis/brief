@@ -7,12 +7,12 @@ const ARR: &str = include_str!("../../../std/arr.brf");
 fn uses_the_expected_types_owning_module_constructor() {
     compile(
         r#"
-mod Text {
+mod Text: @StrLiteral {
     type t [ length: ulng ]
     fn from_str(ref data: byt, length: ulng): t { t[length] }
 }
 
-mod str {
+mod str: @StrLiteral {
     type t [ ref bytes: byt ]
     fn from_str(ref data: byt, length: ulng): t { t[data] }
 }
@@ -85,22 +85,26 @@ fn rejects_incompatible_from_str_signatures() {
         "fn from_str(ref data: byt): t { t[0] }",
     ] {
         let error = check_err(&format!(
-            "mod Text {{ type t[length: ulng]\n{signature} }}\n\
-             fn main(): int {{ let value: Text = \"hello\"\n0 }}"
+            "mod Text: @StrLiteral {{ type t[length: ulng]\n{signature} }}\n\
+             fn main(): int {{ 0 }}"
         ));
         assert!(
-            error.contains("type `Text.t` cannot be constructed from a string literal"),
+            error.contains("module `Text` contract `@StrLiteral` requires `fn from_str("),
             "{error}"
         );
     }
 }
 
 #[test]
-fn does_not_give_std_str_special_operators_or_extern_abi() {
+fn does_not_give_std_str_special_extern_abi_or_list_literals() {
     for (source, expected) in [
         (
-            "fn main(): int { let s: std.Str = \"a\"\n if s == \"a\" { 0 } else { 1 } }",
-            "cannot compare values of type `std.Str.t`",
+            "fn main(): int { let s: std.Str = [65]\n 0 }",
+            "type `std.Str.t` cannot be constructed from a list literal",
+        ),
+        (
+            "fn main(): int { let s: std.Str = []\n 0 }",
+            "expected `std.Str.t`, found `[]`",
         ),
         (
             "extern fn inspect(s: std.Str): int\nfn main(): int { 0 }",

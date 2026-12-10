@@ -1,7 +1,7 @@
 use crate::diag::CompileError;
 use crate::sema::Checker;
 use crate::sema::expr::{block_tail_is_null, is_null_expr};
-use crate::sema::place::unwrap_grouping;
+use crate::sema::place::{PlaceOrTemp, unwrap_grouping};
 use crate::sema::scope::FunctionScope;
 use crate::sema::typed::{
     TypedAssignOp, TypedBlock, TypedExpr, TypedExprKind, TypedForKind, TypedStmt,
@@ -88,22 +88,12 @@ impl Checker<'_> {
                     ty,
                 })
             }
-            ExprKind::FieldAccess {
-                target,
-                field,
-                field_span,
-            } if !field.is_adr() => {
-                let typed_target = self.check_expr(fn_scope, target, None, reachable)?;
-                let (field_ty, offset) =
-                    self.lookup_struct_field(typed_target.ty, field, *field_span)?;
-                Ok(TypedExpr {
-                    kind: TypedExprKind::FieldAccess {
-                        target: Box::new(typed_target),
-                        offset,
-                    },
-                    ty: field_ty,
-                })
-            }
+            ExprKind::FieldAccess { field, .. } if !field.is_adr() => Ok(self
+                .check_projection(fn_scope, expr, reachable)?
+                .into_expr()),
+            ExprKind::Index { .. } => Ok(self
+                .check_projection(fn_scope, expr, reachable)?
+                .into_expr()),
             ExprKind::Grouping(inner) => self.check_discarded_expr(fn_scope, inner, reachable),
             ExprKind::Block(block) => {
                 let typed = self.check_discarded_block(fn_scope, block, reachable)?;
@@ -490,7 +480,11 @@ impl Checker<'_> {
             && field.is_adr()
         {
             reject_inner_adr_in_assign(base)?;
-            let ref_slot_place = self.check_ref_slot_place(fn_scope, base, *adr_span, reachable)?;
+            let ref_slot = self.check_ref_slot_place(fn_scope, base, *adr_span, reachable)?;
+            let PlaceOrTemp::Place(ref_slot_place) = ref_slot else {
+                self.check_expr(fn_scope, value, None, false)?;
+                return Ok((TypedStmt::Expr(ref_slot.into_expr()), true));
+            };
             let inner_ty = self
                 .types
                 .as_ref(ref_slot_place.ty)
@@ -566,7 +560,16 @@ impl Checker<'_> {
         }
 
         reject_inner_adr_in_assign(target)?;
-        let target_place = self.check_assign_value_place(fn_scope, target, reachable)?;
+        let target_place = match self.check_place_or_temp(fn_scope, target, reachable)? {
+            PlaceOrTemp::Place(place) => place,
+            PlaceOrTemp::Temp(expr) if expr.ty == TypeId::NEVER => {
+                self.check_expr(fn_scope, value, None, false)?;
+                return Ok((TypedStmt::Expr(expr), true));
+            }
+            PlaceOrTemp::Temp(_) => {
+                return Err(CompileError::new("invalid assignment target", target.span));
+            }
+        };
         let target_ty = target_place.ty;
 
         let typed_value = self.check_expr(fn_scope, value, Some(target_ty), reachable)?;
@@ -651,7 +654,7 @@ fn reject_inner_adr_in_assign(mut expr: &Expr) -> Result<(), CompileError> {
                 }
                 expr = target;
             }
-            // Calls stop the projection chain: their results can refer to a new place.
+            // Calls (including computed indexing) can refer to a new place.
             _ => return Ok(()),
         }
     }

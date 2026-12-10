@@ -1,6 +1,7 @@
 mod basics;
 mod builtins;
 mod cli;
+mod contracts;
 mod control_flow;
 mod functions;
 mod harness;

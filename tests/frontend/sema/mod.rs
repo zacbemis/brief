@@ -1,6 +1,7 @@
 mod basics;
 mod builtins;
 mod collections;
+mod contracts;
 mod control_flow;
 mod modules;
 mod multifile;

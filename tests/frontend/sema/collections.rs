@@ -4,9 +4,9 @@ use super::{check_err, compile};
 fn uses_the_owning_modules_constructor_and_methods() {
     compile(
         r#"
-mod Custom {
+mod Custom: @Sequence(int) {
     type t [ ref data: int, count: ulng ]
-    fn from(ref data: int, count: ulng): t { t[data, count] }
+    fn from_seq(ref data: int, count: ulng): t { t[data, count] }
     fn make(): t { t[null, 0] }
     fn count(value: t): ulng { value.count }
     fn at(ref value: t, index: ulng): ref int { value.data.adr + index }
@@ -36,9 +36,9 @@ fn main(): int {
 #[test]
 fn rejects_invalid_lists_and_receivers() {
     let collection = r#"
-mod Bag {
+mod Bag: @Sequence(int) {
     type t [ ref data: int ]
-    fn from(ref data: int, length: ulng): t { t[data] }
+    fn from_seq(ref data: int, length: ulng): t { t[data] }
     fn at(ref bag: t, index: ulng): ref int { bag.data.adr + index }
     fn len(ref bag: t): ulng { 1 }
 }
@@ -76,7 +76,7 @@ fn make(): Bag { [] }
             "cannot create reference to temporary value",
         ),
         (
-            "@convert(int, Bag.from(null, 0).len())",
+            "@convert(int, Bag.from_seq(null, 0).len())",
             "cannot create reference to temporary value",
         ),
         (
@@ -93,16 +93,16 @@ fn make(): Bag { [] }
     }
 
     for signature in [
-        "fn from(data: int, length: ulng): t { t[data] }",
-        "fn from(ref data: int, length: int): t { t[data] }",
-        "fn from(ref data: int, length: ulng): int { data }",
-        "fn from(ref data: int): t { t[data] }",
+        "fn from_seq(data: int, length: ulng): t { t[data] }",
+        "fn from_seq(ref data: int, length: int): t { t[data] }",
+        "fn from_seq(ref data: int, length: ulng): int { data }",
+        "fn from_seq(ref data: int): t { t[data] }",
     ] {
         let error = check_err(&format!(
-            "mod Bag {{ type t [ x: int ]\n {signature} }}\nfn main(): int {{ let xs: Bag = [1]\n0 }}"
+            "mod Bag: @Sequence(int) {{ type t [ x: int ]\n {signature} }}\nfn main(): int {{ 0 }}"
         ));
         assert!(
-            error.contains("type `Bag.t` cannot be constructed from a list literal"),
+            error.contains("module `Bag` contract `@Sequence` requires `fn from_seq("),
             "{error}"
         );
     }

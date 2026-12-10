@@ -1,5 +1,5 @@
 mod std {
-    mod Vec(T: Any) {
+    mod Vec(T: Any): @Sequence(T) & @Index(ulng, T) {
         type t [
             ref data: T
             length: ulng
@@ -36,6 +36,10 @@ mod std {
             }
             v.length = length
             v
+        }
+
+        fn from_seq(ref data: T, length: ulng): t {
+            from(data, length)
         }
 
         fn len(ref self: t): ulng {

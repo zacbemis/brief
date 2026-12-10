@@ -1,4 +1,5 @@
 mod builtin;
+mod contracts;
 mod expr;
 mod layout;
 mod place;
@@ -9,6 +10,7 @@ pub mod typed;
 use std::collections::{HashMap, HashSet};
 
 use crate::diag::{CompileError, FileId, Span};
+use crate::sema::contracts::{ContractEntry, ContractKind, TypeContracts};
 use crate::sema::scope::FunctionScope;
 use crate::syntax::ast::{
     ExternFunction, Function, ModuleAliasDecl, ModuleDecl, Param, Path, PathSegment, Program,
@@ -99,6 +101,7 @@ pub(super) struct ModuleScope {
     pub(super) parent: Option<ModuleId>,
     pub(super) qualified_name: String,
     declared_files: HashSet<FileId>,
+    declared_contracts: HashSet<ContractKind>,
     pub(super) items: HashMap<String, DeclItem>,
     pub(super) instantiation_depth: u32,
 }
@@ -165,6 +168,10 @@ pub(super) struct Checker<'a> {
     pub(super) type_entries: Vec<TypeEntry<'a>>,
     pub(super) struct_index_by_id: HashMap<TypeId, usize>,
     type_owner: HashMap<TypeId, ModuleId>,
+    type_contracts: HashMap<TypeId, TypeContracts>,
+    contract_entries: Vec<ContractEntry<'a>>,
+    next_contract_idx: usize,
+    flushing_contracts: bool,
     extern_entries: Vec<ExternEntry<'a>>,
     func_entries: Vec<FuncEntry<'a>>,
     extern_sigs_by_symbol: HashMap<String, (Vec<TypeId>, TypeId)>,
@@ -193,6 +200,7 @@ impl<'a> Checker<'a> {
                 parent: None,
                 qualified_name: String::new(),
                 declared_files: HashSet::new(),
+                declared_contracts: HashSet::new(),
                 items: HashMap::new(),
                 instantiation_depth: 0,
             }],
@@ -204,6 +212,10 @@ impl<'a> Checker<'a> {
             type_entries: Vec::new(),
             struct_index_by_id: HashMap::new(),
             type_owner: HashMap::new(),
+            type_contracts: HashMap::new(),
+            contract_entries: Vec::new(),
+            next_contract_idx: 0,
+            flushing_contracts: false,
             extern_entries: Vec::new(),
             func_entries: Vec::new(),
             extern_sigs_by_symbol: HashMap::new(),
@@ -252,6 +264,8 @@ impl<'a> Checker<'a> {
         // Pass 1b: resolve all function signatures and validate parameter lists.
         self.flush_func_sigs()?;
         self.funcs_finalized = true;
+
+        self.flush_contracts()?;
 
         let main_id = match self.modules[ModuleId::ROOT.index()]
             .items
@@ -460,6 +474,7 @@ impl<'a> Checker<'a> {
                         parent: Some(module),
                         qualified_name,
                         declared_files: HashSet::from([sub.name_span.file]),
+                        declared_contracts: HashSet::new(),
                         items: HashMap::new(),
                         instantiation_depth: parent_depth,
                     });
@@ -469,6 +484,7 @@ impl<'a> Checker<'a> {
                     child_id
                 }
             };
+            self.collect_contracts(child_id, &sub.contracts)?;
             self.collect_module_decls(
                 child_id,
                 &sub.uses,
@@ -552,6 +568,7 @@ impl<'a> Checker<'a> {
     }
 
     fn validate_param_module_template(&self, sub: &ModuleDecl) -> Result<(), CompileError> {
+        self.validate_template_contracts(sub)?;
         let mut param_names = HashSet::new();
         for param in &sub.params {
             if self.types.lookup_primitive(&param.name).is_some() {
@@ -1351,6 +1368,7 @@ impl<'a> Checker<'a> {
             parent: Some(template_parent),
             qualified_name,
             declared_files: HashSet::from([template_file]),
+            declared_contracts: HashSet::new(),
             items,
             instantiation_depth: next_depth,
         });
@@ -1373,6 +1391,7 @@ impl<'a> Checker<'a> {
     ) -> Result<(), CompileError> {
         let start_uses = self.use_entries.len();
         let start_aliases = self.module_alias_entries.len();
+        self.collect_contracts(inst_mod, &decl.contracts)?;
         self.collect_module_decls(
             inst_mod,
             &decl.uses,
@@ -1403,6 +1422,7 @@ impl<'a> Checker<'a> {
         }
         if self.funcs_finalized && !self.flushing_externs && !self.flushing_funcs {
             self.flush_func_sigs()?;
+            self.flush_contracts()?;
         }
         Ok(())
     }

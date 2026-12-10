@@ -310,6 +310,16 @@ fn main(): int {
         .unwrap();
     assert_eq!(read_copy.return_type, TypeId::INT);
 
+    compile(
+        "fn main(): int {\n\
+            let x: int = 1\n\
+            let null_first: bln = null < x.adr && (null) <= x.adr && { null } < x.adr\n\
+            let null_last: bln = x.adr > null && x.adr >= (null) && x.adr < { null }\n\
+            0\n\
+         }",
+    )
+    .unwrap();
+
     for (name, src, expected) in [
         (
             "compare_struct_refs_by_value_rejected",
@@ -335,31 +345,6 @@ fn main(): int {
             "ref_if_without_else_in_return",
             "fn f(ref a: int): ref int { if a > 0 { ret a } }\nfn main(): int { 0 }",
             "expected `ref int`, found `[]`",
-        ),
-        (
-            "adr_lt_null",
-            "fn main(): int { let x: int = 1\n let b: bln = x.adr < null\n 0 }",
-            "cannot infer type of `null`",
-        ),
-        (
-            "adr_le_null",
-            "fn main(): int { let x: int = 1\n let b: bln = x.adr <= null\n 0 }",
-            "cannot infer type of `null`",
-        ),
-        (
-            "adr_gt_null",
-            "fn main(): int { let x: int = 1\n let b: bln = x.adr > null\n 0 }",
-            "cannot infer type of `null`",
-        ),
-        (
-            "adr_ge_null",
-            "fn main(): int { let x: int = 1\n let b: bln = x.adr >= null\n 0 }",
-            "cannot infer type of `null`",
-        ),
-        (
-            "null_lt_adr",
-            "fn main(): int { let x: int = 1\n let b: bln = null < x.adr\n 0 }",
-            "cannot infer type of `null`",
         ),
         (
             "null_add_int",
