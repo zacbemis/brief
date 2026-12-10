@@ -1,3 +1,6 @@
+// Build: brief docs/examples/showcase.brf std/str.brf -o showcase
+use std.Str
+
 type Point [
     x: int
     y: int
@@ -63,8 +66,8 @@ fn main(): int {
     let hi: int = 4
     pick_max(lo, hi) += 2
 
-    let label: str = "brief"
-    let ok: bln = label == "brief" && 'b' != 'B' && @convert(int, 1.9) == 1
+    let label: Str = "brief"
+    let ok: bln = label.eq("brief") && 'b' != 'B' && @convert(int, 1.9) == 1
 
     if ok {
         d + list_sum + triple_sum + hi

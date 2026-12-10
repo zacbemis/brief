@@ -1,8 +1,8 @@
 use std::path::Path;
 
+use crate::harness::{STR_SOURCE, compile_sources_and_run, compile_sources_expect_err};
 #[cfg(unix)]
 use crate::harness::{compile_source_expect_signal, compile_sources_expect_signal};
-use crate::harness::{compile_sources_and_run, compile_sources_expect_err};
 
 const VEC_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/vec.brf");
 const MEMORY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/memory.brf");
@@ -15,6 +15,15 @@ fn vec_sources() -> [&'static Path; 2] {
 fn run(name: &str, source: &str) {
     assert_eq!(
         compile_sources_and_run(name, source, &vec_sources()),
+        0,
+        "{name}"
+    );
+}
+
+fn run_with_str(name: &str, source: &str) {
+    let [vec, memory] = vec_sources();
+    assert_eq!(
+        compile_sources_and_run(name, source, &[vec, memory, Path::new(STR_SOURCE)]),
         0,
         "{name}"
     );
@@ -358,12 +367,13 @@ fn main(): int {
 
 #[test]
 fn supports_structs_and_strings() {
-    run(
+    run_with_str(
         "std_vec_struct_and_str",
         r#"
 type Point[x: int, y: int]
 mod Points = std.Vec(Point)
-use std.Vec(str) as Strings
+use std.Str
+use std.Vec(Str) as Strings
 
 fn main(): int {
     let points: Points.t = Points.with_capacity(1)
@@ -387,11 +397,11 @@ fn main(): int {
     Strings.insert(strings, 1, "middle")
     let copy: Strings.t = Strings.clone(strings)
     Strings.reverse(copy)
-    if Strings.first(copy) != "end" || Strings.at(copy, 1) != "middle" { ret 4 }
-    if Strings.last(copy) != "start" || Strings.first(strings) != "start" { ret 5 }
+    if !Strings.first(copy).eq("end") || !Strings.at(copy, 1).eq("middle") { ret 4 }
+    if !Strings.last(copy).eq("start") || !Strings.first(strings).eq("start") { ret 5 }
     Strings.last(copy) = "changed"
-    if Strings.remove(copy, 1) != "middle" || Strings.last(copy) != "changed" { ret 6 }
-    if Strings.take(strings) != "end" || Strings.last(strings) != "middle" { ret 7 }
+    if !Strings.remove(copy, 1).eq("middle") || !Strings.last(copy).eq("changed") { ret 6 }
+    if !Strings.take(strings).eq("end") || !Strings.last(strings).eq("middle") { ret 7 }
     Strings.free(copy)
     Strings.free(strings)
     0
@@ -493,10 +503,11 @@ fn main(): int {
 
 #[test]
 fn copies_structs_and_strings_and_preserves_receiver_places() {
-    run(
+    run_with_str(
         "std_list_aggregate_methods",
         r#"
 use std.Vec
+use std.Str
 
 mod Geo {
     type t [ x: int, y: int ]
@@ -533,10 +544,10 @@ fn main(): int {
     let Shadow: int = 21
     if Shadow.double() != 42 || (5 + 1).double() != 12 { ret 3 }
 
-    let s: str = "original"
-    let strings: Vec(str) = [s, { s = "changed"
+    let s: Str = "original"
+    let strings: Vec(Str) = [s, { s = "changed"
         s }, "last"]
-    if strings.at(0) != "original" || strings.at(1) != "changed" || strings.at(2) != "last" { ret 4 }
+    if !strings.at(0).eq("original") || !strings.at(1).eq("changed") || !strings.at(2).eq("last") { ret 4 }
     strings.free()
     v.free()
     0

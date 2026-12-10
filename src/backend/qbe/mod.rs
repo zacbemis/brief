@@ -1,6 +1,5 @@
 mod driver;
 mod inst;
-mod runtime;
 mod types;
 
 use std::fmt::Write as _;
@@ -8,7 +7,6 @@ use std::fmt::Write as _;
 use crate::backend::qbe::inst::{
     emit_alloc, emit_block_label, emit_func_symbol, emit_inst, emit_value,
 };
-use crate::backend::qbe::runtime::STR_EQ_HELPER;
 use crate::backend::qbe::types::{emit_struct_type, qbe_abi_type, qbe_store_op};
 use crate::ir::{IrProgram, IrTerminator, IrValue};
 use crate::types::Type;
@@ -19,10 +17,6 @@ pub fn emit(program: &IrProgram) -> String {
     let mut out = String::with_capacity(program.functions.len() * 256 + 128);
 
     let mut emitted_header = false;
-    if program.uses_str {
-        out.push_str("type :str = { l, l }\n");
-        emitted_header = true;
-    }
     for &ty_id in program.types.struct_order() {
         let Type::Struct(st) = program.types.get(ty_id) else {
             continue;
@@ -41,16 +35,10 @@ pub fn emit(program: &IrProgram) -> String {
         out.push('\n');
     }
 
-    if program.uses_str_eq {
-        out.push_str(STR_EQ_HELPER);
-        out.push('\n');
-    }
-
     for (idx, func) in program.functions.iter().enumerate() {
         if idx > 0 {
             out.push('\n');
         }
-        let mut aux_counter = 0u32;
         let linkage = if func.is_exported { "export " } else { "" };
         if program.types.is_zero_sized(func.return_type) {
             let _ = write!(out, "{linkage}function $");
@@ -99,7 +87,6 @@ pub fn emit(program: &IrProgram) -> String {
                     &program.extern_functions,
                     &program.functions,
                     inst,
-                    &mut aux_counter,
                 );
             }
             match block.terminator {

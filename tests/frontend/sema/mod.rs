@@ -6,6 +6,7 @@ mod modules;
 mod multifile;
 mod param_modules;
 mod pointers;
+mod str_literals;
 mod structs;
 mod types_and_ops;
 

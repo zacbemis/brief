@@ -1,11 +1,15 @@
-use crate::harness::{compile_source_and_run, compile_source_expect_signal};
+use crate::harness::{
+    compile_source_and_run, compile_source_expect_signal, compile_with_str_and_run,
+};
 
 #[test]
 fn size_and_align_types_expressions_and_unevaluated_operands() {
     assert_eq!(
-        compile_source_and_run(
+        compile_with_str_and_run(
             "builtins_size_and_align",
             "\
+use std.Str
+
 type Empty []
 type S3 [ byt, byt, byt ]
 type Padded [ a: byt, b: int, c: byt ]
@@ -36,10 +40,10 @@ fn main(): int {
     if @size(lng) != 8 || @align(lng) != 8 { ret 9 }
     if @size(ulng) != 8 || @align(ulng) != 8 { ret 10 }
     if @size(dbl) != 8 || @align(dbl) != 8 { ret 11 }
-    if @size(str) != 16 || @align(str) != 8 { ret 12 }
     if @size([]) != 0 || @align([]) != 1 { ret 13 }
 
     // Reference types and struct layouts (empty, unpadded, padded, module-qualified).
+    if @size(Str) != 16 || @align(Str) != 8 { ret 12 }
     if @size(ref byt) != 8 || @align(ref byt) != 8 { ret 14 }
     if @size(ref Geo.Point) != 8 || @align(ref Geo.Point) != 8 { ret 15 }
     if @size(Empty) != 0 || @align(Empty) != 1 { ret 16 }
@@ -56,7 +60,7 @@ fn main(): int {
     if @size(rp) != 8 || @align(rp) != 4 { ret 22 }
     if @size(rp.adr) != 8 || @align(rp.adr) != 8 { ret 23 }
     if @size(p.x) != 4 || @size(s3.0) != 1 { ret 24 }
-    if @size(1 + 2) != 4 || @size(1.5) != 8 || @size(\"abc\") != 16 { ret 25 }
+    if @size(1 + 2) != 4 || @size(1.5) != 8 || @size(Str.empty()) != 16 { ret 25 }
 
     // Operands of `@size` / `@align` are strictly unevaluated (no side effects).
     let hits: int = 0
@@ -196,9 +200,11 @@ fn main(): int {
 #[test]
 fn stack_allocates_static_buffers() {
     assert_eq!(
-        compile_source_and_run(
+        compile_with_str_and_run(
             "stack_static",
             r#"
+use std.Str
+
 type Point[x: int, y: int]
 
 fn fill(ref p: Point, x: int, y: int) {
@@ -210,13 +216,13 @@ fn main(): int {
     ref bytes: byt = @stack(byt, 5)
     ref doubles: dbl = @stack(dbl, 2)
     ref points: Point = @stack(Point, 2)
-    ref strings: str = @stack(str, 2)
+    ref strings: Str = @stack(Str, 2)
 
     ref last_int: int = ints.adr + 2
     ref last_byte: byt = bytes.adr + 4
     ref last_double: dbl = doubles.adr + 1
     ref last_point: Point = points.adr + 1
-    ref last_string: str = strings.adr + 1
+    ref last_string: Str = strings.adr + 1
 
     ints = 12
     last_int = 42
@@ -232,7 +238,7 @@ fn main(): int {
     if ints != 12 || last_int != 42 || bytes != 3 || last_byte != 200 { ret 1 }
     if doubles != 1.5 || last_double != 3.25 { ret 2 }
     if points.x != 1 || points.y != 2 || last_point.x != 30 || last_point.y != 40 { ret 3 }
-    if strings != "first" || last_string != "last" { ret 4 }
+    if !strings.eq("first") || !last_string.eq("last") { ret 4 }
     if @stack(int, 0) != null { ret 5 }
     if @size(@stack(int, 16)) != 8 || @align(@stack(byt, 2147483632)) != 8 { ret 6 }
     0

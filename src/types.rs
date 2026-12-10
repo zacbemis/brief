@@ -16,9 +16,8 @@ impl TypeId {
     pub const FLT: Self = Self(8);
     pub const DBL: Self = Self(9);
     pub const CHR: Self = Self(10);
-    pub const STR: Self = Self(11);
-    pub const UNIT: Self = Self(12);
-    pub const NEVER: Self = Self(13);
+    pub const UNIT: Self = Self(11);
+    pub const NEVER: Self = Self(12);
 
     pub fn new(index: u32) -> Self {
         Self(index)
@@ -112,7 +111,6 @@ pub enum Type {
     Flt,
     Dbl,
     Chr,
-    Str,
     Unit,
     Never,
     Struct(StructType),
@@ -127,7 +125,6 @@ impl Type {
             Type::Sht | Type::Usht => 2,
             Type::Int | Type::Uint | Type::Flt | Type::Chr => 4,
             Type::Lng | Type::Ulng | Type::Dbl | Type::Ref(_) | Type::Adr(_) => 8,
-            Type::Str => 16,
             Type::Unit | Type::Never => 0,
             Type::Struct(st) => st.size,
         }
@@ -138,7 +135,7 @@ impl Type {
             Type::Byt | Type::Bln | Type::Unit | Type::Never => 1,
             Type::Sht | Type::Usht => 2,
             Type::Int | Type::Uint | Type::Flt | Type::Chr => 4,
-            Type::Lng | Type::Ulng | Type::Dbl | Type::Str | Type::Ref(_) | Type::Adr(_) => 8,
+            Type::Lng | Type::Ulng | Type::Dbl | Type::Ref(_) | Type::Adr(_) => 8,
             Type::Struct(st) => st.align,
         }
     }
@@ -148,7 +145,7 @@ impl Type {
     }
 
     pub fn is_aggregate(&self) -> bool {
-        matches!(self, Type::Str | Type::Struct(_)) && self.size() > 0
+        matches!(self, Type::Struct(st) if st.size > 0)
     }
 
     pub fn is_struct(&self) -> bool {
@@ -217,7 +214,6 @@ impl fmt::Display for Type {
             Type::Flt => f.write_str("flt"),
             Type::Dbl => f.write_str("dbl"),
             Type::Chr => f.write_str("chr"),
-            Type::Str => f.write_str("str"),
             Type::Unit => f.write_str("[]"),
             Type::Never => f.write_str("never"),
             Type::Struct(st) => f.write_str(&st.name),
@@ -251,7 +247,6 @@ impl TypeTable {
                 Type::Flt,
                 Type::Dbl,
                 Type::Chr,
-                Type::Str,
                 Type::Unit,
                 Type::Never,
             ],
@@ -372,7 +367,6 @@ impl TypeTable {
             "flt" => Some(TypeId::FLT),
             "dbl" => Some(TypeId::DBL),
             "chr" => Some(TypeId::CHR),
-            "str" => Some(TypeId::STR),
             "[]" => Some(TypeId::UNIT),
             _ => None,
         }
@@ -404,7 +398,6 @@ mod tests {
             (TypeId::FLT, Type::Flt),
             (TypeId::DBL, Type::Dbl),
             (TypeId::CHR, Type::Chr),
-            (TypeId::STR, Type::Str),
             (TypeId::UNIT, Type::Unit),
             (TypeId::NEVER, Type::Never),
         ];

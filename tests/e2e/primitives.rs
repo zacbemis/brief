@@ -1,6 +1,6 @@
-use crate::harness::compile_source_and_run;
 #[cfg(unix)]
 use crate::harness::compile_source_expect_signal;
+use crate::harness::{compile_source_and_run, compile_with_str_and_run};
 
 #[test]
 fn integer_widths_boundaries_wrapping_and_signedness() {
@@ -230,62 +230,46 @@ fn main(): int {
 }
 
 #[test]
-fn string_literals_equality_utf8_embedded_nul_mutation_and_abi() {
+fn string_aggregate_copy_and_call_abi() {
     assert_eq!(
-        compile_source_and_run(
+        compile_with_str_and_run(
             "prim_str_comprehensive",
             "\
-fn id_str(s: str): str {
-    let copy: str = s
+use std.Str
+
+fn id_str(s: Str): Str {
+    let copy: Str = s
     s = \"mutated_param\"
     copy
 }
 
-fn pick_str(flag: bln, a: str, b: str): str {
+fn pick_str(flag: bln, a: Str, b: Str): Str {
     if flag { a } else { b }
 }
 
-fn many_str_args(a: str, b: str, c: str, d: str, e: str): bln {
-    a == \"one\" && b == \"two\" && c == \"three\" && d == \"four\" && e == \"five\"
+fn many_str_args(a: Str, b: Str, c: Str, d: Str, e: Str): bln {
+    a.eq(\"one\") && b.eq(\"two\") && c.eq(\"three\") && d.eq(\"four\") && e.eq(\"five\")
 }
 
 fn main(): int {
     let ok: int = 0
 
-    let empty: str = \"\"
-    let hello: str = \"hello\"
-    let utf8: str = \"café 🚀\"
-    if empty == \"\" && empty != hello && hello == \"hello\" && utf8 == \"café \\u{1F680}\" {
+    let orig: Str = \"keep\"
+    let ret_val: Str = id_str(orig)
+    if orig.eq(\"keep\") && ret_val.eq(\"keep\") {
         ok += 1
     }
 
-    if \"ab\" != \"abc\" && \"abc\" != \"ab\" && \"abc\" != \"abd\" && \"\" != \"a\" {
-        ok += 1
-    }
-
-    let n1: str = \"a\\0b\"
-    let n2: str = \"a\\0c\"
-    let n3: str = \"a\\0b\"
-    if n1 == n3 && n1 != n2 && n1 != \"a\" {
-        ok += 1
-    }
-
-    let orig: str = \"keep\"
-    let ret_val: str = id_str(orig)
-    if orig == \"keep\" && ret_val == \"keep\" {
-        ok += 1
-    }
-
-    let cur: str = \"first\"
+    let cur: Str = \"first\"
     cur = pick_str(false, cur, \"second\")
-    if cur == \"second\" { ok += 1 }
+    if cur.eq(\"second\") { ok += 1 }
 
-    let s: str = \"before\"
-    let same: bln = s == {
+    let s: Str = \"before\"
+    let same: bln = s.eq({
         s = \"after\"
         \"before\"
-    }
-    if same && s == \"after\" { ok += 1 }
+    })
+    if same && s.eq(\"after\") { ok += 1 }
 
     if many_str_args(\"one\", \"two\", \"three\", \"four\", \"five\") {
         ok += 1
@@ -298,7 +282,7 @@ fn main(): int {
 }
 "
         ),
-        8
+        5
     );
 }
 
@@ -624,20 +608,22 @@ fn main(): int {
 #[test]
 fn ieee754_signed_zero_double_rounding_ultof_sticky_bit_and_qbe_stoui_range() {
     assert_eq!(
-        compile_source_and_run(
+        compile_with_str_and_run(
             "prim_ieee754_and_qbe_known_edge_cases",
             "\
+use std.Str
+
 fn swap_str_coalesce(flag: bln): bln {
-    let a: str = \"alpha\"
-    let b: str = \"beta\"
-    let c: str = \"gamma\"
+    let a: Str = \"alpha\"
+    let b: Str = \"beta\"
+    let c: Str = \"gamma\"
     if flag {
-        let tmp: str = a
+        let tmp: Str = a
         a = b
         b = c
         c = tmp
     }
-    a == \"beta\" && b == \"gamma\" && c == \"alpha\"
+    a.eq(\"beta\") && b.eq(\"gamma\") && c.eq(\"alpha\")
 }
 
 fn main(): int {
@@ -710,10 +696,12 @@ fn main(): int {
 #[test]
 fn str_recursion_loops_diverging_if_short_circuit_and_abi_sixth_arg_spill() {
     assert_eq!(
-        compile_source_and_run(
+        compile_with_str_and_run(
             "prim_str_advanced_edge_cases",
             "\
-fn countdown_str(n: int): str {
+use std.Str
+
+fn countdown_str(n: int): Str {
     if n <= 0 {
         \"done\"
     } else {
@@ -721,8 +709,8 @@ fn countdown_str(n: int): str {
     }
 }
 
-fn spill_sixth_str(a: int, b: int, c: int, d: int, e: int, s: str, g: int): int {
-    if a == 1 && b == 2 && c == 3 && d == 4 && e == 5 && s == \"sixth_arg\" && g == 7 {
+fn spill_sixth_str(a: int, b: int, c: int, d: int, e: int, s: Str, g: int): int {
+    if a == 1 && b == 2 && c == 3 && d == 4 && e == 5 && s.eq(\"sixth_arg\") && g == 7 {
         1
     } else {
         0
@@ -730,20 +718,20 @@ fn spill_sixth_str(a: int, b: int, c: int, d: int, e: int, s: str, g: int): int 
 }
 
 fn diverging_if_str(flag: bln): int {
-    let s: str = if flag {
+    let s: Str = if flag {
         ret 42
     } else {
         \"kept\"
     }
-    if s == \"kept\" { 1 } else { 0 }
+    if s.eq(\"kept\") { 1 } else { 0 }
 }
 
 fn main(): int {
     let ok: int = 0
 
-    if countdown_str(25) == \"done\" { ok += 1 }
+    if countdown_str(25).eq(\"done\") { ok += 1 }
 
-    let cur: str = \"init\"
+    let cur: Str = \"init\"
     for i: int in 0..1000 {
         if i % 2 == 0 {
             cur = \"even\"
@@ -751,21 +739,21 @@ fn main(): int {
             cur = \"odd\"
         }
     }
-    if cur == \"odd\" { ok += 1 }
+    if cur.eq(\"odd\") { ok += 1 }
 
     ok += spill_sixth_str(1, 2, 3, 4, 5, \"sixth_arg\", 7)
 
     if diverging_if_str(true) == 42 && diverging_if_str(false) == 1 { ok += 1 }
 
     let side: int = 0
-    let sc1: bln = false && ({ side += 1\n \"a\" } == \"a\")
-    let sc2: bln = true || ({ side += 1\n \"a\" } == \"a\")
+    let sc1: bln = false && Str.eq({ side += 1\n \"a\" }, \"a\")
+    let sc2: bln = true || Str.eq({ side += 1\n \"a\" }, \"a\")
     if !sc1 && sc2 && side == 0 { ok += 1 }
 
-    let bs: str = \"\\\\\"
-    let end_bs: str = \"a\\\\\"
-    let quoted: str = \"\\\"hi\\\"\"
-    if bs != \"\" && end_bs != \"a\" && quoted == \"\\\"hi\\\"\" { ok += 1 }
+    let bs: Str = \"\\\\\"
+    let end_bs: Str = \"a\\\\\"
+    let quoted: Str = \"\\\"hi\\\"\"
+    if !bs.eq(\"\") && !end_bs.eq(\"a\") && quoted.eq(\"\\\"hi\\\"\") { ok += 1 }
 
     ok
 }

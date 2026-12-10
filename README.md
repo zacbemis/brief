@@ -19,7 +19,7 @@ cargo build --release
 Compile and run a Brief program:
 
 ```sh
-cargo run -- docs/examples/showcase.brf -o showcase
+cargo run -- docs/examples/showcase.brf std/str.brf -o showcase
 ./showcase
 echo $?
 ```
@@ -27,13 +27,13 @@ echo $?
 Emit QBE IL instead of linking an executable:
 
 ```sh
-cargo run -- docs/examples/showcase.brf --emit-qbe
+cargo run -- docs/examples/showcase.brf std/str.brf --emit-qbe
 ```
 
 CLI syntax:
 
 ```text
-usage: brief <input.brf> [-o <output>] [--emit-qbe]
+usage: brief <input.brf>... [-o <output>] [--emit-qbe]
 ```
 
 ## Example
@@ -66,6 +66,10 @@ More examples live in [`docs/examples/`](docs/examples/).
 
 ## Standard library
 
+Pass `std/str.brf` when using `std.Str`, a borrowed UTF-8 string view.
+String literals require an expected type, for example `let label: std.Str = "brief"`.
+`std.Str.from` validates runtime bytes; the caller must keep the backing bytes alive and unchanged.
+
 Pass the memory module explicitly when building: `brief build main.brf std/memory.brf`.
 Use `use std.memory` (or `use std.memory as mem`) to access `alloc`,
 `alloc_zeroed`, `alloc_array`, `alloc_aligned`, `realloc`, `realloc_array`, and `free`.
@@ -76,7 +80,7 @@ pointer until a nonzero reallocation succeeds.
 
 ## Currently Implemented
 
-- **Primitives**: `byt`, `bln`, `sht`, `usht`, `int`, `uint`, `lng`, `ulng`, `flt`, `dbl`, `chr`, `str`, and unit `[]`, with checked explicit conversions
+- **Primitives**: `byt`, `bln`, `sht`, `usht`, `int`, `uint`, `lng`, `ulng`, `flt`, `dbl`, `chr`, and unit `[]`, with checked explicit conversions
 - **Control flow**: expression-oriented `if`/`else`, `for` loops (infinite, conditional, bound `for i: T in a..b` / `..=`, and anonymous `for a..b` / `..=`), `break`, `cont`, and `ret`
 - **Functions**: explicit return types (omitted defaults to `[]`), direct and mutual recursion
 - **Records & references**: value-semantic `type` structs, `ref` pointers with `.adr` rebinding/arithmetic, and bootstrap `null`

@@ -342,14 +342,14 @@ fn never_propagation_and_dead_break() {
     // Ill-typed operations combined with diverging `never` operands must still be rejected.
     for (name, src, expected) in [
         (
-            "never_plus_str",
-            "fn main(): int { let x: str = { ret 0 } + \"a\"\n 0 }",
-            "expected numeric type, found `str`",
+            "never_plus_chr",
+            "fn main(): int { let x: chr = { ret 0 } + 'a'\n 0 }",
+            "expected numeric type, found `chr`",
         ),
         (
-            "str_plus_never",
-            "fn main(): int { let x: str = \"a\" + { ret 0 }\n 0 }",
-            "expected numeric type, found `str`",
+            "chr_plus_never",
+            "fn main(): int { let x: chr = 'a' + { ret 0 }\n 0 }",
+            "expected numeric type, found `chr`",
         ),
         (
             "bool_rem_never",
@@ -362,9 +362,9 @@ fn never_propagation_and_dead_break() {
             "operator `%` requires integer type, found `bln`",
         ),
         (
-            "never_lt_str",
-            "fn main(): int { let b: bln = { ret 0 } < \"a\"\n 0 }",
-            "cannot order values of type `str`",
+            "never_lt_bool",
+            "fn main(): int { let b: bln = { ret 0 } < true\n 0 }",
+            "cannot order values of type `bln`",
         ),
         (
             "unit_plus_never",

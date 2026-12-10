@@ -366,26 +366,6 @@ type Point [ x: int, y: int ]
             "cannot define function with type name `Box`",
         ),
         (
-            "extern_str_param",
-            "extern fn puts(s: str): int\nfn main(): int { 0 }",
-            "type `str` is not allowed in `extern` function signatures",
-        ),
-        (
-            "extern_str_return",
-            "extern fn get(): str\nfn main(): int { 0 }",
-            "type `str` is not allowed in `extern` function signatures",
-        ),
-        (
-            "extern_ref_str_param",
-            "extern fn puts(ref s: str): int\nfn main(): int { 0 }",
-            "type `ref str` is not allowed in `extern` function signatures",
-        ),
-        (
-            "extern_ref_str_return",
-            "extern fn get(): ref str\nfn main(): int { 0 }",
-            "type `ref str` is not allowed in `extern` function signatures",
-        ),
-        (
             "extern_unit_param",
             "extern fn foo(u: [])\nfn main(): int { 0 }",
             "zero-sized type `[]` is not allowed as an `extern` parameter",

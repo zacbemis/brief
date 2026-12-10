@@ -1735,21 +1735,8 @@ impl<'a> Checker<'a> {
             | Type::Ulng
             | Type::Flt
             | Type::Dbl
-            | Type::Chr => Ok(()),
-            Type::Ref(inner) => {
-                if *inner == TypeId::STR {
-                    Err(CompileError::new(
-                        "type `ref str` is not allowed in `extern` function signatures",
-                        span,
-                    ))
-                } else {
-                    Ok(())
-                }
-            }
-            Type::Str => Err(CompileError::new(
-                "type `str` is not allowed in `extern` function signatures",
-                span,
-            )),
+            | Type::Chr
+            | Type::Ref(_) => Ok(()),
             Type::Unit => Err(CompileError::new(
                 "zero-sized type `[]` is not allowed as an `extern` parameter",
                 span,
@@ -1788,21 +1775,8 @@ impl<'a> Checker<'a> {
             | Type::Flt
             | Type::Dbl
             | Type::Chr
-            | Type::Unit => Ok(()),
-            Type::Ref(inner) => {
-                if *inner == TypeId::STR {
-                    Err(CompileError::new(
-                        "type `ref str` is not allowed in `extern` function signatures",
-                        span,
-                    ))
-                } else {
-                    Ok(())
-                }
-            }
-            Type::Str => Err(CompileError::new(
-                "type `str` is not allowed in `extern` function signatures",
-                span,
-            )),
+            | Type::Unit
+            | Type::Ref(_) => Ok(()),
             Type::Struct(st) if st.size == 0 => Err(CompileError::new(
                 format!(
                     "zero-sized type `{}` is not allowed in `extern` function signatures",

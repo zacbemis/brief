@@ -1,4 +1,4 @@
-use crate::harness::compile_source_and_run;
+use crate::harness::{compile_source_and_run, compile_with_str_and_run};
 
 #[test]
 fn base_pointer_example_and_pick_return_ref() {
@@ -278,11 +278,13 @@ fn main(): int {
 #[test]
 fn refs_to_structs_strings_and_control_flow() {
     // Aggregate auto-deref, value copying vs ref mutation, self-swap through ref,
-    // `str` ref aliasing safety, and `if` expressions producing refs and addresses.
+    // `Str` ref aliasing safety, and `if` expressions producing refs and addresses.
     assert_eq!(
-        compile_source_and_run(
+        compile_with_str_and_run(
             "ptr_structs_str_and_control_flow",
             "\
+use std.Str
+
 type Point [ x: int, y: int ]
 
 fn take_two(a: Point, b: Point): int {
@@ -303,14 +305,14 @@ fn main(): int {
     })
     // alias_pt = 20 * 10 + 5 = 205; p is Point[5, 3]
 
-    // Ref to str: comparison, mutation, and aliasing safety
-    let s: str = \"hello\"
-    ref rs: str = s
-    let alias_str: bln = rs == {
+    // Ref to Str: comparison, mutation, and aliasing safety
+    let s: Str = \"hello\"
+    ref rs: Str = s
+    let alias_str: bln = rs.eq({
         rs = \"world\"
         \"hello\"
-    }
-    let str_ok: bln = alias_str && s == \"world\" && rs == \"world\"
+    })
+    let str_ok: bln = alias_str && s.eq(\"world\") && rs.eq(\"world\")
 
     // `if` producing `ref` and `adr` (including `null` branch)
     let a: int = 10
@@ -338,9 +340,11 @@ fn main(): int {
 #[test]
 fn refs_across_all_primitive_types() {
     assert_eq!(
-        compile_source_and_run(
+        compile_with_str_and_run(
             "ptr_all_primitives",
             "\
+use std.Str
+
 fn main(): int {
     // Subword wrapping through refs
     let b: byt = 250
@@ -394,10 +398,10 @@ fn main(): int {
     rc = '✓'
 
     // Strings: content equality vs address identity
-    let s1: str = \"same\"
-    let s2: str = \"same\"
-    ref rstr: str = s1
-    let str_ok: bln = s1 == s2 && s1.adr != s2.adr && rstr.adr == s1.adr && rstr == s2
+    let s1: Str = \"same\"
+    let s2: Str = \"same\"
+    ref rstr: Str = s1
+    let str_ok: bln = s1.eq(s2) && s1.adr != s2.adr && rstr.adr == s1.adr && rstr.eq(s2)
 
     if b_ok && s_ok && us_ok && flag_ok && i == 12 && ui == 25 && l == 10000000005 && ul == 19999999995 && f == 3.0 && d == 4.0 && c_was_rocket && c == '✓' && str_ok {
         42
@@ -602,9 +606,11 @@ fn main(): int {
 #[test]
 fn ref_control_flow_divergence_and_comments() {
     assert_eq!(
-        compile_source_and_run(
+        compile_with_str_and_run(
             "ptr_control_flow_diverge_comments",
             "\
+use std.Str
+
 type Point [ x: int, y: int ]
 
 fn bump(ref n: int) {
@@ -686,12 +692,12 @@ fn main(): int {
     let copy_ok: bln = copied == 20 && orig == 99
 
     // Comments with URLs and multi-line struct literal with negative field
-    let url: str = \"http://example.com//v1\" // trailing comment
+    let url: Str = \"http://example.com//v1\" // trailing comment
     let pt: Point = Point[
         10 // x field
         -2 // negative y field, not subtraction
     ]
-    let comment_ok: bln = url == \"http://example.com//v1\" && pt.x == 10 && pt.y == -2
+    let comment_ok: bln = url.eq(\"http://example.com//v1\") && pt.x == 10 && pt.y == -2
 
     let div_sum: int = diverge_ref_init() + diverge_ref_arg() + diverge_adr_rebind() + diverge_adr_arith() + diverge_ref_assign() + diverge_ref_if_no_else()
     // 10 + 11 + 12 + 13 + 14 + 15 = 75

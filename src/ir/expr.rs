@@ -10,7 +10,7 @@ const MAX_STACK_ALLOC_BYTES: u64 = 2_147_483_631;
 
 impl FunctionLowerer<'_> {
     /// Lowers an expression when no subsequent evaluation can mutate an aggregate local
-    /// before the returned value is consumed (e.g. `ret x`, rhs of `==`, direct store, field base).
+    /// before the returned value is consumed (e.g. `ret x`, direct store, field base).
     pub(super) fn lower_expr_no_alias(&mut self, expr: &TypedExpr) -> IrValue {
         if self.is_terminated() {
             return dummy_value(expr.ty);
@@ -39,15 +39,20 @@ impl FunctionLowerer<'_> {
             },
             TypedExprKind::BoolLit(v) => IrValue::ConstBool(*v),
             TypedExprKind::CharLit(v) => IrValue::ConstChar(*v),
-            TypedExprKind::StrLit(s) => {
-                let string_id = self.intern_string(s);
-                let slot = self.alloc_local(TypeId::STR);
-                self.push_inst(IrInst::InitStr {
-                    addr: IrValue::LocalAddr(slot),
-                    string_id,
-                    len: s.len() as u64,
-                });
-                IrValue::LocalAddr(slot)
+            TypedExprKind::StrLit { value, from_callee } => {
+                let string_id = self.intern_string(value);
+                let ref_byt = self
+                    .types
+                    .lookup_ref(TypeId::BYT)
+                    .expect("string literal constructor takes ref byt");
+                self.emit_call(
+                    *from_callee,
+                    expr.ty,
+                    vec![
+                        (ref_byt, IrValue::StringAddr(string_id)),
+                        (TypeId::ULNG, IrValue::ConstInt(value.len() as i128)),
+                    ],
+                )
             }
             TypedExprKind::UnitLit => IrValue::Unit,
             TypedExprKind::NullLit => IrValue::ConstInt(0),
@@ -183,36 +188,6 @@ impl FunctionLowerer<'_> {
                 }
             }
             TypedExprKind::Binary { op, lhs, rhs } => {
-                if lhs.ty == TypeId::STR {
-                    let lhs_val = if is_pure_str_operand(rhs) {
-                        self.lower_expr_no_alias(lhs)
-                    } else {
-                        self.lower_expr(lhs)
-                    };
-                    if self.is_terminated() {
-                        return dummy_value(expr.ty);
-                    }
-                    let rhs_val = self.lower_expr_no_alias(rhs);
-                    if self.is_terminated() {
-                        return dummy_value(expr.ty);
-                    }
-                    let negate = match op {
-                        TypedBinaryOp::Eq => false,
-                        TypedBinaryOp::Ne => true,
-                        _ => unreachable!("unsupported binary op on `str`"),
-                    };
-                    *self.uses_str = true;
-                    *self.uses_str_eq = true;
-                    let dst = self.alloc_temp();
-                    self.push_inst(IrInst::StrEq {
-                        dst,
-                        lhs: lhs_val,
-                        rhs: rhs_val,
-                        negate,
-                    });
-                    return IrValue::Temp(dst);
-                }
-
                 let lhs_val = self.lower_expr(lhs);
                 if self.is_terminated() {
                     return dummy_value(expr.ty);
@@ -685,14 +660,5 @@ impl FunctionLowerer<'_> {
             rhs,
         });
         self.normalize_subword(IrValue::Temp(dst), ty)
-    }
-}
-
-fn is_pure_str_operand(expr: &TypedExpr) -> bool {
-    match &expr.kind {
-        TypedExprKind::StrLit(_) | TypedExprKind::Local(_) => true,
-        TypedExprKind::FieldAccess { target, .. } => is_pure_str_operand(target),
-        TypedExprKind::Deref(inner) | TypedExprKind::CastPtr(inner) => is_pure_str_operand(inner),
-        _ => false,
     }
 }

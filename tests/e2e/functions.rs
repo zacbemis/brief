@@ -1,4 +1,6 @@
-use crate::harness::{compile_source_and_run, compile_with_c_helper_and_run};
+use crate::harness::{
+    compile_source_and_run, compile_with_c_helper_and_run, compile_with_str_and_run,
+};
 
 #[test]
 fn calls_arities_abi_spilling_and_pass_by_value() {
@@ -253,9 +255,11 @@ fn main(): int {
 #[test]
 fn symbol_isolation_from_libc_qbe_and_runtime() {
     assert_eq!(
-        compile_source_and_run(
+        compile_with_str_and_run(
             "fn_symbol_isolation",
             "\
+use std.Str
+
 fn exit(x: int): int { x + 1 }
 fn abs(x: int): int { -x }
 fn puts(x: int): int { x * 2 }
@@ -273,7 +277,7 @@ fn rdi(rsi: int): int { rsi + 1 }
 fn loadw(int: int): int { int + 1 }
 fn str0(): int { 10 }
 fn __brief_str_0(): int { 20 }
-fn __brief_rt_str_eq(): int { 12 }
+fn str(): int { 12 }
 
 fn fn_1(let_1: int, _: int): int {
     let __: int = let_1 + _
@@ -281,13 +285,13 @@ fn fn_1(let_1: int, _: int): int {
 }
 
 fn main(): int {
-    let s: str = \"hello\"
-    if !(s == \"hello\" && s != \"world\") { ret 1 }
+    let s: Str = \"hello\"
+    if !s.eq(\"hello\") || s.eq(\"world\") { ret 1 }
     let sum: int = exit(1) + abs(-2) + puts(3) + malloc(1) + printf(1) +
         div(10, 2) + rem(7, 4) + jmp(1) + call(1) + start(1) +
         alloc4(1) + _start(1) + rax(1) + rdi(1) + loadw(1)
     if sum != 43 { ret 2 }
-    if str0() + __brief_str_0() + __brief_rt_str_eq() != 42 { ret 3 }
+    if str0() + __brief_str_0() + str() != 42 { ret 3 }
     if fn_1(10, 20) != 31 { ret 4 }
     0
 }

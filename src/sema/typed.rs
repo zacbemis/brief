@@ -144,7 +144,10 @@ pub enum TypedExprKind {
     IntLit(i128),
     FloatLit(u64),
     CharLit(u32),
-    StrLit(String),
+    StrLit {
+        value: String,
+        from_callee: Callee,
+    },
     BoolLit(bool),
     UnitLit,
     NullLit,

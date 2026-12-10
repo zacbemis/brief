@@ -184,17 +184,6 @@ impl FunctionLowerer<'_> {
             return;
         }
 
-        if value.ty == TypeId::STR
-            && let TypedExprKind::StrLit(s) = &value.kind
-        {
-            let string_id = self.intern_string(s);
-            self.push_inst(IrInst::InitStr {
-                addr: dst_addr,
-                string_id,
-                len: s.len() as u64,
-            });
-            return;
-        }
         if let TypedExprKind::StructLit { ty, fields } = &value.kind {
             self.lower_struct_lit_into_addr(*ty, fields, dst_addr);
             return;

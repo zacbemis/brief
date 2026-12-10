@@ -1,8 +1,8 @@
 use std::path::Path;
 
+use crate::harness::{STR_SOURCE, compile_sources_and_run, compile_sources_expect_err};
 #[cfg(unix)]
 use crate::harness::{compile_source_expect_signal, compile_sources_expect_signal};
-use crate::harness::{compile_sources_and_run, compile_sources_expect_err};
 
 const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
 const MEMORY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/memory.brf");
@@ -128,12 +128,14 @@ fn main(): int {
 
 #[test]
 fn supports_structs_and_strings() {
-    run(
-        "std_arr_struct_and_str",
-        r#"
+    assert_eq!(
+        compile_sources_and_run(
+            "std_arr_struct_and_str",
+            r#"
 type Point[x: int, y: int]
 use std.Arr(Point) as Points
-mod StrArr = std.Arr(str)
+use std.Str
+mod StrArr = std.Arr(Str)
 
 fn main(): int {
     let points: Points.t = Points.from(@stack(Point, 2), 2)
@@ -145,18 +147,21 @@ fn main(): int {
     ref last: Point = Points.last(points)
     if first.x != 15 || first.y != 42 || last.x != 10 || last.y != 20 { ret 1 }
 
-    let strings: StrArr.t = StrArr.from(@stack(str, 3), 3)
+    let strings: StrArr.t = StrArr.from(@stack(Str, 3), 3)
     StrArr.fill(strings, "middle")
     StrArr.first(strings) = "start"
     StrArr.last(strings) = "end"
-    let copy: StrArr.t = StrArr.from(@stack(str, 3), 3)
+    let copy: StrArr.t = StrArr.from(@stack(Str, 3), 3)
     StrArr.copy_from(copy, strings)
     StrArr.reverse(copy)
-    if StrArr.first(copy) != "end" || StrArr.at(copy, 1) != "middle" { ret 2 }
-    if StrArr.last(copy) != "start" || StrArr.first(strings) != "start" { ret 3 }
+    if !StrArr.first(copy).eq("end") || !StrArr.at(copy, 1).eq("middle") { ret 2 }
+    if !StrArr.last(copy).eq("start") || !StrArr.first(strings).eq("start") { ret 3 }
     0
 }
 "#,
+            &[Path::new(ARR_SOURCE), Path::new(STR_SOURCE)],
+        ),
+        0
     );
 }
 

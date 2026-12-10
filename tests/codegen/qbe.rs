@@ -3,6 +3,15 @@ use std::path::Path;
 use brief::diag::SourceMap;
 use brief::{compile_sources_to_qbe, compile_to_qbe};
 
+const STR_SOURCE: &str = include_str!("../../std/str.brf");
+
+fn compile_with_str_to_qbe(path: &str, source: &str) -> String {
+    let mut sources = SourceMap::new();
+    sources.add_file(path, source);
+    sources.add_file("std/str.brf", STR_SOURCE);
+    compile_sources_to_qbe(&sources).unwrap()
+}
+
 #[test]
 fn emits_core_ir_structure() {
     let qbe = compile_to_qbe(
@@ -105,36 +114,42 @@ fn main(): int {
 
 #[test]
 fn emits_primitive_widths_floats_conversions_and_strings() {
-    let qbe = compile_to_qbe(
-        Path::new("primitives.brf"),
+    let qbe = compile_with_str_to_qbe(
+        "primitives.brf",
         "\
-fn mix(a: byt, b: sht, c: usht, d: uint, e: lng, f: ulng, g: flt, h: dbl, s: str): str {
+use std.Str
+
+fn mix(a: byt, b: sht, c: usht, d: uint, e: lng, f: ulng, g: flt, h: dbl, s: Str): Str {
     let x: byt = a + 1
     let y: ulng = f / 2
     let z: dbl = @convert(dbl, g) + h
     let n: int = @convert(int, z)
-    let ok: bln = s == \"hi\" && x > 0 && y >= 0 && n == 0 && b < 0 && c > 0 && d > 0 && e < 0
+    let ok: bln = s.eq(\"hi\") && x > 0 && y >= 0 && n == 0 && b < 0 && c > 0 && d > 0 && e < 0
     if ok { s } else { \"hi\" }
 }
 
 fn main(): int {
-    let s: str = mix(1, -1, 1, 1, -1, 4, 1.5, 2.5, \"hi\")
-    if s == \"hi\" { 0 } else { 1 }
+    let s: Str = mix(1, -1, 1, 1, -1, 4, 1.5, 2.5, \"hi\")
+    if s.eq(\"hi\") { 0 } else { 1 }
 }
 ",
-    )
-    .unwrap();
-    assert!(qbe.contains("type :str = { l, l }\n"), "qbe:\n{qbe}");
+    );
+    assert!(
+        qbe.contains("type :__brief_mty_3std_3Str_1t = { l, l }\n"),
+        "qbe:\n{qbe}"
+    );
     assert!(
         qbe.contains("data $__brief_str_0 = align 1 { b \"hi\", b 0 }\n"),
         "qbe:\n{qbe}"
     );
     // String literal "hi" should be deduplicated into a single $__brief_str_0 symbol.
     assert!(!qbe.contains("$__brief_str_1"), "qbe:\n{qbe}");
-    // String equality uses a single shared runtime helper rather than inlining loops.
-    assert_eq!(qbe.matches("function w $__brief_rt_str_eq").count(), 1);
     assert!(
-        qbe.contains("function :str $__brief_fn_mix(ub %p0, sh %p1, uh %p2, w %p3, l %p4, l %p5, s %p6, d %p7, :str %p8)"),
+        qbe.contains("call $__brief_mfn_3std_3Str_8from_str(l $__brief_str_0, l 2)"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("function :__brief_mty_3std_3Str_1t $__brief_fn_mix(ub %p0, sh %p1, uh %p2, w %p3, l %p4, l %p5, s %p6, d %p7, :__brief_mty_3std_3Str_1t %p8)"),
         "qbe:\n{qbe}"
     );
     assert!(qbe.contains("extub"), "qbe:\n{qbe}");
@@ -145,37 +160,34 @@ fn main(): int {
 }
 
 #[test]
-fn isolates_user_symbols_from_internal_str_symbols_and_avoids_redundant_str_slots() {
-    let qbe = compile_to_qbe(
-        Path::new("sym.brf"),
+fn escapes_string_data_and_avoids_redundant_aggregate_slots() {
+    let qbe = compile_with_str_to_qbe(
+        "strings.brf",
         "\
-fn str0(): str {
-    let s: str = \"hi\\n\\\"\\\\\"
+use std.Str
+
+fn str0(): Str {
+    let s: Str = \"hi\\n\\\"\\\\\"
     s
 }
 
 fn main(): int {
-    let a: str = str0()
-    let b: str = a
-    if b == \"hi\\n\\\"\\\\\" { 0 } else { 1 }
+    let a: Str = str0()
+    let b: Str = a
+    if b.eq(\"hi\\n\\\"\\\\\") { 0 } else { 1 }
 }
 ",
-    )
-    .unwrap();
+    );
     assert!(
         qbe.contains("data $__brief_str_0 = align 1 { b \"hi\", b 10, b \"\\\"\\\\\", b 0 }\n"),
         "qbe:\n{qbe}"
     );
-    assert!(
-        qbe.contains("function :str $__brief_fn_str0()"),
-        "qbe:\n{qbe}"
-    );
-    // `let s: str = "..."` + tail `s` should need only a single `%l0` slot in `str0`.
+    // `let s: Str = "..."` + tail `s` should need only a single `%l0` slot in `str0`.
     let str0_fn = qbe
-        .split("function :str $__brief_fn_str0()")
+        .split("function :__brief_mty_3std_3Str_1t $__brief_fn_str0()")
         .nth(1)
         .unwrap()
-        .split("export function w $main()")
+        .split("\n}\n")
         .next()
         .unwrap();
     assert_eq!(str0_fn.matches("alloc8 16").count(), 1, "str0:\n{str0_fn}");
@@ -183,13 +195,13 @@ fn main(): int {
 
 #[test]
 fn emits_struct_types_topologically_and_direct_construction() {
-    let qbe = compile_to_qbe(
-        Path::new("structs.brf"),
+    let qbe = compile_with_str_to_qbe(
+        "structs.brf",
         "\
 type Rect[
     tl: Point
     br: Point
-    label: str
+    label: std.Str
     u: []
 ]
 type Point[x: int, y: int]
@@ -209,17 +221,18 @@ fn main(): int {
     sum(p)
 }
 ",
-    )
-    .unwrap();
+    );
 
-    // `:str`, `:__brief_ty_Point`, and `:__brief_ty_Rect` emitted in dependency order;
+    // `std.Str`, `Point`, and `Rect` are emitted in dependency order;
     // zero-sized `Empty` and `u: []` omitted from QBE aggregate definitions.
-    let str_pos = qbe.find("type :str = { l, l }\n").expect("str type");
+    let str_pos = qbe
+        .find("type :__brief_mty_3std_3Str_1t = { l, l }\n")
+        .expect("Str type");
     let point_pos = qbe
         .find("type :__brief_ty_Point = { w, w }\n")
         .expect("Point type");
     let rect_pos = qbe
-        .find("type :__brief_ty_Rect = { :__brief_ty_Point, :__brief_ty_Point, :str }\n")
+        .find("type :__brief_ty_Rect = { :__brief_ty_Point, :__brief_ty_Point, :__brief_mty_3std_3Str_1t }\n")
         .expect("Rect type");
     assert!(str_pos < rect_pos && point_pos < rect_pos, "qbe:\n{qbe}");
     assert!(!qbe.contains(":__brief_ty_Empty"), "qbe:\n{qbe}");
@@ -462,8 +475,8 @@ fn main(): int {
 
 #[test]
 fn emits_compiler_builtins_cleanly() {
-    let qbe = compile_to_qbe(
-        Path::new("builtins.brf"),
+    let qbe = compile_with_str_to_qbe(
+        "builtins.brf",
         "\
 type Padded [
     a: byt
@@ -478,7 +491,7 @@ fn never_called(): int { 99 }
 fn main(): int {
     let s: ulng = @size(Padded)
     let a: ulng = @align(Padded)
-    let u: ulng = @size({ never_called() }) + @size(\"never_interned\")
+    let u: ulng = @size({ never_called() }) + @size({ let text: std.Str = \"never_interned\"\n text })
     ref mem: byt = malloc(s)
     if mem.adr == null {
         @trap()
@@ -490,10 +503,9 @@ fn main(): int {
     res
 }
 ",
-    )
-    .unwrap();
+    );
 
-    // `@size(Padded)` = 16, `@align(Padded)` = 8, `@size(never_called())` = 4, `@size(str)` = 16.
+    // `@size(Padded)` = 16, `@align(Padded)` = 8, `@size(never_called())` = 4, `@size(Str)` = 16.
     assert!(qbe.contains("storel 16, %l0\n"), "qbe:\n{qbe}");
     assert!(qbe.contains("storel 8, %l1\n"), "qbe:\n{qbe}");
     assert!(qbe.contains("add 4, 16\n"), "qbe:\n{qbe}");
@@ -504,6 +516,10 @@ fn main(): int {
         "qbe:\n{qbe}"
     );
     assert!(!qbe.contains("never_interned"), "qbe:\n{qbe}");
+    assert!(
+        !qbe.contains("call $__brief_mfn_3std_3Str_8from_str("),
+        "qbe:\n{qbe}"
+    );
 
     // `@trap()` lowers to QBE `hlt`.
     assert!(qbe.contains("    hlt\n"), "qbe:\n{qbe}");
@@ -576,7 +592,7 @@ fn emits_multifile_program_with_merged_modules_and_shared_strings() {
         "main.brf",
         "\
 fn main(): int {
-    let same: bln = Std.Io.greeting() == \"hello\"
+    let same: bln = Std.Io.greeting().eq(\"hello\")
     if same {
         Std.Math.add(20, 22)
     } else {
@@ -600,11 +616,12 @@ mod Std {
         "\
 mod Std {
     mod Io {
-        fn greeting(): str { \"hello\" }
+        fn greeting(): std.Str { \"hello\" }
     }
 }
 ",
     );
+    sources.add_file("std/str.brf", STR_SOURCE);
 
     let qbe = compile_sources_to_qbe(&sources).unwrap();
     assert!(qbe.contains("export function w $main()"), "qbe:\n{qbe}");
@@ -613,7 +630,7 @@ mod Std {
         "qbe:\n{qbe}"
     );
     assert!(
-        qbe.contains("function :str $__brief_mfn_3Std_2Io_8greeting()"),
+        qbe.contains("function :__brief_mty_3std_3Str_1t $__brief_mfn_3Std_2Io_8greeting()"),
         "qbe:\n{qbe}"
     );
     // Identical string literal across files is interned once.

@@ -68,7 +68,6 @@ fn qbe_struct_field_type(ty: &Type) -> Cow<'static, str> {
         Type::Lng | Type::Ulng | Type::Ref(_) | Type::Adr(_) => Cow::Borrowed("l"),
         Type::Flt => Cow::Borrowed("s"),
         Type::Dbl => Cow::Borrowed("d"),
-        Type::Str => Cow::Borrowed(":str"),
         Type::Struct(st) => Cow::Owned(qbe_struct_name(&st.name)),
         Type::Unit | Type::Never => unreachable!("zero-sized field skipped before QBE emission"),
     }
@@ -82,7 +81,6 @@ pub(super) fn qbe_base_type(types: &TypeTable, id: TypeId) -> Cow<'static, str> 
         Type::Lng | Type::Ulng | Type::Ref(_) | Type::Adr(_) => Cow::Borrowed("l"),
         Type::Flt => Cow::Borrowed("s"),
         Type::Dbl => Cow::Borrowed("d"),
-        Type::Str => Cow::Borrowed(":str"),
         Type::Struct(st) if st.size > 0 => Cow::Owned(qbe_struct_name(&st.name)),
         Type::Unit | Type::Never | Type::Struct(_) => {
             unreachable!("zero-sized type has no QBE representation")
@@ -99,7 +97,6 @@ pub(super) fn qbe_abi_type(types: &TypeTable, id: TypeId) -> Cow<'static, str> {
         Type::Lng | Type::Ulng | Type::Ref(_) | Type::Adr(_) => Cow::Borrowed("l"),
         Type::Flt => Cow::Borrowed("s"),
         Type::Dbl => Cow::Borrowed("d"),
-        Type::Str => Cow::Borrowed(":str"),
         Type::Struct(st) if st.size > 0 => Cow::Owned(qbe_struct_name(&st.name)),
         Type::Unit | Type::Never | Type::Struct(_) => {
             unreachable!("zero-sized type has no QBE representation")
@@ -116,7 +113,7 @@ pub(super) fn qbe_load_op(types: &TypeTable, id: TypeId) -> &'static str {
         Type::Lng | Type::Ulng | Type::Ref(_) | Type::Adr(_) => "loadl",
         Type::Flt => "loads",
         Type::Dbl => "loadd",
-        Type::Str | Type::Struct(_) | Type::Unit | Type::Never => {
+        Type::Struct(_) | Type::Unit | Type::Never => {
             unreachable!("aggregate or zero-sized type cannot use scalar load")
         }
     }
@@ -130,7 +127,7 @@ pub(super) fn qbe_store_op(types: &TypeTable, id: TypeId) -> &'static str {
         Type::Lng | Type::Ulng | Type::Ref(_) | Type::Adr(_) => "storel",
         Type::Flt => "stores",
         Type::Dbl => "stored",
-        Type::Str | Type::Struct(_) | Type::Unit | Type::Never => {
+        Type::Struct(_) | Type::Unit | Type::Never => {
             unreachable!("aggregate or zero-sized type cannot use scalar store")
         }
     }

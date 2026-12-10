@@ -590,17 +590,17 @@ fn parses_full_operator_precedence_ladder_and_overrides() {
 }
 
 #[test]
-fn parses_primitive_types_literals_and_conversions() {
+fn parses_primitive_types_and_string_literals() {
     let program = parse_source(
         "\
 fn take_all(
     a: byt, b: bln, c: sht, d: usht,
     e: int, f: uint, g: lng, h: ulng,
-    i: flt, j: dbl, k: chr, l: str
-): str {
+    i: flt, j: dbl, k: chr, l: std.Str
+): std.Str {
     let x: flt = -1.5e2
     let c1: chr = 'é'
-    let s1: str = \"hello\"
+    let s1: std.Str = \"hello\"
     let n: lng = lng(e)
     for k2: byt in 0..=10 { }
     s1
@@ -613,11 +613,17 @@ fn take_all(
     assert_eq!(
         param_types,
         vec![
-            "byt", "bln", "sht", "usht", "int", "uint", "lng", "ulng", "flt", "dbl", "chr", "str"
+            "byt", "bln", "sht", "usht", "int", "uint", "lng", "ulng", "flt", "dbl", "chr",
+            "std.Str"
         ]
     );
-    assert_eq!(func.return_type.as_ref().unwrap().ty.display_name(), "str");
+    assert_eq!(
+        func.return_type.as_ref().unwrap().ty.display_name(),
+        "std.Str"
+    );
     assert_eq!(func.body.stmts.len(), 5);
+    assert!(matches!(&func.body.stmts[2], Stmt::Let { value, .. }
+        if matches!(&value.kind, ExprKind::StrLit(text) if text == "hello")));
     assert!(matches!(
         func.body.tail.as_deref().unwrap().kind,
         ExprKind::Ident(ref name) if name == "s1"

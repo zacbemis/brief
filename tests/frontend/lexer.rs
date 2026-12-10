@@ -655,7 +655,7 @@ fn lexes_line_comment_edge_cases() {
     // `//` inside string literals must not start a comment; quotes, escapes, unicode,
     // and `/*` inside comments must be ignored cleanly.
     let src = "\
-let url: str = \"http://example.com//path\" // \" ' \\ 🚀 /* */
+let url: Str = \"http://example.com//path\" // \" ' \\ 🚀 /* */
 /// doc-style
 //// quadruple
 //
@@ -668,7 +668,7 @@ let x: int = 1 // trailing comment\r\n+ 2 // eof no newline";
             TokenKind::Let,
             TokenKind::Ident("url".to_string()),
             TokenKind::Colon,
-            TokenKind::Ident("str".to_string()),
+            TokenKind::Ident("Str".to_string()),
             TokenKind::Eq,
             TokenKind::StrLit("http://example.com//path".to_string()),
             TokenKind::Let,

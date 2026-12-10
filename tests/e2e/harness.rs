@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static TEST_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+pub const STR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/str.brf");
+
 fn unique_temp_stem(prefix: &str, name: &str) -> String {
     let pid = std::process::id();
     let seq = TEST_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -50,6 +52,10 @@ fn compile_and_run_status(name: &str, source: &str, extra_sources: &[&Path]) -> 
 
 pub fn compile_source_and_run(name: &str, source: &str) -> i32 {
     compile_sources_and_run(name, source, &[])
+}
+
+pub fn compile_with_str_and_run(name: &str, source: &str) -> i32 {
+    compile_sources_and_run(name, source, &[Path::new(STR_SOURCE)])
 }
 
 pub fn compile_sources_and_run(name: &str, source: &str, extra_sources: &[&Path]) -> i32 {

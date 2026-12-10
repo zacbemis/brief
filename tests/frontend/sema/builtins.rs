@@ -46,9 +46,9 @@ fn main(): int {
     // `@size` and `@align` on types, unit, `ref T`, module-qualified types, and expressions.
     let s_prim: ulng = @size(byt) + @size(bln) + @size(sht) + @size(usht)
         + @size(int) + @size(uint) + @size(lng) + @size(ulng)
-        + @size(flt) + @size(dbl) + @size(chr) + @size(str) + @size([])
+        + @size(flt) + @size(dbl) + @size(chr) + @size([])
     let a_prim: ulng = @align(byt) + @align(sht) + @align(int) + @align(lng)
-        + @align(str) + @align([])
+        + @align([])
     let s_types: ulng = @size(Empty) + @align(Empty) + @size(Pair) + @align(Pair)
         + @size(Geo.Point) + @align(Geo.Point)
         + @size(ref int) + @align(ref Geo.Point)
@@ -58,7 +58,7 @@ fn main(): int {
     let pair: Pair = Pair[1, 2]
     let s_exprs: ulng = @size(p) + @size(rp) + @size(rp.adr) + @size(p.x)
         + @size(pair.0) + @size(pair.1) + @size(1 + 2) + @size(1.5)
-        + @size('a') + @size(true) + @size(\"hi\") + @align(p) + @align(pair.1)
+        + @size('a') + @size(true) + @align(p) + @align(pair.1)
         + @size({ let tmp: lng = 1\n tmp })
 
     // Local variable shadowing a type/module name resolves as expression in `@size`,
@@ -76,7 +76,6 @@ fn main(): int {
     let c6: dbl = @convert(dbl, c5)
     let c7: int = @convert(int, c6)
     let c8: bln = @convert(bln, true)
-    let c9: str = @convert(str, \"ok\")
     let c10: Geo.Point = @convert(Geo.Point, p)
     let c11: [] = @convert([], [])
     c11
@@ -94,7 +93,7 @@ fn main(): int {
     pt2
 
     // `@trap()` as statement, `if` branch, `let`, `ref`, and operand.
-    if !c8 || c9 != \"ok\" || !pt_cond || !pt_same {
+    if !c8 || !pt_cond || !pt_same {
         @trap()
     }
     let chosen: int = if true { shadow_conv } else { @trap() }
@@ -476,7 +475,7 @@ fn main(): int {
     ref bytes: byt = @cast(byt, @stack(Geo.Point, 4))
     ref cells: Cell(int).t = @stack(Cell(int).t, 2)
     let size: ulng = @size(@stack(int, n))
-    let align: ulng = @align(@stack(str, n))
+    let align: ulng = @align(@stack(Geo.Point, n))
     let empty: bln = @stack(int, n) == null
     Cell(int).check(n)
     0

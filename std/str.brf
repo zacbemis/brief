@@ -1,0 +1,194 @@
+mod std {
+    mod Str {
+        // A borrowed UTF-8 view. The backing bytes must remain alive and unchanged.
+        // Empty views always have a null data address.
+        type t [
+            ref data: byt
+            length: ulng
+        ]
+
+        fn empty(): t {
+            t[null, 0]
+        }
+
+        fn from_str(ref data: byt, length: ulng): t {
+            if length == 0 {
+                ret empty()
+            }
+            if data.adr == null {
+                @trap()
+            }
+            t[data, length]
+        }
+
+        fn from(ref data: byt, length: ulng): t {
+            if length == 0 {
+                ret empty()
+            }
+            if data.adr == null {
+                @trap()
+            }
+            let i: ulng = 0
+            for i < length {
+                let lead: byt = read_byte(data, i)
+                let width: ulng = sequence_width(lead)
+                if width > length - i {
+                    @trap()
+                }
+                if width > 1 {
+                    let second: byt = read_byte(data, i + 1)
+                    // RFC 3629 limits the second byte at the edges of the scalar ranges.
+                    if !is_continuation(second)
+                        || (lead == 224 && second < 160)
+                        || (lead == 237 && second >= 160)
+                        || (lead == 240 && second < 144)
+                        || (lead == 244 && second >= 144) {
+                        @trap()
+                    }
+                    for j: ulng in 2..width {
+                        if !is_continuation(read_byte(data, i + j)) {
+                            @trap()
+                        }
+                    }
+                }
+                i += width
+            }
+            t[data, length]
+        }
+
+        fn len(self: t): ulng {
+            self.length
+        }
+
+        fn is_empty(self: t): bln {
+            self.length == 0
+        }
+
+        fn byte_at(self: t, index: ulng): byt {
+            if index >= self.length {
+                @trap()
+            }
+            read_byte(self.data, index)
+        }
+
+        fn count(self: t): ulng {
+            let scalars: ulng = 0
+            for i: ulng in 0..self.length {
+                if !is_continuation(byte_at(self, i)) {
+                    scalars += 1
+                }
+            }
+            scalars
+        }
+
+        fn at(self: t, index: ulng): chr {
+            let offset: ulng = 0
+            let scalar: ulng = 0
+            for offset < self.length {
+                let lead: byt = byte_at(self, offset)
+                let width: ulng = sequence_width(lead)
+                if scalar == index {
+                    if width == 1 {
+                        ret @convert(chr, @convert(uint, lead))
+                    }
+                    // Strip the lead prefix, then accumulate each 6-bit payload.
+                    let base: uint = if width == 2 { 192 } else {
+                        if width == 3 { 224 } else { 240 }
+                    }
+                    let code: uint = @convert(uint, lead) - base
+                    for j: ulng in 1..width {
+                        code = code * 64 + (@convert(uint, byte_at(self, offset + j)) - 128)
+                    }
+                    ret @convert(chr, code)
+                }
+                offset += width
+                scalar += 1
+            }
+            @trap()
+        }
+
+        fn slice(self: t, start: ulng, end: ulng): t {
+            if start > end || end > self.length {
+                @trap()
+            }
+            if (start < self.length && is_continuation(byte_at(self, start)))
+                || (end < self.length && is_continuation(byte_at(self, end))) {
+                @trap()
+            }
+            if start == end {
+                ret empty()
+            }
+            t[self.data.adr + start, end - start]
+        }
+
+        fn eq(self: t, other: t): bln {
+            if self.length != other.length {
+                ret false
+            }
+            self.data.adr == other.data.adr || matches_at(self, 0, other)
+        }
+
+        fn cmp(self: t, other: t): int {
+            let common: ulng = if self.length < other.length { self.length } else { other.length }
+            for i: ulng in 0..common {
+                let a: byt = byte_at(self, i)
+                let b: byt = byte_at(other, i)
+                if a < b {
+                    ret -1
+                }
+                if a > b {
+                    ret 1
+                }
+            }
+            if self.length < other.length {
+                ret -1
+            }
+            if self.length > other.length {
+                ret 1
+            }
+            0
+        }
+
+        fn starts_with(self: t, prefix: t): bln {
+            prefix.length <= self.length && matches_at(self, 0, prefix)
+        }
+
+        fn ends_with(self: t, suffix: t): bln {
+            suffix.length <= self.length && matches_at(self, self.length - suffix.length, suffix)
+        }
+
+        fn matches_at(self: t, offset: ulng, other: t): bln {
+            for i: ulng in 0..other.length {
+                if byte_at(self, offset + i) != byte_at(other, i) {
+                    ret false
+                }
+            }
+            true
+        }
+
+        fn is_continuation(b: byt): bln {
+            b >= 128 && b < 192
+        }
+
+        fn read_byte(ref data: byt, index: ulng): byt {
+            ref byte: byt = data.adr + index
+            byte
+        }
+
+        fn sequence_width(lead: byt): ulng {
+            if lead < 128 {
+                ret 1
+            }
+            if lead >= 194 && lead <= 223 {
+                ret 2
+            }
+            if lead >= 224 && lead <= 239 {
+                ret 3
+            }
+            if lead >= 240 && lead <= 244 {
+                ret 4
+            }
+            @trap()
+        }
+    }
+}

@@ -14,7 +14,7 @@ const LOOPS_SOURCE: &str = "fn main(): int {\n    let sum: int = 0\n    for i: i
 const STRUCTS_MODS_SOURCE: &str = "\
 mod geom {
     type Vec2 [ x: int, y: int ]
-    type Rect [ tl: Vec2, br: Vec2, label: str ]
+    type Rect [ tl: Vec2, br: Vec2, label: int ]
 
     fn make(x: int, y: int): Vec2 {
         Vec2[x, y]
@@ -36,7 +36,7 @@ fn main(): int {
     let a: g.Vec2 = g.make(1, 2)
     let b: g.Vec2 = g.make(10, 20)
     g.shift(a, 2, 3)
-    let r: g.Rect = g.Rect[a, b, \"box\"]
+    let r: g.Rect = g.Rect[a, b, 1]
     g.area(r)
 }
 ";

@@ -31,10 +31,29 @@ impl Checker<'_> {
                 kind: TypedExprKind::CharLit(*value as u32),
                 ty: TypeId::CHR,
             }),
-            ExprKind::StrLit(value) => Ok(TypedExpr {
-                kind: TypedExprKind::StrLit(value.clone()),
-                ty: TypeId::STR,
-            }),
+            ExprKind::StrLit(value) => {
+                let target_ty = expected.ok_or_else(|| {
+                    CompileError::new("cannot infer type for string literal", expr.span)
+                })?;
+                let from_callee =
+                    self.try_resolve_str_literal_ctor(target_ty)
+                        .ok_or_else(|| {
+                            CompileError::new(
+                                format!(
+                                    "type `{}` cannot be constructed from a string literal",
+                                    self.types.display(target_ty)
+                                ),
+                                expr.span,
+                            )
+                        })?;
+                Ok(TypedExpr {
+                    kind: TypedExprKind::StrLit {
+                        value: value.clone(),
+                        from_callee,
+                    },
+                    ty: target_ty,
+                })
+            }
             ExprKind::BoolLit(value) => Ok(TypedExpr {
                 kind: TypedExprKind::BoolLit(*value),
                 ty: TypeId::BLN,
@@ -150,6 +169,16 @@ impl Checker<'_> {
             Some(DeclItem::Func(callee)) => Some(*callee),
             _ => None,
         }
+    }
+
+    fn try_resolve_str_literal_ctor(&self, target_ty: TypeId) -> Option<Callee> {
+        let callee = self.owned_function(target_ty, "from_str")?;
+        let sig = self.callee_sig(callee);
+        let [(_, data), (_, TypeId::ULNG)] = sig.params.as_slice() else {
+            return None;
+        };
+        (self.types.as_ref(*data) == Some(TypeId::BYT) && sig.return_type == target_ty)
+            .then_some(callee)
     }
 
     fn try_resolve_list_literal_ctor(&self, target_ty: TypeId) -> Option<(TypeId, Callee)> {

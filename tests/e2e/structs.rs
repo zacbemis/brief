@@ -1,4 +1,4 @@
-use crate::harness::compile_source_and_run;
+use crate::harness::{compile_source_and_run, compile_with_str_and_run};
 
 #[test]
 fn base_examples_construct_pass_return_and_access_fields() {
@@ -159,9 +159,11 @@ fn main(): int {
 fn all_primitive_fields_padding_and_abi_sizes() {
     // Small structs (1, 3, 4, 8, 16 bytes) and large structs (>16 bytes) passed & returned by value.
     assert_eq!(
-        compile_source_and_run(
+        compile_with_str_and_run(
             "struct_abi_small_odd_float_and_large",
             "\
+use std.Str
+
 type S1[a: byt]
 type S3[a: byt, b: byt, c: byt]
 type SBH[a: byt, b: sht]
@@ -179,7 +181,7 @@ type SBig[
     f: flt
     d: dbl
     c: chr
-    name: str
+    name: Str
 ]
 
 fn fwd1(v: S1): S1 { v }
@@ -210,10 +212,10 @@ fn main(): int {
         \"brief\"
     ])
 
-    let alias_ok: bln = big.name == {
+    let alias_ok: bln = big.name.eq({
         big.name = \"updated\"
         \"brief\"
-    }
+    })
     let big_ok: bln = big.b == 2
         && big.ok
         && big.s == -3
@@ -226,7 +228,7 @@ fn main(): int {
         && big.d == 2.5
         && big.c == 'A'
         && alias_ok
-        && big.name == \"updated\"
+        && big.name.eq(\"updated\")
 
     if !big_ok {
         ret 1

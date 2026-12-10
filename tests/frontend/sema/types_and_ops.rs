@@ -227,7 +227,6 @@ fn checks_all_primitive_types_literals_and_conversions() {
         "\
 fn default_dbl(): dbl { 1.5 }
 fn default_chr(): chr { 'A' }
-fn default_str(): str { \"hi\" }
 fn infer_from_rhs(x: lng): lng { 1 + x }
 fn infer_if_branch(c: bln, x: flt): flt { if c { 1.5 } else { x } }
 fn infer_else_if_chain(c1: bln, c2: bln, x: lng): lng { if c1 { 1 } else if c2 { 2 } else { x } }
@@ -253,11 +252,9 @@ fn main(): int {
     let j_sub: dbl = 5e-324
     let j_under: dbl = 1e-400
     let k: chr = @convert(chr, '🚀')
-    let l: str = @convert(str, \"hello\")
     let b_id: bln = @convert(bln, b)
     let d2: dbl = default_dbl()
     let k2: chr = default_chr()
-    let l2: str = default_str()
     let g2: lng = infer_from_rhs(@convert(lng, 5000000000)) + infer_else_if_chain(b_id, false, @convert(lng, 3))
     let g3: lng = (1 + 2) + g2
     let i2: flt = (1.0 + 0.5) * infer_if_branch(b, @convert(flt, 2.5))
@@ -267,18 +264,17 @@ fn main(): int {
     let u2: ulng = @convert(ulng, 18446744073709551615)
     for idx: byt in 0..=10 { }
     for idx2: ulng in 0..5 { }
-    @convert(int, a) + @convert(int, c) + @convert(int, d) + e + @convert(int, f) + @convert(int, g) + @convert(int, h) + @convert(int, h2) + @convert(int, i) + @convert(int, i_sub) + @convert(int, i_under) + @convert(int, j) + @convert(int, j_sub) + @convert(int, j_under) + @convert(int, d2) + @convert(int, g3) + @convert(int, i2) + @convert(int, u) + @convert(int, @convert(uint, k2)) + @convert(int, @convert(uint, k3)) + @convert(int, u2) + if l == l2 { 1 } else { 0 }
+    @convert(int, a) + @convert(int, c) + @convert(int, d) + e + @convert(int, f) + @convert(int, g) + @convert(int, h) + @convert(int, h2) + @convert(int, i) + @convert(int, i_sub) + @convert(int, i_under) + @convert(int, j) + @convert(int, j_sub) + @convert(int, j_under) + @convert(int, d2) + @convert(int, g3) + @convert(int, i2) + @convert(int, u) + @convert(int, @convert(uint, k2)) + @convert(int, @convert(uint, k3)) + @convert(int, u2)
 }
 ",
     )
     .unwrap();
     assert_eq!(typed.functions[0].return_type, TypeId::DBL);
     assert_eq!(typed.functions[1].return_type, TypeId::CHR);
-    assert_eq!(typed.functions[2].return_type, TypeId::STR);
-    assert_eq!(typed.functions[3].return_type, TypeId::LNG);
-    assert_eq!(typed.functions[4].return_type, TypeId::FLT);
-    assert_eq!(typed.functions[5].return_type, TypeId::LNG);
-    assert_eq!(typed.functions[6].return_type, TypeId::ULNG);
+    assert_eq!(typed.functions[2].return_type, TypeId::LNG);
+    assert_eq!(typed.functions[3].return_type, TypeId::FLT);
+    assert_eq!(typed.functions[4].return_type, TypeId::LNG);
+    assert_eq!(typed.functions[5].return_type, TypeId::ULNG);
 }
 
 #[test]
@@ -360,19 +356,9 @@ fn rejects_invalid_primitive_operations_literals_and_conversions() {
             "expected `int`, found `dbl`",
         ),
         (
-            "order_str",
-            "fn main(): int { \"a\" < \"b\"\n 0 }",
-            "cannot order values of type `str`",
-        ),
-        (
             "arith_chr",
             "fn main(): int { 'a' + 'b'\n 0 }",
             "expected numeric type, found `chr`",
-        ),
-        (
-            "arith_str",
-            "fn main(): int { \"a\" + \"b\"\n 0 }",
-            "expected numeric type, found `str`",
         ),
         (
             "range_flt",
@@ -388,11 +374,6 @@ fn rejects_invalid_primitive_operations_literals_and_conversions() {
             "fn_named_byt",
             "fn byt(): int { 0 }\nfn main(): int { 0 }",
             "cannot define function with primitive type name `byt`",
-        ),
-        (
-            "fn_named_str",
-            "fn str(): int { 0 }\nfn main(): int { 0 }",
-            "cannot define function with primitive type name `str`",
         ),
         (
             "call_primitive_int",
@@ -423,16 +404,6 @@ fn rejects_invalid_primitive_operations_literals_and_conversions() {
             "conv_int_from_bln",
             "fn main(): int { @convert(int, true) }",
             "cannot convert `bln` to `int`",
-        ),
-        (
-            "conv_str_from_int",
-            "fn main(): int { @convert(str, 1)\n 0 }",
-            "cannot convert `int` to `str`",
-        ),
-        (
-            "conv_int_from_str",
-            "fn main(): int { @convert(int, \"1\") }",
-            "cannot convert `str` to `int`",
         ),
         (
             "conv_chr_from_int",
@@ -510,18 +481,13 @@ fn rejects_invalid_primitive_operations_literals_and_conversions() {
             "`main` function must return `int`, got `chr`",
         ),
         (
-            "main_returns_str",
-            "fn main(): str { \"a\" }",
-            "`main` function must return `int`, got `str`",
-        ),
-        (
             "utf8_char_col_accuracy",
             "fn main(): int { let c: chr = '🚀'\n let x: int = \"café 🚀\" + 1\n x }",
-            "test.brf:2:15: error: expected numeric type, found `str`",
+            "test.brf:2:15: error: type `int` cannot be constructed from a string literal",
         ),
         (
             "utf8_after_multibyte_col_accuracy",
-            "fn main(): int { let s: str = \"café 🚀\"\n let x: int = '🚀' == 1\n x }",
+            "fn main(): int { let s: chr = 'é'\n let x: int = '🚀' == 1\n x }",
             "test.brf:2:22: error: expected `chr`, found `int`",
         ),
     ] {

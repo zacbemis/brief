@@ -14,7 +14,8 @@ type Aligned[a: byt, b: sht, c: lng, d: byt]
 type Empty[]
 type WrapUnit[u: []]
 type HasUnit[a: int, u: [], b: int]
-type WithStr[flag: bln, name: str, count: int]
+mod Str { type t [ ref data: byt, length: ulng ] }
+type WithStr[flag: bln, name: Str, count: int]
 
 fn main(): int {
     let p: Point = Point[1, 2]

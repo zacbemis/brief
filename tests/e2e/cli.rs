@@ -1,7 +1,7 @@
 use std::fs;
 use std::process::Command;
 
-use crate::harness::{compile_source_and_run, compile_source_expect_err};
+use crate::harness::{compile_source_expect_err, compile_with_str_and_run};
 
 #[test]
 fn cli_flags_errors_and_large_piped_qbe() {
@@ -52,14 +52,14 @@ fn cli_flags_errors_and_large_piped_qbe() {
     );
 
     // Large program (>128 KB QBE IL) exercises piped `qbe` -> `cc` streaming without pipe deadlock.
-    let mut big = String::from("fn main(): int {\n    let acc: int = 0\n");
-    for i in 0..300 {
+    let mut big = String::from("use std.Str\nfn main(): int {\n    let acc: int = 0\n");
+    for i in 0..600 {
         big.push_str(&format!(
-            "    if \"str_literal_payload_{i:04}\" == \"str_literal_payload_{i:04}\" {{ acc += 1 }}\n"
+            "    if Str.eq(\"str_literal_payload_{i:04}\", \"str_literal_payload_{i:04}\") {{ acc += 1 }}\n"
         ));
     }
-    big.push_str("    acc % 100\n}\n");
-    assert_eq!(compile_source_and_run("large_piped_qbe_il", &big), 0);
+    big.push_str("    if acc == 600 { 0 } else { 1 }\n}\n");
+    assert_eq!(compile_with_str_and_run("large_piped_qbe_il", &big), 0);
 
     // Extensionless input in CWD passed via absolute path must not be overwritten by default output.
     let dir = std::env::temp_dir().join(format!("brief_cli_abs_guard_{}", std::process::id()));

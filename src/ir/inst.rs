@@ -10,8 +10,6 @@ pub struct BlockId(pub u32);
 pub struct IrProgram {
     pub types: TypeTable,
     pub strings: Vec<String>,
-    pub uses_str: bool,
-    pub uses_str_eq: bool,
     pub extern_functions: Vec<IrExternFunction>,
     pub functions: Vec<IrFunction>,
 }
@@ -100,11 +98,6 @@ pub enum IrInst {
         value: IrValue,
         local: LocalId,
     },
-    InitStr {
-        addr: IrValue,
-        string_id: u32,
-        len: u64,
-    },
     FieldAddr {
         dst: TempId,
         base: IrValue,
@@ -119,12 +112,6 @@ pub enum IrInst {
         ty: TypeId,
         value: IrValue,
         addr: IrValue,
-    },
-    StrEq {
-        dst: TempId,
-        lhs: IrValue,
-        rhs: IrValue,
-        negate: bool,
     },
     Call {
         dst: Option<TempId>,
@@ -178,6 +165,7 @@ pub enum IrValue {
     ConstChar(u32),
     ConstBool(bool),
     LocalAddr(LocalId),
+    StringAddr(u32),
     Unit,
     Temp(TempId),
 }

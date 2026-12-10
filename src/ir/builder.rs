@@ -22,8 +22,6 @@ pub(super) struct FunctionLowerer<'a> {
     pub(super) types: &'a TypeTable,
     strings: &'a mut Vec<String>,
     string_map: &'a mut HashMap<String, u32>,
-    pub(super) uses_str: &'a mut bool,
-    pub(super) uses_str_eq: &'a mut bool,
     next_temp: u32,
     next_local: u32,
     next_block: u32,
@@ -39,22 +37,7 @@ pub(super) fn lower_function(
     types: &TypeTable,
     strings: &mut Vec<String>,
     string_map: &mut HashMap<String, u32>,
-    uses_str: &mut bool,
-    uses_str_eq: &mut bool,
 ) -> IrFunction {
-    if types.unwrap_ref(func.return_type) == TypeId::STR
-        || func
-            .params
-            .iter()
-            .any(|p| types.unwrap_ref(p.ty) == TypeId::STR)
-        || func
-            .locals
-            .iter()
-            .any(|l| types.unwrap_ref(l.ty) == TypeId::STR)
-    {
-        *uses_str = true;
-    }
-
     let params: Vec<IrLocal> = func
         .params
         .iter()
@@ -75,14 +58,7 @@ pub(super) fn lower_function(
         })
         .collect();
 
-    let mut lowerer = FunctionLowerer::new(
-        func.local_count,
-        types,
-        strings,
-        string_map,
-        uses_str,
-        uses_str_eq,
-    );
+    let mut lowerer = FunctionLowerer::new(func.local_count, types, strings, string_map);
     let result = lowerer.lower_fn_body(&func.body);
     if !lowerer.is_terminated() {
         lowerer.seal_block(IrTerminator::Ret(result));
@@ -106,15 +82,11 @@ impl<'a> FunctionLowerer<'a> {
         types: &'a TypeTable,
         strings: &'a mut Vec<String>,
         string_map: &'a mut HashMap<String, u32>,
-        uses_str: &'a mut bool,
-        uses_str_eq: &'a mut bool,
     ) -> Self {
         Self {
             types,
             strings,
             string_map,
-            uses_str,
-            uses_str_eq,
             next_temp: 0,
             next_local,
             next_block: 1,
@@ -139,7 +111,6 @@ impl<'a> FunctionLowerer<'a> {
     }
 
     pub(super) fn intern_string(&mut self, value: &str) -> u32 {
-        *self.uses_str = true;
         if let Some(&id) = self.string_map.get(value) {
             return id;
         }

@@ -48,19 +48,12 @@ fn qbe_stack_align(align: u32) -> u32 {
     }
 }
 
-fn next_aux(aux: &mut u32) -> u32 {
-    let id = *aux;
-    *aux += 1;
-    id
-}
-
 pub(super) fn emit_inst(
     out: &mut String,
     types: &TypeTable,
     extern_functions: &[IrExternFunction],
     functions: &[IrFunction],
     inst: &IrInst,
-    aux: &mut u32,
 ) {
     match inst {
         IrInst::StackAlloc { dst, align, size } => {
@@ -86,20 +79,6 @@ pub(super) fn emit_inst(
                 emit_value(out, *value);
                 let _ = writeln!(out, ", %l{}", local.raw());
             }
-        }
-        IrInst::InitStr {
-            addr,
-            string_id,
-            len,
-        } => {
-            let len_ptr = next_aux(aux);
-            let _ = write!(out, "    storel $__brief_str_{string_id}, ");
-            emit_value(out, *addr);
-            out.push('\n');
-            let _ = write!(out, "    %_s{len_ptr} =l add ");
-            emit_value(out, *addr);
-            out.push_str(", 8\n");
-            let _ = writeln!(out, "    storel {len}, %_s{len_ptr}");
         }
         IrInst::FieldAddr { dst, base, offset } => {
             let _ = write!(out, "    %t{} =l add ", dst.0);
@@ -128,28 +107,6 @@ pub(super) fn emit_inst(
                 out.push_str(", ");
                 emit_value(out, *addr);
                 out.push('\n');
-            }
-        }
-        IrInst::StrEq {
-            dst,
-            lhs,
-            rhs,
-            negate,
-        } => {
-            if *negate {
-                let eq_tmp = next_aux(aux);
-                let _ = write!(out, "    %_s{eq_tmp} =w call $__brief_rt_str_eq(:str ");
-                emit_value(out, *lhs);
-                out.push_str(", :str ");
-                emit_value(out, *rhs);
-                out.push_str(")\n");
-                let _ = writeln!(out, "    %t{} =w ceqw %_s{eq_tmp}, 0", dst.0);
-            } else {
-                let _ = write!(out, "    %t{} =w call $__brief_rt_str_eq(:str ", dst.0);
-                emit_value(out, *lhs);
-                out.push_str(", :str ");
-                emit_value(out, *rhs);
-                out.push_str(")\n");
             }
         }
         IrInst::Call {
@@ -343,6 +300,9 @@ pub(super) fn emit_value(out: &mut String, value: IrValue) {
         }
         IrValue::LocalAddr(id) => {
             let _ = write!(out, "%l{}", id.raw());
+        }
+        IrValue::StringAddr(id) => {
+            let _ = write!(out, "$__brief_str_{id}");
         }
         IrValue::Unit => unreachable!("unit value cannot be emitted as a QBE operand"),
         IrValue::Temp(id) => {

@@ -178,8 +178,8 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "mod_prim_fn_name",
-            "mod A { fn str(): int { 0 } }\nfn main(): int { 0 }",
-            "cannot define function with primitive type name `str`",
+            "mod A { fn byt(): int { 0 } }\nfn main(): int { 0 }",
+            "cannot define function with primitive type name `byt`",
         ),
         (
             "mod_prim_submod_name",
