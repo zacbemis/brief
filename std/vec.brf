@@ -51,6 +51,10 @@ mod std {
             at(self, self.length - 1)
         }
 
+        fn peek(ref self: t): ref T {
+            last(self)
+        }
+
         fn needed_capacity(ref self: t, additional: ulng): ulng {
             let max_ulng: ulng = 18446744073709551615
             if additional > max_ulng - self.length {
@@ -102,14 +106,14 @@ mod std {
             }
         }
 
-        fn push(ref self: t, value: T) {
+        fn add(ref self: t, value: T) {
             reserve(self, 1)
             ref slot: T = self.data.adr + self.length
             slot = value
             self.length += 1
         }
 
-        fn pop(ref self: t): T {
+        fn take(ref self: t): T {
             if self.length == 0 {
                 @trap()
             }
@@ -194,7 +198,7 @@ mod std {
             }
         }
 
-        fn extend_from(ref dst: t, ref src: t) {
+        fn add_all(ref dst: t, ref src: t) {
             let count: ulng = src.length
             if count == 0 {
                 ret
@@ -211,7 +215,7 @@ mod std {
 
         fn clone(ref self: t): t {
             let copy: t = with_capacity(self.length)
-            extend_from(copy, self)
+            add_all(copy, self)
             copy
         }
 
