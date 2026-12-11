@@ -5,8 +5,9 @@ pub(crate) use expr::{expr_to_path, expr_to_type_name};
 
 use crate::diag::{CompileError, Span};
 use crate::syntax::ast::{
-    ContractDecl, ExternFunction, FieldDecl, Function, ModuleAliasDecl, ModuleDecl, Param, Path,
-    PathSegment, Program, ReturnType, TypeDecl, TypeName, TypeNameKind, TypeParam, UseDecl,
+    ContractDecl, ExternFunction, FieldDecl, Function, ModuleAliasDecl, ModuleDecl, Param,
+    ParamGroup, Path, PathSegment, Program, ReturnType, TypeDecl, TypeName, TypeNameKind,
+    TypeParam, UseDecl,
 };
 use crate::syntax::lexer::{Token, TokenKind};
 
@@ -331,7 +332,19 @@ impl Parser {
         let extern_span = self.expect(&TokenKind::Extern, "`extern`")?;
         self.expect(&TokenKind::Fn, "`fn`")?;
         let (name, name_span) = self.expect_ident("function name")?;
-        let (params, params_end) = self.parse_params()?;
+        let (group, group_span) = self.parse_param_group()?;
+        let ParamGroup::Values(params) = group else {
+            return Err(CompileError::new(
+                "`extern fn` cannot have type parameters",
+                group_span,
+            ));
+        };
+        if self.peek().kind == TokenKind::LParen {
+            return Err(CompileError::new(
+                "`extern fn` must have a single runtime parameter group",
+                self.peek().span,
+            ));
+        }
         let return_type = self.parse_optional_return_type()?;
         if self.peek().kind == TokenKind::LBrace {
             return Err(CompileError::new(
@@ -339,7 +352,7 @@ impl Parser {
                 self.peek().span,
             ));
         }
-        let end_span = return_type.as_ref().map_or(params_end, |ret| ret.span);
+        let end_span = return_type.as_ref().map_or(group_span, |ret| ret.span);
 
         Ok(ExternFunction {
             name,
@@ -366,7 +379,10 @@ impl Parser {
         };
         let (name, ident_span) = self.expect_ident(expected)?;
         let name_span = at_span.map_or(ident_span, |at| at.merge(ident_span));
-        let (params, _) = self.parse_params()?;
+        let mut param_groups = vec![self.parse_param_group()?.0];
+        while self.peek().kind == TokenKind::LParen {
+            param_groups.push(self.parse_param_group()?.0);
+        }
         let return_type = self.parse_optional_return_type()?;
         let body = self.parse_block()?;
 
@@ -374,7 +390,7 @@ impl Parser {
             name,
             is_contract: at_span.is_some(),
             name_span,
-            params,
+            param_groups,
             return_type,
             body,
         })
@@ -405,9 +421,10 @@ impl Parser {
         }))
     }
 
-    fn parse_params(&mut self) -> Result<(Vec<Param>, Span), CompileError> {
-        self.expect(&TokenKind::LParen, "`(`")?;
-        let mut params = Vec::new();
+    fn parse_param_group(&mut self) -> Result<(ParamGroup, Span), CompileError> {
+        let open = self.expect(&TokenKind::LParen, "`(`")?;
+        let mut values = Vec::new();
+        let mut types = Vec::new();
 
         if self.peek().kind != TokenKind::RParen {
             loop {
@@ -424,15 +441,34 @@ impl Parser {
                 };
                 let (name, name_span) = self.expect_ident("parameter name")?;
                 self.expect(&TokenKind::Colon, "`:`")?;
-                let ty = self.parse_type_name("parameter type")?;
-                let span = ref_span.unwrap_or(name_span).merge(ty.span);
-                params.push(Param {
-                    is_ref: ref_span.is_some(),
-                    name,
-                    name_span,
-                    ty,
-                    span,
-                });
+                let is_type = self.peek().kind == TokenKind::Type;
+                if (is_type && !values.is_empty()) || (!is_type && !types.is_empty()) {
+                    return Err(CompileError::new(
+                        "cannot mix compile-time and runtime parameters in the same group",
+                        name_span,
+                    ));
+                }
+                if is_type {
+                    if let Some(span) = ref_span {
+                        return Err(CompileError::new("type parameters cannot be `ref`", span));
+                    }
+                    let kind_span = self.expect(&TokenKind::Type, "`type`")?;
+                    types.push(TypeParam {
+                        name,
+                        name_span,
+                        span: name_span.merge(kind_span),
+                    });
+                } else {
+                    let ty = self.parse_type_name("parameter type")?;
+                    let span = ref_span.unwrap_or(name_span).merge(ty.span);
+                    values.push(Param {
+                        is_ref: ref_span.is_some(),
+                        name,
+                        name_span,
+                        ty,
+                        span,
+                    });
+                }
 
                 if self.peek().kind == TokenKind::Comma {
                     self.pos += 1;
@@ -443,7 +479,12 @@ impl Parser {
         }
 
         let close = self.expect(&TokenKind::RParen, "`)`")?;
-        Ok((params, close))
+        let group = if types.is_empty() {
+            ParamGroup::Values(values)
+        } else {
+            ParamGroup::Types(types)
+        };
+        Ok((group, open.merge(close)))
     }
 
     pub(super) fn parse_type_name(&mut self, expected: &str) -> Result<TypeName, CompileError> {

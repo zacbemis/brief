@@ -76,6 +76,37 @@ its elements, but you cannot resize or free it through that field.
 numeric type, such as `@max(int)`. For `flt` and `dbl`, these are the most
 negative and most positive finite values.
 
+## Function parameter groups
+
+Functions can have multiple parenthesized parameter groups. Each group contains
+either compile-time parameters declared as `T: type` or runtime parameters such
+as `value: T` and `ref a: T`. Type parameters are available throughout the
+function signature and body.
+
+```text
+fn identity(T: type)(value: T): T {
+    value
+}
+
+fn swap(T: type)(ref a: T, ref b: T) {
+    let temp: T = a
+    a = b
+    b = temp
+}
+
+fn main(): int {
+    let a: int = identity(int)(1)
+    let b: int = 2
+    swap(int)(a, b)
+    a - 2
+}
+```
+
+Calls supply every group in declaration order. Type arguments are explicit and
+don't become runtime arguments. Functions with multiple runtime groups work
+the same way: `fn add(a: int)(b: int): int { a + b }` is called as `add(1)(2)`.
+Generic function bodies are type-checked when specialized.
+
 ## Standard library
 
 `std` modules are embedded in `brief` and loaded automatically when referenced (`--no-std` disables auto-loading):

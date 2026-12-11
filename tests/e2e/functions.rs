@@ -3,6 +3,77 @@ use crate::harness::{
 };
 
 #[test]
+fn generic_identity_and_swap_use_concrete_value_and_reference_types() {
+    let source = r#"
+type Pair [first: int, second: lng]
+
+fn identity(T: type)(value: T): T { value }
+
+fn swap(T: type)(ref a: T, ref b: T) {
+    let temp: T = a
+    a = b
+    b = temp
+}
+
+fn main(): int {
+    let x: int = identity(int)(13)
+    let y: int = identity(int)(29)
+    swap(int)(x, y)
+    if x != 29 || y != 13 { ret 1 }
+
+    let first: Pair = identity(Pair)(Pair[3, 40])
+    let second: Pair = identity(Pair)(Pair[7, 80])
+    swap(Pair)(first, second)
+    if first.first != 7 || first.second != 80 || second.first != 3 || second.second != 40 { ret 2 }
+
+    identity([])([])
+    if identity(std.Str)("brief").length != 5 { ret 3 }
+    0
+}
+"#;
+    assert_eq!(compile_source_and_run("generic_identity_swap", source), 0);
+}
+
+#[test]
+fn grouped_calls_preserve_evaluation_order_and_compose_with_modules() {
+    let source = r#"
+mod Box(T: Any) {
+    type t [value: T]
+
+    fn make(value: T)(): t { t[value] }
+
+    fn select(U: type)(self: t)(V: type)(fallback: U, use_fallback: V): U {
+        if use_fallback { fallback } else { @convert(U, self.value) }
+    }
+}
+
+fn repeat(T: type)(value: T)(count: int): T {
+    if count == 0 { ret value }
+    repeat(T)(value)(count - 1)
+}
+
+fn pack(a: int)(b: int): int { a * 10 + b }
+
+fn size(T: type): ulng { @size(T) }
+
+fn main(): int {
+    let n: int = 0
+    let packed: int = pack({ n += 1
+        n })({ n += 2
+        n })
+    if packed != 13 || n != 3 { ret 1 }
+
+    let boxed: Box(int) = Box(int).make(42)()
+    if Box(int).select(int)(boxed)(bln)(0, false) != 42 { ret 2 }
+    if boxed.select(int)()(bln)(31, true) != 31 { ret 3 }
+    if repeat(int)(11)(5) != 11 || size(Box(int)) != 4 { ret 4 }
+    0
+}
+"#;
+    assert_eq!(compile_source_and_run("generic_grouped_calls", source), 0);
+}
+
+#[test]
 fn calls_arities_abi_spilling_and_pass_by_value() {
     assert_eq!(
         compile_source_and_run(

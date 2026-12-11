@@ -141,6 +141,12 @@ pub struct Param {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParamGroup {
+    Types(Vec<TypeParam>),
+    Values(Vec<Param>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReturnType {
     pub is_ref: bool,
     pub ty: TypeName,
@@ -161,9 +167,18 @@ pub struct Function {
     pub name: String,
     pub is_contract: bool,
     pub name_span: Span,
-    pub params: Vec<Param>,
+    pub param_groups: Vec<ParamGroup>,
     pub return_type: Option<ReturnType>,
     pub body: Block,
+}
+
+impl Function {
+    pub fn value_params(&self) -> impl Iterator<Item = &Param> {
+        self.param_groups.iter().flat_map(|group| match group {
+            ParamGroup::Types(_) => [].iter(),
+            ParamGroup::Values(params) => params.iter(),
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,6 +318,12 @@ pub struct Expr {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArgGroup {
+    pub args: Vec<Expr>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
     IntLit(u64),
     FloatLit(String),
@@ -320,13 +341,13 @@ pub enum ExprKind {
     },
     Call {
         callee: Path,
-        args: Vec<Expr>,
+        groups: Vec<ArgGroup>,
     },
     MethodCall {
         receiver: Box<Expr>,
         method: String,
         method_span: Span,
-        args: Vec<Expr>,
+        groups: Vec<ArgGroup>,
     },
     StructLit {
         path: Path,

@@ -3,6 +3,7 @@ mod builtins;
 mod collections;
 mod contracts;
 mod control_flow;
+mod functions;
 mod modules;
 mod multifile;
 mod param_modules;

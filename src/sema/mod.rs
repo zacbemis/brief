@@ -1,6 +1,7 @@
 mod builtin;
 mod contracts;
 mod expr;
+mod function;
 mod layout;
 mod place;
 mod scope;
@@ -11,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::diag::{CompileError, FileId, Span};
 use crate::sema::contracts::{ContractEntry, ContractFuncEntry, ContractKind, TypeContracts};
+use crate::sema::function::{GenericFuncId, GenericFunctions};
 use crate::sema::scope::FunctionScope;
 use crate::syntax::ast::{
     ExternFunction, Function, ModuleAliasDecl, ModuleDecl, Param, Path, PathSegment, Program,
@@ -46,6 +48,23 @@ impl ParamModuleId {
 pub(super) struct ScopeCtx {
     pub(super) module: ModuleId,
     pub(super) file: FileId,
+    specialization: Option<FuncId>,
+}
+
+impl ScopeCtx {
+    fn new(module: ModuleId, file: FileId) -> Self {
+        Self {
+            module,
+            file,
+            specialization: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FunctionItem {
+    Concrete(Callee),
+    Generic(GenericFuncId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +72,7 @@ pub(super) enum DeclItem {
     Module(ModuleId),
     ParamModule(ParamModuleId),
     Type(TypeId),
-    Func(Callee),
+    Func(FunctionItem),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,6 +196,7 @@ pub(super) struct Checker<'a> {
     flushing_contracts: bool,
     extern_entries: Vec<ExternEntry<'a>>,
     func_entries: Vec<FuncEntry<'a>>,
+    generic_functions: GenericFunctions<'a>,
     extern_sigs_by_symbol: HashMap<String, (Vec<TypeId>, TypeId)>,
     typed_externs: Vec<TypedExternFunction>,
     pub(super) extern_functions: Vec<FuncSig>,
@@ -224,6 +244,7 @@ impl<'a> Checker<'a> {
             flushing_contracts: false,
             extern_entries: Vec::new(),
             func_entries: Vec::new(),
+            generic_functions: GenericFunctions::default(),
             extern_sigs_by_symbol: HashMap::new(),
             typed_externs: Vec::new(),
             extern_functions: Vec::new(),
@@ -278,9 +299,9 @@ impl<'a> Checker<'a> {
             .get("main")
             .copied()
         {
-            Some(DeclItem::Func(Callee::Defined(id))) => id,
-            Some(DeclItem::Func(Callee::Extern(_))) => {
-                unreachable!("extern `main` rejected in pass 0a")
+            Some(DeclItem::Func(FunctionItem::Concrete(Callee::Defined(id)))) => id,
+            Some(DeclItem::Func(_)) => {
+                unreachable!("extern and generic `main` rejected in pass 0a")
             }
             Some(DeclItem::Module(_) | DeclItem::ParamModule(_) | DeclItem::Type(_)) | None => {
                 return Err(CompileError::without_span("missing `main` function"));
@@ -336,7 +357,7 @@ impl<'a> Checker<'a> {
             let qualified_name = self.extern_entries[idx].qualified_name.clone();
             let ext = self.extern_entries[idx].decl;
 
-            let params = self.resolve_params(scope, &qualified_name, &ext.params)?;
+            let params = self.resolve_params(scope, &qualified_name, ext.params.iter())?;
             for ((_, param_ty), param) in params.iter().zip(&ext.params) {
                 self.validate_extern_param_type(*param_ty, param.span)?;
             }
@@ -391,14 +412,17 @@ impl<'a> Checker<'a> {
             let qualified_name = self.func_entries[idx].qualified_name.clone();
             let func = self.func_entries[idx].decl;
 
-            if scope.module == ModuleId::ROOT && func.name == "main" && !func.params.is_empty() {
+            if scope.module == ModuleId::ROOT
+                && func.name == "main"
+                && let Some(param) = func.value_params().next()
+            {
                 return Err(CompileError::new(
                     "`main` function cannot take parameters",
-                    func.params[0].span,
+                    param.span,
                 ));
             }
 
-            let params = self.resolve_params(scope, &qualified_name, &func.params)?;
+            let params = self.resolve_params(scope, &qualified_name, func.value_params())?;
             let return_type = self.resolve_return_type(scope, func.return_type.as_ref())?;
             self.functions.push(FuncSig {
                 params,
@@ -421,10 +445,7 @@ impl<'a> Checker<'a> {
     ) -> Result<(), CompileError> {
         for use_decl in uses {
             self.use_entries.push(UseEntry {
-                scope: ScopeCtx {
-                    module,
-                    file: use_decl.span.file,
-                },
+                scope: ScopeCtx::new(module, use_decl.span.file),
                 decl: use_decl,
             });
         }
@@ -432,10 +453,7 @@ impl<'a> Checker<'a> {
         for alias in module_aliases {
             self.check_decl_name(module, &alias.name, alias.name_span, DeclKind::Module)?;
             self.module_alias_entries.push(ModuleAliasEntry {
-                scope: ScopeCtx {
-                    module,
-                    file: alias.span.file,
-                },
+                scope: ScopeCtx::new(module, alias.span.file),
                 decl: alias,
             });
         }
@@ -514,10 +532,7 @@ impl<'a> Checker<'a> {
             let entry_idx = self.type_entries.len();
             self.struct_index_by_id.insert(id, entry_idx);
             self.type_entries.push(TypeEntry {
-                scope: ScopeCtx {
-                    module,
-                    file: decl.name_span.file,
-                },
+                scope: ScopeCtx::new(module, decl.name_span.file),
                 id,
                 qualified_name,
                 decl,
@@ -540,14 +555,12 @@ impl<'a> Checker<'a> {
             self.check_decl_name(module, &ext.name, ext.name_span, DeclKind::Func)?;
             let qualified_name = self.qualify_name(module, &ext.name);
             let id = ExternFuncId::new(self.extern_entries.len() as u32);
-            self.modules[module.index()]
-                .items
-                .insert(ext.name.clone(), DeclItem::Func(Callee::Extern(id)));
+            self.modules[module.index()].items.insert(
+                ext.name.clone(),
+                DeclItem::Func(FunctionItem::Concrete(Callee::Extern(id))),
+            );
             self.extern_entries.push(ExternEntry {
-                scope: ScopeCtx {
-                    module,
-                    file: ext.name_span.file,
-                },
+                scope: ScopeCtx::new(module, ext.name_span.file),
                 id,
                 qualified_name,
                 decl: ext,
@@ -555,6 +568,8 @@ impl<'a> Checker<'a> {
         }
 
         for func in functions {
+            self.validate_entry_groups(module, func)?;
+            let scope = ScopeCtx::new(module, func.name_span.file);
             if func.is_contract {
                 if module == ModuleId::ROOT {
                     return Err(CompileError::new(
@@ -593,10 +608,7 @@ impl<'a> Checker<'a> {
                     span: func.name_span,
                 });
                 self.func_entries.push(FuncEntry {
-                    scope: ScopeCtx {
-                        module,
-                        file: func.name_span.file,
-                    },
+                    scope,
                     qualified_name,
                     decl: func,
                 });
@@ -604,18 +616,15 @@ impl<'a> Checker<'a> {
             }
             self.check_decl_name(module, &func.name, func.name_span, DeclKind::Func)?;
             let qualified_name = self.qualify_name(module, &func.name);
-            let id = FuncId::new(self.func_entries.len() as u32);
-            self.modules[module.index()]
-                .items
-                .insert(func.name.clone(), DeclItem::Func(Callee::Defined(id)));
-            self.func_entries.push(FuncEntry {
-                scope: ScopeCtx {
-                    module,
-                    file: func.name_span.file,
-                },
+            let entry = FuncEntry {
+                scope,
                 qualified_name,
                 decl: func,
-            });
+            };
+            let item = self.register_function(entry)?;
+            self.modules[module.index()]
+                .items
+                .insert(func.name.clone(), DeclItem::Func(item));
         }
 
         Ok(())
@@ -945,10 +954,7 @@ impl<'a> Checker<'a> {
     ) -> UseLookup {
         let mut cur = Some(scope.module);
         while let Some(mod_id) = cur {
-            let cur_scope = ScopeCtx {
-                module: mod_id,
-                file: scope.file,
-            };
+            let cur_scope = ScopeCtx::new(mod_id, scope.file);
             if let Some(&item) = self.modules[mod_id.index()].items.get(name) {
                 return UseLookup::Found(item);
             }
@@ -1393,7 +1399,7 @@ impl<'a> Checker<'a> {
             return Ok(existing);
         }
 
-        let caller_depth = self.modules[caller_scope.module.index()].instantiation_depth;
+        let caller_depth = self.instantiation_depth(caller_scope);
         let next_depth = caller_depth + 1;
         if next_depth > MAX_INSTANTIATION_DEPTH
             || self.active_instantiation_depth >= MAX_INSTANTIATION_DEPTH
@@ -1541,6 +1547,9 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn lookup_unqualified(&self, scope: ScopeCtx, name: &str) -> Option<DeclItem> {
+        if let Some(ty) = self.lookup_type_parameter(scope, name) {
+            return Some(DeclItem::Type(ty));
+        }
         let mut cur = Some(scope.module);
         while let Some(mod_id) = cur {
             let mod_scope = &self.modules[mod_id.index()];
@@ -1549,10 +1558,7 @@ impl<'a> Checker<'a> {
             }
             if let Some(&used) = self
                 .file_uses
-                .get(&ScopeCtx {
-                    module: mod_id,
-                    file: scope.file,
-                })
+                .get(&ScopeCtx::new(mod_id, scope.file))
                 .and_then(|uses| uses.get(name))
             {
                 return Some(used.as_decl_item());
@@ -1752,14 +1758,14 @@ impl<'a> Checker<'a> {
         fn_scope.resolve_local(name, span)
     }
 
-    fn resolve_params(
+    fn resolve_params<'param>(
         &mut self,
         scope: ScopeCtx,
         func_name: &str,
-        params: &[Param],
+        params: impl Iterator<Item = &'param Param>,
     ) -> Result<Vec<(String, TypeId)>, CompileError> {
         let mut seen_params = HashSet::new();
-        let mut resolved = Vec::with_capacity(params.len());
+        let mut resolved = Vec::new();
         for param in params {
             if !seen_params.insert(param.name.as_str()) {
                 return Err(CompileError::new(
@@ -1886,9 +1892,8 @@ impl<'a> Checker<'a> {
         fn_scope.push_scope();
 
         let param_count = self.functions[idx].params.len();
-        for (p_idx, (name, ty)) in self.functions[idx].params.iter().enumerate() {
-            let span = func.params[p_idx].name_span;
-            fn_scope.define_local(name, *ty, span)?;
+        for ((name, ty), param) in self.functions[idx].params.iter().zip(func.value_params()) {
+            fn_scope.define_local(name, *ty, param.name_span)?;
         }
 
         let body = if return_type == TypeId::UNIT {

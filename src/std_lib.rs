@@ -197,7 +197,7 @@ impl StdCollector {
     }
 
     fn visit_function(&mut self, func: &Function) {
-        for param in &func.params {
+        for param in func.value_params() {
             self.visit_type_name(&param.ty);
         }
         if let Some(ret) = &func.return_type {
@@ -293,16 +293,16 @@ impl StdCollector {
                     }
                 }
             }
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, groups } => {
                 self.visit_path(callee, false);
-                for arg in args {
+                for arg in groups.iter().flat_map(|group| &group.args) {
                     self.visit_expr(arg);
                 }
             }
             ExprKind::MethodCall {
                 receiver,
                 method,
-                args,
+                groups,
                 ..
             } => {
                 if let Some(mut chain) = extract_field_chain(receiver) {
@@ -310,7 +310,7 @@ impl StdCollector {
                     self.mark_segments(&chain, false);
                 }
                 self.visit_expr(receiver);
-                for arg in args {
+                for arg in groups.iter().flat_map(|group| &group.args) {
                     self.visit_expr(arg);
                 }
             }

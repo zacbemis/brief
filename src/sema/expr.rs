@@ -5,8 +5,10 @@ use crate::sema::typed::{
     TypedBinaryOp, TypedExpr, TypedExprKind, TypedLogicalOp, TypedPlaceKind, TypedPtrOp,
     TypedUnaryOp,
 };
-use crate::sema::{Checker, DeclItem, FuncSig};
-use crate::syntax::ast::{BinaryOp, Block, Expr, ExprKind, FieldKey, Path, PathSegment, UnaryOp};
+use crate::sema::{Checker, DeclItem, FuncSig, FunctionItem};
+use crate::syntax::ast::{
+    ArgGroup, BinaryOp, Block, Expr, ExprKind, FieldKey, Path, PathSegment, UnaryOp,
+};
 use crate::syntax::parser::expr_to_path;
 use crate::types::{Callee, Type, TypeId};
 
@@ -164,7 +166,7 @@ impl Checker<'_> {
         }
     }
 
-    fn owned_function(&self, ty: TypeId, name: &str) -> Option<Callee> {
+    fn owned_function(&self, ty: TypeId, name: &str) -> Option<FunctionItem> {
         let module = self.type_owner.get(&ty)?;
         match self.modules[module.index()].items.get(name) {
             Some(DeclItem::Func(callee)) => Some(*callee),
@@ -953,22 +955,22 @@ impl Checker<'_> {
         expr: &Expr,
         reachable: bool,
     ) -> Result<TypedExpr, CompileError> {
-        let (receiver, method, method_span, args) = match &expr.kind {
-            ExprKind::Call { callee, args } => {
-                return self.check_call_raw(fn_scope, callee, args, expr.span, reachable);
+        let (receiver, method, method_span, groups) = match &expr.kind {
+            ExprKind::Call { callee, groups } => {
+                return self.check_call_raw(fn_scope, callee, groups, reachable);
             }
             ExprKind::MethodCall {
                 receiver,
                 method,
                 method_span,
-                args,
-            } => (receiver, method, *method_span, args),
+                groups,
+            } => (receiver, method, *method_span, groups),
             _ => unreachable!("not an invocation"),
         };
 
         if self.is_namespace_expr(fn_scope, receiver)? {
             let callee = dotted_callee_path(receiver, method, method_span)?;
-            return self.check_call_raw(fn_scope, &callee, args, expr.span, reachable);
+            return self.check_call_raw(fn_scope, &callee, groups, reachable);
         }
 
         let typed_recv = self.check_place_or_temp(fn_scope, receiver, reachable)?;
@@ -992,10 +994,14 @@ impl Checker<'_> {
                     method_span,
                 )
             })?;
-        self.check_call_arity(callee, || method.to_string(), args.len() + 1, expr.span)?;
-        let expected = self.callee_sig(callee).params[0].1;
-        let typed_recv = self.coerce_receiver(typed_recv, expected, receiver.span)?;
-        self.check_call_args(fn_scope, callee, Some(typed_recv), args, reachable)
+        self.check_grouped_call(
+            fn_scope,
+            callee,
+            || method.to_string(),
+            groups,
+            Some((typed_recv, receiver.span)),
+            reachable,
+        )
     }
 
     pub(super) fn is_namespace_expr(
@@ -1126,8 +1132,7 @@ impl Checker<'_> {
         &mut self,
         fn_scope: &mut FunctionScope,
         callee: &Path,
-        args: &[Expr],
-        expr_span: Span,
+        groups: &[ArgGroup],
         reachable: bool,
     ) -> Result<TypedExpr, CompileError> {
         let first = &callee.segments[0];
@@ -1213,8 +1218,14 @@ impl Checker<'_> {
             }
         };
 
-        self.check_call_arity(callee_ref, || callee.display_name(), args.len(), expr_span)?;
-        self.check_call_args(fn_scope, callee_ref, None, args, reachable)
+        self.check_grouped_call(
+            fn_scope,
+            callee_ref,
+            || callee.display_name(),
+            groups,
+            None,
+            reachable,
+        )
     }
 
     pub(super) fn callee_sig(&self, callee: Callee) -> &FuncSig {
@@ -1224,36 +1235,16 @@ impl Checker<'_> {
         }
     }
 
-    fn check_call_arity(
-        &self,
-        callee: Callee,
-        display_name: impl FnOnce() -> String,
-        count: usize,
-        span: Span,
-    ) -> Result<(), CompileError> {
-        let param_count = self.callee_sig(callee).params.len();
-        if count != param_count {
-            return Err(CompileError::new(
-                format!(
-                    "function `{}` expects {param_count} argument(s), got {count}",
-                    display_name()
-                ),
-                span,
-            ));
-        }
-        Ok(())
-    }
-
-    pub(super) fn check_call_args(
+    pub(super) fn check_call_args<'expr>(
         &mut self,
         fn_scope: &mut FunctionScope,
         callee: Callee,
         receiver: Option<TypedExpr>,
-        args: &[Expr],
+        args: impl IntoIterator<Item = &'expr Expr>,
         reachable: bool,
     ) -> Result<TypedExpr, CompileError> {
         let offset = usize::from(receiver.is_some());
-        let mut typed_args = Vec::with_capacity(args.len() + offset);
+        let mut typed_args = Vec::with_capacity(self.callee_sig(callee).params.len());
         typed_args.extend(receiver);
         let arg_diverges = self.check_value_args_into(
             fn_scope,
@@ -1275,16 +1266,16 @@ impl Checker<'_> {
         })
     }
 
-    fn check_value_args_into(
+    fn check_value_args_into<'expr>(
         &mut self,
         fn_scope: &mut FunctionScope,
-        args: &[Expr],
+        args: impl IntoIterator<Item = &'expr Expr>,
         param_ty: impl Fn(&Self, usize) -> TypeId,
         reachable: bool,
         typed_args: &mut Vec<TypedExpr>,
     ) -> Result<bool, CompileError> {
         let mut arg_diverges = false;
-        for (idx, arg) in args.iter().enumerate() {
+        for (idx, arg) in args.into_iter().enumerate() {
             let expected_ty = param_ty(self, idx);
             let typed_arg =
                 self.check_expr(fn_scope, arg, Some(expected_ty), reachable && !arg_diverges)?;

@@ -1,6 +1,78 @@
-use brief::syntax::ast::{AssignOp, BinaryOp, Expr, ExprKind, FieldKey, Stmt, UnaryOp};
+use brief::syntax::ast::{AssignOp, BinaryOp, Expr, ExprKind, FieldKey, ParamGroup, Stmt, UnaryOp};
 
 use super::parse_source;
+
+#[test]
+fn parses_homogeneous_parameter_and_argument_groups_in_order() {
+    let program = parse_source(
+        "
+fn choose(A: type, B: type)(ref first: A)(second: B): A { first }
+fn main(): int {
+    let value: int = 42
+    choose(int, bln)(value)(false)
+}
+",
+    )
+    .unwrap();
+    let [
+        ParamGroup::Types(types),
+        ParamGroup::Values(first),
+        ParamGroup::Values(second),
+    ] = program.functions[0].param_groups.as_slice()
+    else {
+        panic!("expected three distinct parameter groups");
+    };
+    assert_eq!(
+        types
+            .iter()
+            .map(|param| param.name.as_str())
+            .collect::<Vec<_>>(),
+        ["A", "B"]
+    );
+    assert!(first[0].is_ref);
+    assert_eq!(first[0].ty.display_name(), "A");
+    assert_eq!(second[0].ty.display_name(), "B");
+
+    let call = program.functions[1].body.tail.as_deref().unwrap();
+    let ExprKind::Call { callee, groups } = &call.kind else {
+        panic!("expected a grouped call");
+    };
+    assert_eq!(callee.display_name(), "choose");
+    assert_eq!(
+        groups
+            .iter()
+            .map(|group| group.args.len())
+            .collect::<Vec<_>>(),
+        [2, 1, 1]
+    );
+}
+
+#[test]
+fn rejects_mixed_parameter_groups_and_type_parameter_modifiers() {
+    for source in [
+        "fn wrong(T: type, value: T) {}",
+        "fn wrong(value: T, T: type) {}",
+        "fn wrong()(A: type)(b: A, B: type) {}",
+    ] {
+        let err = parse_source(source).unwrap_err();
+        assert!(
+            err.contains("cannot mix compile-time and runtime parameters"),
+            "{err}"
+        );
+    }
+    let err = parse_source("fn wrong(ref T: type) {}").unwrap_err();
+    assert!(err.contains("type parameters cannot be `ref`"), "{err}");
+    let err = parse_source("extern fn wrong(T: type)(value: T)").unwrap_err();
+    assert!(
+        err.contains("`extern fn` cannot have type parameters"),
+        "{err}"
+    );
+    let err = parse_source("extern fn wrong(a: int)(b: int)").unwrap_err();
+    assert!(
+        err.contains("`extern fn` must have a single runtime parameter group"),
+        "{err}"
+    );
+}
 
 #[test]
 fn parses_module_contract_lists() {
@@ -120,12 +192,13 @@ fn main() {
     .unwrap();
     assert_eq!(program.functions.len(), 2);
     assert_eq!(program.functions[0].name, "add");
-    assert_eq!(program.functions[0].params.len(), 2);
+    assert_eq!(program.functions[0].value_params().count(), 2);
     assert!(program.functions[0].return_type.is_none());
     assert!(program.functions[1].return_type.is_none());
     assert!(matches!(
         &program.functions[1].body.tail.as_deref().unwrap().kind,
-        ExprKind::Call { callee, args } if callee.display_name() == "add" && args.len() == 2
+        ExprKind::Call { callee, groups }
+            if callee.display_name() == "add" && groups.len() == 1 && groups[0].args.len() == 2
     ));
 
     // A `(` on a new line after an identifier must NOT be parsed as a function call.
@@ -405,8 +478,12 @@ fn main(): int {
     );
 
     let pick = &program.functions[0];
-    assert!(pick.params[0].is_ref);
-    assert!(pick.params[1].is_ref);
+    assert_eq!(
+        pick.value_params()
+            .map(|param| param.is_ref)
+            .collect::<Vec<_>>(),
+        [true, true]
+    );
     let ret = pick.return_type.as_ref().unwrap();
     assert!(ret.is_ref);
     assert_eq!(ret.ty.display_name(), "int");
@@ -580,7 +657,15 @@ fn main(): int {
     assert_eq!(outer.name, "Outer");
     assert_eq!(outer.modules.len(), 1);
     assert_eq!(outer.functions.len(), 1);
-    assert_eq!(outer.functions[0].params[0].ty.display_name(), "Inner.t");
+    assert_eq!(
+        outer.functions[0]
+            .value_params()
+            .next()
+            .unwrap()
+            .ty
+            .display_name(),
+        "Inner.t"
+    );
     assert_eq!(
         outer.functions[0]
             .return_type
@@ -602,8 +687,8 @@ fn main(): int {
         &main_stmts[0],
         Stmt::Let { ty, value, .. }
             if ty.display_name() == "Outer.Inner.t"
-                && matches!(&value.kind, ExprKind::MethodCall { receiver, method, args, .. }
-                    if method == "make" && args.len() == 1
+                && matches!(&value.kind, ExprKind::MethodCall { receiver, method, groups, .. }
+                    if method == "make" && groups.len() == 1 && groups[0].args.len() == 1
                         && matches!(&receiver.kind, ExprKind::FieldAccess { target, field: FieldKey::Named(name), .. }
                             if name == "Inner" && matches!(&target.kind, ExprKind::Ident(name) if name == "Outer")))
     ));

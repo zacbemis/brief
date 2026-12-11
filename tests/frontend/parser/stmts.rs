@@ -295,8 +295,10 @@ fn main() {
     .unwrap();
 
     match &program.functions[0].body.tail.as_deref().unwrap().kind {
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, groups } => {
             assert_eq!(callee.display_name(), "add");
+            assert_eq!(groups.len(), 1);
+            let args = &groups[0].args;
             assert_eq!(args.len(), 2);
             match &args[0].kind {
                 ExprKind::Binary {
@@ -437,7 +439,15 @@ fn f(u: [], x: int): [] {
 ",
     )
     .unwrap();
-    assert_eq!(standalone.functions[0].params[0].ty.display_name(), "[]");
+    assert_eq!(
+        standalone.functions[0]
+            .value_params()
+            .next()
+            .unwrap()
+            .ty
+            .display_name(),
+        "[]"
+    );
     assert_eq!(
         standalone.functions[0]
             .return_type

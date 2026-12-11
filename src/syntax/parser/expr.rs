@@ -1,7 +1,7 @@
 use crate::diag::{CompileError, Span};
 use crate::syntax::ast::{
-    BinaryOp, BuiltinArg, Expr, ExprKind, FieldKey, Path, PathSegment, TypeName, TypeNameKind,
-    UnaryOp,
+    ArgGroup, BinaryOp, BuiltinArg, Expr, ExprKind, FieldKey, Path, PathSegment, TypeName,
+    TypeNameKind, UnaryOp,
 };
 use crate::syntax::lexer::TokenKind;
 use crate::syntax::parser::{Parser, describe_token};
@@ -109,15 +109,15 @@ impl Parser {
                     let span = expr.span.merge(token.span);
                     let same_line_or_grouped = self.paren_depth > 0 || !self.peek().newline_before;
                     if same_line_or_grouped && self.peek().kind == TokenKind::LParen {
-                        let (args, close) = self.parse_call_args()?;
+                        let (groups, end) = self.parse_arg_groups()?;
                         expr = Expr {
                             kind: ExprKind::MethodCall {
                                 receiver: Box::new(expr),
                                 method: field,
                                 method_span: token.span,
-                                args,
+                                groups,
                             },
-                            span: span.merge(close),
+                            span: span.merge(end),
                         };
                         continue;
                     }
@@ -317,10 +317,13 @@ impl Parser {
                     span,
                 };
                 if self.peek().kind == TokenKind::LParen {
-                    let (args, close) = self.parse_call_args()?;
+                    let (groups, end) = self.parse_arg_groups()?;
                     Ok(Expr {
-                        kind: ExprKind::Call { callee: path, args },
-                        span: span.merge(close),
+                        kind: ExprKind::Call {
+                            callee: path,
+                            groups,
+                        },
+                        span: span.merge(end),
                     })
                 } else {
                     let (args, close) = self.parse_struct_lit_args()?;
@@ -466,14 +469,29 @@ impl Parser {
         Ok((args, close))
     }
 
-    fn parse_call_args(&mut self) -> Result<(Vec<Expr>, Span), CompileError> {
+    fn parse_arg_groups(&mut self) -> Result<(Vec<ArgGroup>, Span), CompileError> {
+        let mut groups = vec![self.parse_arg_group()?];
+        while self.peek().kind == TokenKind::LParen
+            && (self.paren_depth > 0 || !self.peek().newline_before)
+        {
+            groups.push(self.parse_arg_group()?);
+        }
+        let end = groups.last().unwrap().span;
+        Ok((groups, end))
+    }
+
+    fn parse_arg_group(&mut self) -> Result<ArgGroup, CompileError> {
         let open = self.expect(&TokenKind::LParen, "`(`")?;
         self.enter_depth(open)?;
         self.paren_depth += 1;
         let result = self.parse_call_args_inner();
         self.paren_depth -= 1;
         self.depth -= 1;
-        result
+        let (args, close) = result?;
+        Ok(ArgGroup {
+            args,
+            span: open.merge(close),
+        })
     }
 
     fn parse_call_args_inner(&mut self) -> Result<(Vec<Expr>, Span), CompileError> {
@@ -563,13 +581,13 @@ fn collect_path_segments(expr: &Expr, out: &mut Vec<PathSegment>) -> Result<(), 
             });
             Ok(())
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, groups } => {
             let mut segs = callee.segments.clone();
             let last = segs.last_mut().expect("non-empty call path");
             if !last.type_args.is_empty() {
                 return Err(CompileError::new("duplicate type argument list", expr.span));
             }
-            last.type_args = exprs_to_type_args(args, expr.span)?;
+            last.type_args = group_to_type_args(groups, expr.span)?;
             last.span = last.span.merge(expr.span);
             out.extend(segs);
             Ok(())
@@ -578,12 +596,12 @@ fn collect_path_segments(expr: &Expr, out: &mut Vec<PathSegment>) -> Result<(), 
             receiver,
             method,
             method_span,
-            args,
+            groups,
         } => {
             collect_path_segments(receiver, out)?;
             out.push(PathSegment {
                 name: method.clone(),
-                type_args: exprs_to_type_args(args, expr.span)?,
+                type_args: group_to_type_args(groups, expr.span)?,
                 span: Span::in_file(
                     method_span.file,
                     method_span.start as usize,
@@ -596,14 +614,20 @@ fn collect_path_segments(expr: &Expr, out: &mut Vec<PathSegment>) -> Result<(), 
     }
 }
 
-fn exprs_to_type_args(args: &[Expr], span: Span) -> Result<Vec<TypeName>, CompileError> {
-    if args.is_empty() {
+fn group_to_type_args(groups: &[ArgGroup], span: Span) -> Result<Vec<TypeName>, CompileError> {
+    let [group] = groups else {
+        return Err(CompileError::new(
+            "expected a single type argument group",
+            span,
+        ));
+    };
+    if group.args.is_empty() {
         return Err(CompileError::new(
             "expected at least one type argument",
             span,
         ));
     }
-    args.iter().map(expr_to_type_name).collect()
+    group.args.iter().map(expr_to_type_name).collect()
 }
 
 pub(crate) fn expr_to_type_name(expr: &Expr) -> Result<TypeName, CompileError> {

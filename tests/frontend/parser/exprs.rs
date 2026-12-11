@@ -32,9 +32,9 @@ fn parses_list_literals_and_dot_call_places() {
         if elems.len() == 2 && matches!(elems[0].kind, ExprKind::Binary { op: BinaryOp::Add, .. })));
     assert_eq!(elements[2].kind, ExprKind::UnitLit);
     assert!(matches!(&body.stmts[1], Stmt::Assign { target, value, .. }
-        if matches!(&target.kind, ExprKind::MethodCall { receiver, method, args, .. }
+        if matches!(&target.kind, ExprKind::MethodCall { receiver, method, groups, .. }
             if method == "at" && receiver.kind == ExprKind::Ident("v".into())
-                && args[0].kind == ExprKind::IntLit(0))
+                && groups.len() == 1 && groups[0].args[0].kind == ExprKind::IntLit(0))
             && matches!(&value.kind, ExprKind::ListLit(elems) if elems.len() == 2)));
     assert!(
         matches!(&body.stmts[2], Stmt::Assign { target, op: AssignOp::Add, .. }
@@ -609,7 +609,7 @@ fn take_all(
     )
     .unwrap();
     let func = &program.functions[0];
-    let param_types: Vec<String> = func.params.iter().map(|p| p.ty.display_name()).collect();
+    let param_types: Vec<String> = func.value_params().map(|p| p.ty.display_name()).collect();
     assert_eq!(
         param_types,
         vec![

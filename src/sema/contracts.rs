@@ -222,10 +222,7 @@ impl<'a> Checker<'a> {
     fn check_contract(&mut self, entry: ContractEntry<'_>) -> Result<(), CompileError> {
         use ContractKind::*;
         let ContractEntry { module, kind, decl } = entry;
-        let scope = ScopeCtx {
-            module,
-            file: decl.span.file,
-        };
+        let scope = ScopeCtx::new(module, decl.span.file);
         let Some(&DeclItem::Type(ty)) = self.modules[module.index()].items.get("t") else {
             return Err(missing_type(
                 &self.modules[module.index()].qualified_name,
