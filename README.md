@@ -119,6 +119,7 @@ Generic function bodies are type-checked when specialized.
 
 - `std.Str` — borrowed UTF-8 string view
 - `std.Arr(T)` / `std.Vec(T)` — fixed-length views and heap-allocated growable arrays
+- `std.Arena` — bump allocator over chained chunks: `alloc`/`alloc_zeroed` (size + power-of-two alignment), `create(T)` for a single value, `alloc_array(T)` returning an `Arr(T)`, `reset` (keeps the newest chunk), and `free`. Allocation failures and invalid alignments trap.
 - `std.IO` — `print`, `println`, `eprint`, `eprintln`, and `flush`
 - `std.File` — file I/O (`open`, `read`, `write`, `write_str`, `read_all`, `flush`, `close`)
 - `std.Process` — subprocess execution (`run`)

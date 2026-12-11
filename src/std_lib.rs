@@ -34,6 +34,12 @@ const STD_SOURCES: &[StdSource] = &[
         source: include_str!("../std/vec.brf"),
     },
     StdSource {
+        virtual_path: "<std>/arena.brf",
+        mod_paths: &[&["std", "Arena"]],
+        deps: &[&["std", "Arr"], &["std", "memory"]],
+        source: include_str!("../std/arena.brf"),
+    },
+    StdSource {
         virtual_path: "<std>/str.brf",
         mod_paths: &[&["std", "Str"]],
         deps: &[],

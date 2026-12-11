@@ -10,6 +10,7 @@ mod multifile;
 mod param_modules;
 mod pointers;
 mod primitives;
+mod std_arena;
 mod std_arr;
 mod std_file;
 mod std_io;
