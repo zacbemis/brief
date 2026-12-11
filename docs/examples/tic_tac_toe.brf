@@ -1,0 +1,259 @@
+// Build: brief docs/examples/tic_tac_toe.brf std/arr.brf std/str.brf std/sys/libc.brf std/io.brf -o tic_tac_toe
+// Run: ./tic_tac_toe
+
+use std.Arr
+use std.IO
+use std.Str
+use std.Sys.LibC as C
+
+fn line_winner(ref board: Arr(int), a: ulng, b: ulng, c: ulng): int {
+    let v: int = board.(a)
+    if v != 0 && v == board.(b) && v == board.(c) {
+        v
+    } else {
+        0
+    }
+}
+
+fn winner(ref board: Arr(int)): int {
+    let w: int = line_winner(board, 0, 1, 2)
+    if w != 0 { ret w }
+    w = line_winner(board, 3, 4, 5)
+    if w != 0 { ret w }
+    w = line_winner(board, 6, 7, 8)
+    if w != 0 { ret w }
+    w = line_winner(board, 0, 3, 6)
+    if w != 0 { ret w }
+    w = line_winner(board, 1, 4, 7)
+    if w != 0 { ret w }
+    w = line_winner(board, 2, 5, 8)
+    if w != 0 { ret w }
+    w = line_winner(board, 0, 4, 8)
+    if w != 0 { ret w }
+    line_winner(board, 2, 4, 6)
+}
+
+fn is_full(ref board: Arr(int)): bln {
+    for i: ulng in 0..9 {
+        if board.(i) == 0 {
+            ret false
+        }
+    }
+    true
+}
+
+fn minimax(
+    ref board: Arr(int),
+    depth: int,
+    ai_turn: bln,
+    ai_mark: int,
+    human_mark: int,
+    alpha: int,
+    beta: int
+): int {
+    let w: int = winner(board)
+    if w == ai_mark { ret 10 - depth }
+    if w == human_mark { ret depth - 10 }
+    if is_full(board) { ret 0 }
+
+    if ai_turn {
+        let best: int = -100
+        let a: int = alpha
+        for i: ulng in 0..9 {
+            if board.(i) == 0 {
+                board.(i) = ai_mark
+                let score: int = minimax(board, depth + 1, false, ai_mark, human_mark, a, beta)
+                board.(i) = 0
+                if score > best { best = score }
+                if best > a { a = best }
+                if beta <= a { break }
+            }
+        }
+        best
+    } else {
+        let best: int = 100
+        let b: int = beta
+        for i: ulng in 0..9 {
+            if board.(i) == 0 {
+                board.(i) = human_mark
+                let score: int = minimax(board, depth + 1, true, ai_mark, human_mark, alpha, b)
+                board.(i) = 0
+                if score < best { best = score }
+                if best < b { b = best }
+                if b <= alpha { break }
+            }
+        }
+        best
+    }
+}
+
+fn best_move(ref board: Arr(int), ai_mark: int, human_mark: int): ulng {
+    let best_score: int = -100
+    let chosen: ulng = 0
+    let alpha: int = -100
+    for i: ulng in 0..9 {
+        if board.(i) == 0 {
+            board.(i) = ai_mark
+            let score: int = minimax(board, 1, false, ai_mark, human_mark, alpha, 100)
+            board.(i) = 0
+            if score > best_score {
+                best_score = score
+                chosen = i
+            }
+            if best_score > alpha { alpha = best_score }
+        }
+    }
+    chosen
+}
+
+fn print_cell(cell: int, index: ulng) {
+    if cell == 1 {
+        IO.print(" X ")
+    } else if cell == 2 {
+        IO.print(" O ")
+    } else {
+        IO.print(" ")
+        C.putchar(49 + @convert(int, index))
+        IO.print(" ")
+    }
+}
+
+fn print_board(ref board: Arr(int)) {
+    IO.println("")
+    for row: ulng in 0..3 {
+        let base: ulng = row * 3
+        print_cell(board.(base), base)
+        IO.print("|")
+        print_cell(board.(base + 1), base + 1)
+        IO.print("|")
+        print_cell(board.(base + 2), base + 2)
+        IO.println("")
+        if row < 2 {
+            IO.println("---+---+---")
+        }
+    }
+    IO.println("")
+}
+
+// Reads a single non-whitespace character from one line of stdin.
+// Returns the byte on success, 0 on empty/multi-character input, or -1 on EOF.
+fn read_line_char(): int {
+    let chosen: int = 0
+    let count: int = 0
+    let saw_any: bln = false
+    for {
+        let ch: int = C.getchar()
+        if ch < 0 {
+            if !saw_any {
+                ret -1
+            }
+            break
+        }
+        saw_any = true
+        if ch == 10 {
+            break
+        }
+        if ch == 32 || ch == 9 || ch == 13 {
+            cont
+        }
+        if count == 0 {
+            chosen = ch
+        }
+        count += 1
+    }
+    if count == 1 {
+        chosen
+    } else {
+        0
+    }
+}
+
+// Returns 1 if the player chose X (first), 2 for O (second), or 0 on EOF.
+fn choose_side(): int {
+    for {
+        IO.print("Play as X (first) or O (second)? [X/O]: ")
+        IO.flush()
+        let ch: int = read_line_char()
+        if ch < 0 {
+            ret 0
+        }
+        if ch == 88 || ch == 120 {
+            ret 1
+        }
+        if ch == 79 || ch == 111 {
+            ret 2
+        }
+        IO.println("Please enter X or O.")
+    }
+}
+
+// Returns a board index 0..8, or 9 on EOF.
+fn read_human_move(ref board: Arr(int)): ulng {
+    for {
+        IO.print("Your move (1-9): ")
+        IO.flush()
+        let ch: int = read_line_char()
+        if ch < 0 {
+            ret 9
+        }
+        if ch >= 49 && ch <= 57 {
+            let idx: ulng = @convert(ulng, ch - 49)
+            if board.(idx) == 0 {
+                ret idx
+            }
+            IO.println("That square is already taken.")
+        } else {
+            IO.println("Please enter a number from 1 to 9.")
+        }
+    }
+}
+
+fn main(): int {
+    IO.println("Tic-Tac-Toe (Unbeatable AI)")
+    let human_mark: int = choose_side()
+    if human_mark == 0 {
+        IO.println("")
+        ret 0
+    }
+    let ai_mark: int = if human_mark == 1 { 2 } else { 1 }
+
+    let board: Arr(int) = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let turn: int = 1
+
+    print_board(board)
+    for {
+        if turn == human_mark {
+            let mv: ulng = read_human_move(board)
+            if mv >= 9 {
+                IO.println("")
+                ret 0
+            }
+            board.(mv) = human_mark
+        } else {
+            let mv: ulng = best_move(board, ai_mark, human_mark)
+            board.(mv) = ai_mark
+            IO.print("AI plays ")
+            C.putchar(49 + @convert(int, mv))
+            IO.println(".")
+        }
+
+        print_board(board)
+
+        let w: int = winner(board)
+        if w == ai_mark {
+            IO.println("AI wins!")
+            break
+        }
+        if w == human_mark {
+            IO.println("You win!")
+            break
+        }
+        if is_full(board) {
+            IO.println("It's a tie!")
+            break
+        }
+
+        turn = if turn == 1 { 2 } else { 1 }
+    }
+    0
+}

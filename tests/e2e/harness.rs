@@ -16,7 +16,12 @@ fn unique_temp_stem(prefix: &str, name: &str) -> String {
     format!("{prefix}_{name}_{pid}_{seq}")
 }
 
-fn compile_and_run_output(name: &str, source: &str, extra_sources: &[&Path]) -> Output {
+fn compile_and_run_output(
+    name: &str,
+    source: &str,
+    extra_sources: &[&Path],
+    stdin_input: Option<&[u8]>,
+) -> Output {
     let temp_dir = std::env::temp_dir();
     let stem = unique_temp_stem("brief_e2e", name);
     let source_path = temp_dir.join(format!("{stem}.brf"));
@@ -41,9 +46,28 @@ fn compile_and_run_output(name: &str, source: &str, extra_sources: &[&Path]) -> 
         String::from_utf8_lossy(&compile.stderr),
     );
 
-    let run = Command::new(&output_bin)
-        .output()
-        .expect("failed to run compiled binary");
+    let run = match stdin_input {
+        Some(bytes) => {
+            let mut child = Command::new(&output_bin)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("failed to spawn compiled binary");
+            child
+                .stdin
+                .take()
+                .expect("piped stdin")
+                .write_all(bytes)
+                .expect("failed to write stdin");
+            child
+                .wait_with_output()
+                .expect("failed to wait for compiled binary")
+        }
+        None => Command::new(&output_bin)
+            .output()
+            .expect("failed to run compiled binary"),
+    };
 
     let _ = fs::remove_file(&output_bin);
 
@@ -51,11 +75,20 @@ fn compile_and_run_output(name: &str, source: &str, extra_sources: &[&Path]) -> 
 }
 
 fn compile_and_run_status(name: &str, source: &str, extra_sources: &[&Path]) -> ExitStatus {
-    compile_and_run_output(name, source, extra_sources).status
+    compile_and_run_output(name, source, extra_sources, None).status
 }
 
 pub fn compile_sources_and_output(name: &str, source: &str, extra_sources: &[&Path]) -> Output {
-    compile_and_run_output(name, source, extra_sources)
+    compile_and_run_output(name, source, extra_sources, None)
+}
+
+pub fn compile_sources_with_stdin(
+    name: &str,
+    source: &str,
+    extra_sources: &[&Path],
+    stdin_input: &[u8],
+) -> Output {
+    compile_and_run_output(name, source, extra_sources, Some(stdin_input))
 }
 
 pub fn compile_source_and_run(name: &str, source: &str) -> i32 {

@@ -1,6 +1,7 @@
 mod std {
     mod Sys {
         mod LibC {
+            extern fn getchar(): int
             extern fn putchar(c: int): int
             extern fn fflush(ref stream: byt): int
         }
