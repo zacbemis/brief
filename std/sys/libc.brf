@@ -1,6 +1,10 @@
 mod std {
     mod Sys {
         mod LibC {
+            type PtrSlot [
+                ref ptr: byt
+            ]
+
             extern fn getchar(): int
             extern fn putchar(c: int): int
             extern fn fflush(ref stream: byt): int
@@ -9,6 +13,8 @@ mod std {
             extern fn fread(ref ptr: byt, size: ulng, count: ulng, ref stream: byt): ulng
             extern fn fwrite(ref ptr: byt, size: ulng, count: ulng, ref stream: byt): ulng
             extern fn fclose(ref stream: byt): int
+            extern fn strtod(ref nptr: byt, ref endptr: PtrSlot): dbl
+            extern fn strtof(ref nptr: byt, ref endptr: PtrSlot): flt
         }
     }
 }

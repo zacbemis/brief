@@ -88,6 +88,29 @@ const STD_SOURCES: &[StdSource] = &[
         ],
         source: include_str!("../std/file.brf"),
     },
+    StdSource {
+        virtual_path: "<std>/num.brf",
+        mod_paths: &[
+            &["std", "num"],
+            &["std", "Byt"],
+            &["std", "Sht"],
+            &["std", "Usht"],
+            &["std", "Int"],
+            &["std", "Uint"],
+            &["std", "Lng"],
+            &["std", "Ulng"],
+            &["std", "Flt"],
+            &["std", "Dbl"],
+        ],
+        deps: &[
+            &["std", "num"],
+            &["std", "Arr"],
+            &["std", "Str"],
+            &["std", "memory"],
+            &["std", "Sys", "LibC"],
+        ],
+        source: include_str!("../std/num.brf"),
+    },
 ];
 
 pub(crate) struct StdSelection {
