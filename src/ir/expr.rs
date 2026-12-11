@@ -162,6 +162,13 @@ impl FunctionLowerer<'_> {
                 }
                 self.lower_cast(value, inner.ty, *target)
             }
+            TypedExprKind::Hash(operand) => {
+                let value = self.lower_expr(operand);
+                if self.is_terminated() {
+                    return dummy_value(expr.ty);
+                }
+                self.lower_hash(value, operand.ty)
+            }
             TypedExprKind::Unary { op, operand } => {
                 let value = self.lower_expr(operand);
                 if self.is_terminated() {

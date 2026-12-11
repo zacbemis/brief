@@ -12,6 +12,7 @@ pub(super) enum ContractKind {
     Index,
     Eq,
     Ord,
+    Hash,
 }
 
 impl ContractKind {
@@ -23,6 +24,7 @@ impl ContractKind {
             "Index" => (Self::Index, 2),
             "Eq" => (Self::Eq, 0),
             "Ord" => (Self::Ord, 0),
+            "Hash" => (Self::Hash, 0),
             _ => {
                 return Err(CompileError::new(
                     format!("unknown contract `@{name}`"),
@@ -47,6 +49,7 @@ impl ContractKind {
             "index" => Some(Self::Index),
             "eq" => Some(Self::Eq),
             "ord" => Some(Self::Ord),
+            "hash" => Some(Self::Hash),
             _ => None,
         }
     }
@@ -58,6 +61,7 @@ impl ContractKind {
             Self::Index => "Index",
             Self::Eq => "Eq",
             Self::Ord => "Ord",
+            Self::Hash => "Hash",
         }
     }
 
@@ -68,6 +72,7 @@ impl ContractKind {
             Self::Index => "index",
             Self::Eq => "eq",
             Self::Ord => "ord",
+            Self::Hash => "hash",
         }
     }
 }
@@ -79,6 +84,7 @@ pub(super) struct TypeContracts {
     pub(super) index: Option<(TypeId, TypeId, Callee)>,
     pub(super) eq: Option<Callee>,
     pub(super) ord: Option<Callee>,
+    pub(super) hash: Option<Callee>,
 }
 
 #[derive(Clone, Copy)]
@@ -254,7 +260,15 @@ impl<'a> Checker<'a> {
             }
             Eq => "fn @eq(self: t, other: t): bln".into(),
             Ord => "fn @ord(self: t, other: t): int".into(),
+            Hash => "fn @hash(self: t): ulng".into(),
         };
+        // Hash tables compare keys with `==` after matching hashes.
+        if kind == Hash && !module.declared_contracts.contains(&Eq) {
+            return Err(CompileError::new(
+                format!("module `{name}` contract `@Hash` requires `@Eq` as well"),
+                decl.span,
+            ));
+        }
         let signature_error = || {
             CompileError::new(
                 format!(
@@ -269,22 +283,13 @@ impl<'a> Checker<'a> {
         };
         let callee = Callee::Defined(func_id);
         let sig = self.callee_sig(callee);
-        let [(_, a), (_, b)] = sig.params.as_slice() else {
-            return Err(signature_error());
-        };
-        let (a, b, ret) = (*a, *b, sig.return_type);
-        let valid = match kind {
-            Sequence | StrLiteral => {
-                let elem = args.first().copied().unwrap_or(TypeId::BYT);
-                self.types.as_ref(a) == Some(elem) && b == TypeId::ULNG && ret == ty
+        let valid = match (kind, sig.params.as_slice()) {
+            (Hash, [(_, a)]) => *a == ty && sig.return_type == TypeId::ULNG,
+            (Hash, _) => false,
+            (_, [(_, a), (_, b)]) => {
+                self.binary_contract_sig_valid(kind, ty, &args, *a, *b, sig.return_type)
             }
-            Index => {
-                (a == ty || self.types.as_ref(a) == Some(ty))
-                    && b == args[0]
-                    && (ret == args[1] || self.types.as_ref(ret) == Some(args[1]))
-            }
-            Eq => a == ty && b == ty && ret == TypeId::BLN,
-            Ord => a == ty && b == ty && ret == TypeId::INT,
+            _ => false,
         };
         if !valid {
             return Err(signature_error());
@@ -297,7 +302,49 @@ impl<'a> Checker<'a> {
             Index => contracts.index = Some((args[0], args[1], callee)),
             Eq => contracts.eq = Some(callee),
             Ord => contracts.ord = Some(callee),
+            Hash => contracts.hash = Some(callee),
         }
         Ok(())
     }
+
+    fn binary_contract_sig_valid(
+        &self,
+        kind: ContractKind,
+        ty: TypeId,
+        args: &[TypeId],
+        a: TypeId,
+        b: TypeId,
+        ret: TypeId,
+    ) -> bool {
+        use ContractKind::*;
+        match kind {
+            Sequence | StrLiteral => {
+                let elem = args.first().copied().unwrap_or(TypeId::BYT);
+                self.types.as_ref(a) == Some(elem) && b == TypeId::ULNG && ret == ty
+            }
+            Index => {
+                (a == ty || self.types.as_ref(a) == Some(ty))
+                    && b == args[0]
+                    && (ret == args[1] || self.types.as_ref(ret) == Some(args[1]))
+            }
+            Eq => a == ty && b == ty && ret == TypeId::BLN,
+            Ord => a == ty && b == ty && ret == TypeId::INT,
+            Hash => false,
+        }
+    }
+}
+
+pub(super) fn is_hashable_primitive(ty: TypeId) -> bool {
+    matches!(
+        ty,
+        TypeId::BYT
+            | TypeId::BLN
+            | TypeId::CHR
+            | TypeId::SHT
+            | TypeId::USHT
+            | TypeId::INT
+            | TypeId::UINT
+            | TypeId::LNG
+            | TypeId::ULNG
+    )
 }

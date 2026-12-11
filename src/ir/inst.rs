@@ -56,6 +56,8 @@ pub enum IrBinOp {
     Mul,
     Div,
     Rem,
+    Xor,
+    Shr,
     Eq,
     Ne,
     Lt,

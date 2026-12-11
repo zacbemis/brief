@@ -1,6 +1,7 @@
 mod builder;
 mod cast;
 mod expr;
+mod hash;
 pub mod inst;
 mod place;
 mod stmt;

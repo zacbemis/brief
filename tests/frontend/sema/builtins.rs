@@ -682,3 +682,47 @@ fn main(): int {
         );
     }
 }
+
+#[test]
+fn hash_builtin_accepts_integer_like_primitives_only() {
+    compile(
+        "
+fn main(): int {
+    let values: ulng = @hash(@convert(byt, 1)) + @hash(true) + @hash('x') + @hash(@convert(sht, -1))
+        + @hash(@convert(usht, 1)) + @hash(-1) + @hash(@convert(uint, 1)) + @hash(@convert(lng, 1))
+        + @hash(@max(ulng))
+    if values == 0 { 1 } else { 0 }
+}
+",
+    )
+    .unwrap();
+
+    for (name, src, expected) in [
+        (
+            "float",
+            "fn main(): int { let h: ulng = @hash(1.5)\n 0 }",
+            "cannot hash `dbl`: floating-point `==` is not an equivalence (NaN != NaN)",
+        ),
+        (
+            "struct",
+            "type P [v: int]\nfn main(): int { let h: ulng = @hash(P[1])\n 0 }",
+            "cannot hash values of type `P`; implement `@Hash` on its module",
+        ),
+        (
+            "arity",
+            "fn main(): int { let h: ulng = @hash(1, 2)\n 0 }",
+            "`@hash` expects 1 value argument, got 2",
+        ),
+        (
+            "result_type",
+            "fn main(): int { let h: int = @hash(1)\n 0 }",
+            "expected `int`, found `ulng`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}

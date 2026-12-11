@@ -196,6 +196,8 @@ pub enum TypedExprKind {
         expr: Box<TypedExpr>,
         target: TypeId,
     },
+    /// Scrambles an integer-like primitive (or a `@hash` contract result) into a `ulng`.
+    Hash(Box<TypedExpr>),
     Unary {
         op: TypedUnaryOp,
         operand: Box<TypedExpr>,

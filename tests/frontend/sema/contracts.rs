@@ -110,11 +110,23 @@ fn validates_required_signatures_even_without_operator_use() {
         ),
         ("Eq", "@eq", "fn @eq(ref self: t, other: t): bln { true }"),
         ("Ord", "@ord", "fn @ord(self: t, other: t): ulng { 0 }"),
+        ("Hash", "@hash", "fn @hash(self: t): int { 0 }"),
+        (
+            "Hash",
+            "@hash",
+            "fn @hash(self: t, seed: ulng): ulng { seed }",
+        ),
     ] {
         let name = contract.split('(').next().unwrap();
+        // `@Hash` also requires `@Eq`; supply it so only the hash signature is under test.
+        let (contract, eq_impl) = if name == "Hash" {
+            ("Eq & @Hash", "fn @eq(self: t, other: t): bln { true }")
+        } else {
+            (contract, "")
+        };
         for impl_ in ["", wrong] {
             let err = check_err(&format!(
-                "mod M: @{contract} {{ type t[val: int]\n {impl_} }}\nfn main(): int {{ 0 }}"
+                "mod M: @{contract} {{ type t[val: int]\n {eq_impl}\n {impl_} }}\nfn main(): int {{ 0 }}"
             ));
             let expected = format!("module `M` contract `@{name}` requires `fn {function}(");
             assert!(err.contains(&expected), "{err}");
@@ -294,4 +306,29 @@ fn main(): int {
             "{err}"
         );
     }
+}
+
+#[test]
+fn hash_contract_requires_eq_and_feeds_the_hash_builtin() {
+    let err = check_err(
+        "mod M: @Hash { type t [v: int]\n fn @hash(self: t): ulng { 0 } }\nfn main(): int { 0 }",
+    );
+    assert!(
+        err.contains("module `M` contract `@Hash` requires `@Eq` as well"),
+        "{err}"
+    );
+
+    compile(
+        "
+mod Point: @Eq & @Hash {
+    type t [x: int, y: int]
+    fn @eq(self: t, other: t): bln { self.x == other.x && self.y == other.y }
+    fn @hash(self: t): ulng { @hash(self.x) * 31 + @hash(self.y) }
+}
+fn main(): int {
+    if @hash(Point.t[1, 2]) == @hash(Point.t[1, 2]) { 0 } else { 1 }
+}
+",
+    )
+    .unwrap();
 }

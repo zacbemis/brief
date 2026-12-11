@@ -457,3 +457,25 @@ fn main(): int {
         0
     );
 }
+
+#[test]
+fn hash_builtin_mixes_integer_bits() {
+    // Expected values are MurmurHash3's fmix64 applied to the sign- or zero-extended input.
+    assert_eq!(
+        compile_source_and_run(
+            "hash_builtin_values",
+            "\
+fn main(): int {
+    if @hash(0) != 0 { ret 1 }
+    if @hash(1) != 12994781566227106604 || @hash(true) != @hash(1) { ret 2 }
+    if @hash(-1) != 7256831767414464289 || @hash(@convert(lng, -1)) != @hash(-1) { ret 3 }
+    if @hash(@max(ulng)) != @hash(-1) { ret 4 }
+    if @hash(@convert(byt, 255)) != 1297215527019907880 { ret 5 }
+    if @hash('A') != @hash(@convert(uint, 65)) { ret 6 }
+    0
+}
+",
+        ),
+        0
+    );
+}

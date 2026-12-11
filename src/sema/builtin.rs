@@ -1,5 +1,6 @@
 use crate::diag::{CompileError, Span};
 use crate::sema::Checker;
+use crate::sema::contracts::is_hashable_primitive;
 use crate::sema::expr::is_pure_null_expr;
 use crate::sema::scope::{FunctionScope, UntypedKind};
 use crate::sema::typed::{TypedExpr, TypedExprKind};
@@ -26,6 +27,7 @@ impl Checker<'_> {
             "trap" => self.check_trap_builtin(args, expr_span),
             "cast" => self.check_cast_builtin(fn_scope, args, expr_span, reachable),
             "stack" => self.check_stack_builtin(fn_scope, args, expr_span, reachable),
+            "hash" => self.check_hash_builtin(fn_scope, args, expr_span, reachable),
             _ => Err(CompileError::new(
                 format!("unknown compiler builtin `@{name}`"),
                 name_span,
@@ -325,6 +327,59 @@ impl Checker<'_> {
         Ok(TypedExpr {
             kind: TypedExprKind::Trap,
             ty: TypeId::NEVER,
+        })
+    }
+
+    fn check_hash_builtin(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        args: &[BuiltinArg],
+        expr_span: Span,
+        reachable: bool,
+    ) -> Result<TypedExpr, CompileError> {
+        let [BuiltinArg::Expr(arg)] = args else {
+            return Err(CompileError::new(
+                format!("`@hash` expects 1 value argument, got {}", args.len()),
+                expr_span,
+            ));
+        };
+        let value = self.check_expr(fn_scope, arg, None, reachable)?;
+        let ty = value.ty;
+        let operand = if ty == TypeId::NEVER || is_hashable_primitive(ty) {
+            value
+        } else if let Some(callee) = self.type_contracts.get(&ty).and_then(|c| c.hash) {
+            TypedExpr {
+                kind: TypedExprKind::Call {
+                    callee,
+                    args: vec![value],
+                },
+                ty: TypeId::ULNG,
+            }
+        } else if matches!(ty, TypeId::FLT | TypeId::DBL) {
+            return Err(CompileError::new(
+                format!(
+                    "cannot hash `{}`: floating-point `==` is not an equivalence (NaN != NaN)",
+                    self.types.display(ty)
+                ),
+                arg.span,
+            ));
+        } else {
+            return Err(CompileError::new(
+                format!(
+                    "cannot hash values of type `{}`; implement `@Hash` on its module",
+                    self.types.display(ty)
+                ),
+                arg.span,
+            ));
+        };
+        let ty = if operand.ty == TypeId::NEVER {
+            TypeId::NEVER
+        } else {
+            TypeId::ULNG
+        };
+        Ok(TypedExpr {
+            kind: TypedExprKind::Hash(Box::new(operand)),
+            ty,
         })
     }
 

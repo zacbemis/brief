@@ -1,5 +1,5 @@
 mod std {
-    mod Str: @StrLiteral & @Index(ulng, chr) & @Eq & @Ord {
+    mod Str: @StrLiteral & @Index(ulng, chr) & @Eq & @Ord & @Hash {
         // A borrowed UTF-8 view. The backing bytes must remain alive and unchanged.
         // Empty views always have a null data address.
         type t [
@@ -31,6 +31,15 @@ mod std {
 
         fn @ord(self: t, other: t): int {
             cmp(self, other)
+        }
+
+        // FNV-style byte accumulation; `@hash` applies the final bit mixing.
+        fn @hash(self: t): ulng {
+            let hash: ulng = 14695981039346656037
+            for i: ulng in 0..self.length {
+                hash = (hash + @convert(ulng, read_byte(self.data, i))) * 1099511628211
+            }
+            hash
         }
 
         fn from(ref data: byt, length: ulng): t {
