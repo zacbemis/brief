@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs;
 use std::io::Write as _;
 #[cfg(unix)]
@@ -20,6 +21,7 @@ fn compile_and_run_output(
     name: &str,
     source: &str,
     extra_sources: &[&Path],
+    args: &[&OsStr],
     stdin_input: Option<&[u8]>,
 ) -> Output {
     let temp_dir = std::env::temp_dir();
@@ -49,6 +51,7 @@ fn compile_and_run_output(
     let run = match stdin_input {
         Some(bytes) => {
             let mut child = Command::new(&output_bin)
+                .args(args)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
@@ -65,6 +68,7 @@ fn compile_and_run_output(
                 .expect("failed to wait for compiled binary")
         }
         None => Command::new(&output_bin)
+            .args(args)
             .output()
             .expect("failed to run compiled binary"),
     };
@@ -75,11 +79,20 @@ fn compile_and_run_output(
 }
 
 fn compile_and_run_status(name: &str, source: &str, extra_sources: &[&Path]) -> ExitStatus {
-    compile_and_run_output(name, source, extra_sources, None).status
+    compile_and_run_output(name, source, extra_sources, &[], None).status
 }
 
 pub fn compile_sources_and_output(name: &str, source: &str, extra_sources: &[&Path]) -> Output {
-    compile_and_run_output(name, source, extra_sources, None)
+    compile_and_run_output(name, source, extra_sources, &[], None)
+}
+
+pub fn compile_sources_with_args(
+    name: &str,
+    source: &str,
+    extra_sources: &[&Path],
+    args: &[&OsStr],
+) -> Output {
+    compile_and_run_output(name, source, extra_sources, args, None)
 }
 
 pub fn compile_sources_with_stdin(
@@ -88,7 +101,7 @@ pub fn compile_sources_with_stdin(
     extra_sources: &[&Path],
     stdin_input: &[u8],
 ) -> Output {
-    compile_and_run_output(name, source, extra_sources, Some(stdin_input))
+    compile_and_run_output(name, source, extra_sources, &[], Some(stdin_input))
 }
 
 pub fn compile_source_and_run(name: &str, source: &str) -> i32 {

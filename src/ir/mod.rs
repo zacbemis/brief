@@ -13,6 +13,7 @@ pub use inst::*;
 
 pub fn lower(program: TypedProgram) -> IrProgram {
     let main_id = program.main_id;
+    let main_args = program.main_args;
     let types = program.types;
     let mut strings = Vec::new();
     let mut string_map = HashMap::new();
@@ -32,7 +33,7 @@ pub fn lower(program: TypedProgram) -> IrProgram {
         .map(|func| {
             builder::lower_function(
                 func,
-                func.id == main_id,
+                func.id == main_id && main_args.is_none(),
                 &types,
                 &mut strings,
                 &mut string_map,
@@ -45,5 +46,7 @@ pub fn lower(program: TypedProgram) -> IrProgram {
         strings,
         extern_functions,
         functions,
+        main_id,
+        main_args,
     }
 }

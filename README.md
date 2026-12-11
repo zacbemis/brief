@@ -62,6 +62,12 @@ fn main(): int {
 
 More examples live in [`docs/examples/`](docs/examples/).
 
+### Command-line arguments
+
+Use `fn main(args: std.Arr(std.Str)): int` to receive command-line arguments.
+The first entry is the program name (`argv[0]`); returning an `int` sets the
+exit status. Use `fn main(): int` if you don't need the arguments.
+
 ### Const fields
 
 `type Header [const version: int]` lets construction initialize `version` but

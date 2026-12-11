@@ -1,11 +1,20 @@
 use crate::types::{Callee, ExternFuncId, FuncId, LocalId, TypeId, TypeTable};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MainArgsSpec {
+    pub arr_str_ty: TypeId,
+    pub str_ty: TypeId,
+    pub str_from: FuncId,
+    pub arr_from: FuncId,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedProgram {
     pub types: TypeTable,
     pub extern_functions: Vec<TypedExternFunction>,
     pub functions: Vec<TypedFunction>,
     pub main_id: FuncId,
+    pub main_args: Option<MainArgsSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

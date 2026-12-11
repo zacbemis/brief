@@ -180,9 +180,14 @@ fn add(x: int, y: int): int {
             "unknown type `nope`",
         ),
         (
-            "main_with_params",
+            "main_with_wrong_param_type",
             "fn main(x: int): int { x }",
-            "`main` function cannot take parameters",
+            "`main` parameter must have type `Arr(Str)`, got `int`",
+        ),
+        (
+            "main_with_too_many_params",
+            "fn main(x: int, y: int): int { x + y }",
+            "`main` function can take at most 1 parameter (`args: Arr(Str)`)",
         ),
         (
             "main_omitted_return_type",
@@ -432,6 +437,68 @@ type Point [ x: int, y: int ]
         ),
     ] {
         let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn checks_main_with_cli_args_and_rejects_invalid_signatures() {
+    use brief::diag::SourceMap;
+    const ARR: &str = include_str!("../../../std/arr.brf");
+    const STR: &str = include_str!("../../../std/str.brf");
+
+    let check_with_std = |src: &str| {
+        let mut sources = SourceMap::new();
+        sources.add_file("std/arr.brf", ARR);
+        sources.add_file("std/str.brf", STR);
+        sources.add_file("main.brf", src);
+        brief::check_sources(&sources)
+    };
+
+    let typed = check_with_std(
+        "\
+use std.Arr
+use std.Str
+
+fn main(args: Arr(Str)): int {
+    @convert(int, args.len())
+}
+",
+    )
+    .unwrap();
+    assert!(typed.main_args.is_some());
+
+    let typed_qualified = check_with_std(
+        "\
+fn main(args: std.Arr(std.Str)): int {
+    @convert(int, args.len())
+}
+",
+    )
+    .unwrap();
+    assert!(typed_qualified.main_args.is_some());
+
+    for (name, src, expected) in [
+        (
+            "ref_arr_str_rejected",
+            "use std.Arr\nuse std.Str\nfn main(ref args: Arr(Str)): int { 0 }",
+            "`main` parameter must have type `Arr(Str)`, got `ref std.Arr(std.Str.t).t`",
+        ),
+        (
+            "arr_int_rejected",
+            "use std.Arr\nfn main(args: Arr(int)): int { 0 }",
+            "`main` parameter must have type `Arr(Str)`, got `std.Arr(int).t`",
+        ),
+        (
+            "two_params_rejected",
+            "use std.Arr\nuse std.Str\nfn main(args: Arr(Str), extra: int): int { extra }",
+            "`main` function can take at most 1 parameter (`args: Arr(Str)`)",
+        ),
+    ] {
+        let err = check_with_std(src).unwrap_err().message;
         assert!(
             err.contains(expected),
             "case `{name}`: expected `{expected}`, got: {err}"

@@ -324,6 +324,8 @@ impl<'a> Checker<'a> {
             ));
         }
 
+        let main_args = self.validate_main_params(main_id)?;
+
         // Pass 2: check all function bodies (including any monomorphized during checking).
         let mut functions = Vec::new();
         let mut idx = 0;
@@ -338,6 +340,83 @@ impl<'a> Checker<'a> {
             extern_functions: self.typed_externs,
             functions,
             main_id,
+            main_args,
+        })
+    }
+
+    fn validate_main_params(&self, main_id: FuncId) -> Result<Option<MainArgsSpec>, CompileError> {
+        let params = &self.functions[main_id.index()].params;
+        if params.is_empty() {
+            return Ok(None);
+        }
+        let main_fn = self.func_entries[main_id.index()].decl;
+        let param_ty = params[0].1;
+        if let Some(spec) = self.lookup_main_args_spec()
+            && param_ty == spec.arr_str_ty
+        {
+            return Ok(Some(spec));
+        }
+        Err(CompileError::new(
+            format!(
+                "`main` parameter must have type `Arr(Str)`, got `{}`",
+                self.types.display(param_ty)
+            ),
+            main_fn.value_params().next().unwrap().span,
+        ))
+    }
+
+    fn lookup_main_args_spec(&self) -> Option<MainArgsSpec> {
+        let &DeclItem::Module(std_mod) = self.modules[ModuleId::ROOT.index()].items.get("std")?
+        else {
+            return None;
+        };
+        let &DeclItem::Module(str_mod) = self.modules[std_mod.index()].items.get("Str")? else {
+            return None;
+        };
+        let &DeclItem::Type(str_ty) = self.modules[str_mod.index()].items.get("t")? else {
+            return None;
+        };
+        let &DeclItem::Func(FunctionItem::Concrete(Callee::Defined(str_from))) =
+            self.modules[str_mod.index()].items.get("from")?
+        else {
+            return None;
+        };
+        let str_from_sig = &self.functions[str_from.index()];
+        if str_from_sig.params.len() != 2
+            || self.types.as_ref(str_from_sig.params[0].1) != Some(TypeId::BYT)
+            || str_from_sig.params[1].1 != TypeId::ULNG
+            || str_from_sig.return_type != str_ty
+        {
+            return None;
+        }
+
+        let &DeclItem::ParamModule(arr_pid) = self.modules[std_mod.index()].items.get("Arr")?
+        else {
+            return None;
+        };
+        let &arr_mod = self.param_instantiations.get(&(arr_pid, vec![str_ty]))?;
+        let &DeclItem::Type(arr_str_ty) = self.modules[arr_mod.index()].items.get("t")? else {
+            return None;
+        };
+        let &DeclItem::Func(FunctionItem::Concrete(Callee::Defined(arr_from))) =
+            self.modules[arr_mod.index()].items.get("from")?
+        else {
+            return None;
+        };
+        let arr_from_sig = &self.functions[arr_from.index()];
+        if arr_from_sig.params.len() != 2
+            || self.types.as_ref(arr_from_sig.params[0].1) != Some(str_ty)
+            || arr_from_sig.params[1].1 != TypeId::ULNG
+            || arr_from_sig.return_type != arr_str_ty
+        {
+            return None;
+        }
+
+        Some(MainArgsSpec {
+            arr_str_ty,
+            str_ty,
+            str_from,
+            arr_from,
         })
     }
 
@@ -414,11 +493,11 @@ impl<'a> Checker<'a> {
 
             if scope.module == ModuleId::ROOT
                 && func.name == "main"
-                && let Some(param) = func.value_params().next()
+                && let Some(extra) = func.value_params().nth(1)
             {
                 return Err(CompileError::new(
-                    "`main` function cannot take parameters",
-                    param.span,
+                    "`main` function can take at most 1 parameter (`args: Arr(Str)`)",
+                    extra.span,
                 ));
             }
 

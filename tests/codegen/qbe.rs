@@ -708,3 +708,35 @@ fn main(): int {
         "qbe:\n{qbe}"
     );
 }
+
+#[test]
+fn emits_c_entry_wrapper_for_main_with_cli_args() {
+    let mut sources = SourceMap::new();
+    sources.add_file(
+        "main.brf",
+        r#"
+use std.Arr
+use std.Str
+
+fn main(args: Arr(Str)): int {
+    @convert(int, args.len())
+}
+"#,
+    );
+    let qbe = brief::compile_sources_with_std_to_qbe(&mut sources).unwrap();
+
+    assert!(
+        qbe.contains(
+            "function w $__brief_fn_main(:__brief_gty_std_2eArr_28std_2eStr_2et_29_2et %p0)"
+        ),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("export function w $main(w %argc, l %argv)"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("call $__brief_fn_main(:__brief_gty_std_2eArr_28std_2eStr_2et_29_2et %args)"),
+        "qbe:\n{qbe}"
+    );
+}

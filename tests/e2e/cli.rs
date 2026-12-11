@@ -206,3 +206,86 @@ fn main(): int {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn main_receives_cli_args_as_arr_of_str() {
+    use std::ffi::OsStr;
+
+    use crate::harness::compile_sources_with_args;
+
+    // 1. Echo all args (including argv[0], empty arg "", UTF-8 arg, and numbers).
+    let echo_src = r#"
+use std.Arr
+use std.IO
+use std.Str
+
+fn main(args: Arr(Str)): int {
+    for i: ulng in 0..args.len() {
+        IO.println(args.(i))
+    }
+    0
+}
+"#;
+    let out = compile_sources_with_args(
+        "cli_args_echo",
+        echo_src,
+        &[],
+        &[
+            OsStr::new("hello"),
+            OsStr::new(""),
+            OsStr::new("café 🚀"),
+            OsStr::new("123"),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8(out.stdout).expect("valid utf8");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 5, "stdout:\n{stdout}");
+    assert!(lines[0].contains("cli_args_echo"), "argv[0]: {}", lines[0]);
+    assert_eq!(&lines[1..], &["hello", "", "café 🚀", "123"]);
+
+    // 2. Zero extra arguments (only argv[0]) + qualified `std.Arr(std.Str)` without `use`.
+    let no_args_src = r#"
+fn main(args: std.Arr(std.Str)): int {
+    if args.len() == 1 && !args.0.is_empty() { 0 } else { 1 }
+}
+"#;
+    let out_none = compile_sources_with_args("cli_args_none", no_args_src, &[], &[]);
+    assert_eq!(out_none.status.code(), Some(0));
+
+    // 3. Parsing numeric CLI arguments + recursive call to `main(args.slice(...))`.
+    let sum_src = r#"
+use std.Arr
+use std.Int
+use std.Str
+
+fn main(args: Arr(Str)): int {
+    if args.len() <= 1 {
+        ret 0
+    }
+    Int.parse(args.1) + main(args.slice(1, args.len()))
+}
+"#;
+    let out_sum = compile_sources_with_args(
+        "cli_args_sum_recursive",
+        sum_src,
+        &[],
+        &[OsStr::new("10"), OsStr::new("25"), OsStr::new("7")],
+    );
+    assert_eq!(out_sum.status.code(), Some(42));
+
+    // 4. Invalid UTF-8 in argv traps cleanly via `Str.from`.
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+        use std::os::unix::process::ExitStatusExt as _;
+
+        let trap_signal = crate::harness::compile_source_expect_signal(
+            "cli_args_trap",
+            "fn main(): int { @trap() }",
+        );
+        let bad = OsStr::from_bytes(&[0xff, 0xfe]);
+        let out_bad = compile_sources_with_args("cli_args_invalid_utf8", echo_src, &[], &[bad]);
+        assert_eq!(out_bad.status.signal(), Some(trap_signal));
+    }
+}

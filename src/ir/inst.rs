@@ -1,3 +1,4 @@
+use crate::sema::MainArgsSpec;
 use crate::types::{Callee, ExternFuncId, FuncId, LocalId, TypeId, TypeTable};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -12,6 +13,8 @@ pub struct IrProgram {
     pub strings: Vec<String>,
     pub extern_functions: Vec<IrExternFunction>,
     pub functions: Vec<IrFunction>,
+    pub main_id: FuncId,
+    pub main_args: Option<MainArgsSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
