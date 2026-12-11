@@ -5,6 +5,10 @@ mod std {
             extern fn putchar(c: int): int
             extern fn fflush(ref stream: byt): int
             extern fn write(fd: int, ref buf: byt, count: ulng): lng
+            extern fn fopen(ref path: byt, ref mode: byt): ref byt
+            extern fn fread(ref ptr: byt, size: ulng, count: ulng, ref stream: byt): ulng
+            extern fn fwrite(ref ptr: byt, size: ulng, count: ulng, ref stream: byt): ulng
+            extern fn fclose(ref stream: byt): int
         }
     }
 }

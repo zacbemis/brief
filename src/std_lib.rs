@@ -45,6 +45,12 @@ const STD_SOURCES: &[StdSource] = &[
         deps: &[],
         source: include_str!("../std/sys/libc.brf"),
     },
+    StdSource {
+        virtual_path: "<std>/sys/c_string.brf",
+        mod_paths: &[&["std", "Sys", "CString"]],
+        deps: &[&["std", "Str"], &["std", "memory"]],
+        source: include_str!("../std/sys/c_string.brf"),
+    },
     #[cfg(target_os = "linux")]
     StdSource {
         virtual_path: "<std>/sys/errno_linux.brf",
@@ -68,6 +74,19 @@ const STD_SOURCES: &[StdSource] = &[
             &["std", "Sys", "Errno"],
         ],
         source: include_str!("../std/io.brf"),
+    },
+    StdSource {
+        virtual_path: "<std>/file.brf",
+        mod_paths: &[&["std", "File"]],
+        deps: &[
+            &["std", "Arr"],
+            &["std", "Vec"],
+            &["std", "Str"],
+            &["std", "memory"],
+            &["std", "Sys", "LibC"],
+            &["std", "Sys", "CString"],
+        ],
+        source: include_str!("../std/file.brf"),
     },
 ];
 

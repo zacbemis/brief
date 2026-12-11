@@ -114,6 +114,7 @@ Generic function bodies are type-checked when specialized.
 - `std.Str` — borrowed UTF-8 string view
 - `std.Arr(T)` / `std.Vec(T)` — fixed-length views and heap-allocated growable arrays
 - `std.IO` — `print`, `println`, `eprint`, `eprintln`, and `flush`
+- `std.File` — file I/O (`open`, `read`, `write`, `write_str`, `read_all`, `flush`, `close`)
 - `std.memory` — `alloc`, `alloc_zeroed`, `alloc_array`, `alloc_aligned`, `realloc`, `realloc_array`, and `free`
 
 ## Development
