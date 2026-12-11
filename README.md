@@ -106,6 +106,34 @@ allowed on top-level items, which are visible to the whole program anyway.
 numeric type, such as `@max(int)`. For `flt` and `dbl`, these are the most
 negative and most positive finite values.
 
+### Hashing
+
+`@hash(value)` returns a well-mixed `ulng` for `byt`, `bln`, `chr`, and the
+integer types. A module makes its `t` hashable by declaring `@Eq & @Hash` and
+defining `fn @hash(self: t): ulng`; equal values must hash equally. Module type
+parameters can require these operations with bounds such as `K: @Hash` or
+`T: @Ord & @Eq`, which are checked when the module is instantiated.
+
+```text
+mod Point: @Eq & @Hash {
+    type t [x: int, y: int]
+
+    fn @eq(self: t, other: t): bln { self.x == other.x && self.y == other.y }
+    fn @hash(self: t): ulng { @hash(self.x) * 31 + @hash(self.y) }
+}
+
+fn main(): int {
+    let seen: std.Set(Point.t) = [Point.t[1, 2], Point.t[1, 2]]
+    let ages: std.Map(std.Str, int) = std.Map(std.Str, int).new()
+    ages.add("ann", 31)
+    ages.("ann") += 1
+    @convert(int, seen.len()) + ages.("ann") - 33
+}
+```
+
+See [docs/std-collections.md](docs/std-collections.md) for the API shared by
+all collections.
+
 ## Function parameter groups
 
 Functions can have multiple parenthesized parameter groups. Each group contains
@@ -143,6 +171,7 @@ Generic function bodies are type-checked when specialized.
 
 - `std.Str` — borrowed UTF-8 string view
 - `std.Arr(T)` / `std.Vec(T)` — fixed-length views and heap-allocated growable arrays
+- `std.Map(K, V)` / `std.Set(T)` — hash map and hash set for keys satisfying `@Hash`. Traverse with `Map.key_at(i)` and `Map.values().(i)`, or `Set.value_at(i)`.
 - `std.Arena` — bump allocator over chained chunks: `alloc`/`alloc_zeroed` (size + power-of-two alignment), `create(T)` for a single value, `alloc_array(T)` returning an `Arr(T)`, `reset` (keeps the newest chunk), and `free`. Allocation failures and invalid alignments trap.
 - `std.IO` — `print`, `println`, `eprint`, `eprintln`, and `flush`
 - `std.File` — file I/O (`open`, `read`, `write`, `write_str`, `read_all`, `flush`, `close`)

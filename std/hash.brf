@@ -1,0 +1,464 @@
+mod std {
+    // The index shared by `Map` and `Set`. Keys are stored densely in insertion order, and
+    // removing one moves the last key into its place.
+    priv mod HashTable(K: @Hash) {
+        // `slots` is an open-addressing index of `slot_count` entries (0 or a power of two)
+        // probed linearly. 0 marks an empty slot; otherwise a slot holds a key index + 1.
+        type t [
+            priv keys: Vec(K).t
+            priv hashes: Vec(ulng).t
+            priv ref slots: ulng
+            priv slot_count: ulng
+        ]
+
+        fn new(): t {
+            t[Vec(K).new(), Vec(ulng).new(), null, 0]
+        }
+
+        fn with_capacity(capacity: ulng): t {
+            let table: t = new()
+            reserve_exact(table, capacity)
+            table
+        }
+
+        fn len(self: t): ulng {
+            self.keys.len()
+        }
+
+        // Keeps the load factor at or below 3/4.
+        fn cap(self: t): ulng {
+            self.slot_count / 4 * 3
+        }
+
+        fn key_at(self: t, index: ulng): K {
+            self.keys.(index)
+        }
+
+        // Index of `key`, or `@max(ulng)` when absent.
+        fn find(self: t, key: K): ulng {
+            find_hashed(self, key, @hash(key))
+        }
+
+        // Index of `key`, appending it first when absent.
+        fn insert(ref self: t, key: K): ulng {
+            let hash: ulng = @hash(key)
+            let found: ulng = find_hashed(self, key, hash)
+            if found != @max(ulng) {
+                ret found
+            }
+            reserve(self, 1)
+            let index: ulng = len(self)
+            self.keys.add(key)
+            self.hashes.add(hash)
+            link(self, index, hash)
+            index
+        }
+
+        fn remove_at(ref self: t, index: ulng) {
+            if index >= len(self) {
+                @trap()
+            }
+            unlink(self, slot_of(self, index))
+            let last: ulng = len(self) - 1
+            if index != last {
+                set_slot(self, slot_of(self, last), index + 1)
+            }
+            self.keys.swap_remove(index)
+            self.hashes.swap_remove(index)
+        }
+
+        fn reserve(ref self: t, additional: ulng) {
+            let needed: ulng = needed_len(self, additional)
+            if needed <= cap(self) {
+                ret
+            }
+            let target: ulng = cap(self)
+            if target <= @max(ulng) / 2 {
+                target *= 2
+            }
+            if target < needed {
+                target = needed
+            }
+            rebuild(self, target)
+        }
+
+        fn reserve_exact(ref self: t, additional: ulng) {
+            let needed: ulng = needed_len(self, additional)
+            if needed > cap(self) {
+                rebuild(self, needed)
+            }
+        }
+
+        fn clear(ref self: t) {
+            self.keys.clear()
+            self.hashes.clear()
+            for slot: ulng in 0..self.slot_count {
+                set_slot(self, slot, 0)
+            }
+        }
+
+        fn shrink_to_fit(ref self: t) {
+            if len(self) == 0 {
+                free(self)
+                ret
+            }
+            if slots_for(len(self)) < self.slot_count {
+                rebuild(self, len(self))
+            }
+            self.keys.shrink_to_fit()
+            self.hashes.shrink_to_fit()
+            fit_storage(self)
+        }
+
+        fn clone(self: t): t {
+            let copy: t = with_capacity(len(self))
+            for i: ulng in 0..len(self) {
+                copy.keys.add(self.keys.(i))
+                copy.hashes.add(self.hashes.(i))
+                link(copy, i, self.hashes.(i))
+            }
+            copy
+        }
+
+        fn free(ref self: t) {
+            self.keys.free()
+            self.hashes.free()
+            memory.free(@cast(byt, self.slots.adr))
+            self.slots.adr = null
+            self.slot_count = 0
+        }
+
+        priv fn find_hashed(self: t, key: K, hash: ulng): ulng {
+            if self.slot_count == 0 {
+                ret @max(ulng)
+            }
+            let slot: ulng = home_slot(self, hash)
+            for {
+                let entry: ulng = slot_at(self, slot)
+                if entry == 0 {
+                    ret @max(ulng)
+                }
+                if self.hashes.(entry - 1) == hash && self.keys.(entry - 1) == key {
+                    ret entry - 1
+                }
+                slot = next_slot(self, slot)
+            }
+        }
+
+        priv fn needed_len(self: t, additional: ulng): ulng {
+            if additional > @max(ulng) - len(self) {
+                @trap()
+            }
+            len(self) + additional
+        }
+
+        // Smallest power-of-two slot count (at least 8) whose capacity covers `capacity`.
+        priv fn slots_for(capacity: ulng): ulng {
+            let count: ulng = 8
+            for count / 4 * 3 < capacity {
+                if count > @max(ulng) / 2 {
+                    @trap()
+                }
+                count *= 2
+            }
+            count
+        }
+
+        priv fn rebuild(ref self: t, capacity: ulng) {
+            let count: ulng = slots_for(capacity)
+            ref raw: byt = memory.alloc_zeroed(count, @size(ulng))
+            if raw.adr == null {
+                @trap()
+            }
+            memory.free(@cast(byt, self.slots.adr))
+            self.slots.adr = @cast(ulng, raw.adr)
+            self.slot_count = count
+            for i: ulng in 0..len(self) {
+                link(self, i, self.hashes.(i))
+            }
+            fit_storage(self)
+        }
+
+        // Grows key storage to `cap` so inserts below capacity never reallocate.
+        priv fn fit_storage(ref self: t) {
+            let room: ulng = cap(self) - len(self)
+            self.keys.reserve_exact(room)
+            self.hashes.reserve_exact(room)
+        }
+
+        priv fn link(self: t, index: ulng, hash: ulng) {
+            let slot: ulng = home_slot(self, hash)
+            for slot_at(self, slot) != 0 {
+                slot = next_slot(self, slot)
+            }
+            set_slot(self, slot, index + 1)
+        }
+
+        priv fn slot_of(self: t, index: ulng): ulng {
+            let slot: ulng = home_slot(self, self.hashes.(index))
+            for slot_at(self, slot) != index + 1 {
+                slot = next_slot(self, slot)
+            }
+            slot
+        }
+
+        // Backward-shift deletion keeps probe chains gap-free without tombstones.
+        priv fn unlink(self: t, hole: ulng) {
+            let slot: ulng = next_slot(self, hole)
+            for {
+                let entry: ulng = slot_at(self, slot)
+                if entry == 0 {
+                    break
+                }
+                // The entry can fill the hole unless its home lies cyclically in (hole, slot].
+                // Wrapping subtraction stays correct because `slot_count` divides 2^64.
+                let home: ulng = home_slot(self, self.hashes.(entry - 1))
+                if (slot - home) % self.slot_count >= (slot - hole) % self.slot_count {
+                    set_slot(self, hole, entry)
+                    hole = slot
+                }
+                slot = next_slot(self, slot)
+            }
+            set_slot(self, hole, 0)
+        }
+
+        priv fn home_slot(self: t, hash: ulng): ulng {
+            hash % self.slot_count
+        }
+
+        priv fn next_slot(self: t, slot: ulng): ulng {
+            if slot + 1 == self.slot_count {
+                ret 0
+            }
+            slot + 1
+        }
+
+        priv fn slot_at(self: t, slot: ulng): ulng {
+            ref value: ulng = self.slots.adr + slot
+            value
+        }
+
+        priv fn set_slot(self: t, slot: ulng, value: ulng) {
+            ref target: ulng = self.slots.adr + slot
+            target = value
+        }
+    }
+
+    mod Map(K: @Hash, V: Any): @Index(K, V) {
+        // `values` runs parallel to the table's keys.
+        type t [
+            priv table: HashTable(K).t
+            priv values: Vec(V).t
+        ]
+
+        fn new(): t {
+            t[HashTable(K).new(), Vec(V).new()]
+        }
+
+        fn with_capacity(capacity: ulng): t {
+            let map: t = t[HashTable(K).with_capacity(capacity), Vec(V).new()]
+            fit_values(map)
+            map
+        }
+
+        fn @index(self: t, key: K): ref V {
+            let index: ulng = self.table.find(key)
+            if index == @max(ulng) {
+                @trap()
+            }
+            self.values.(index)
+        }
+
+        fn len(self: t): ulng {
+            self.table.len()
+        }
+
+        fn cap(self: t): ulng {
+            self.table.cap()
+        }
+
+        fn is_empty(self: t): bln {
+            len(self) == 0
+        }
+
+        fn has(self: t, key: K): bln {
+            self.table.find(key) != @max(ulng)
+        }
+
+        fn key_at(self: t, index: ulng): K {
+            self.table.key_at(index)
+        }
+
+        fn values(self: t): Arr(V) {
+            self.values.values()
+        }
+
+        fn add(ref self: t, key: K, value: V) {
+            let before: ulng = len(self)
+            let index: ulng = self.table.insert(key)
+            if len(self) == before {
+                self.values.(index) = value
+                ret
+            }
+            fit_values(self)
+            self.values.add(value)
+        }
+
+        fn remove(ref self: t, key: K): V {
+            let index: ulng = self.table.find(key)
+            if index == @max(ulng) {
+                @trap()
+            }
+            self.table.remove_at(index)
+            self.values.swap_remove(index)
+        }
+
+        fn add_all(ref dst: t, ref src: t) {
+            if dst.adr == src.adr {
+                ret
+            }
+            reserve(dst, src.len())
+            for i: ulng in 0..src.len() {
+                add(dst, src.key_at(i), src.values.(i))
+            }
+        }
+
+        fn reserve(ref self: t, additional: ulng) {
+            self.table.reserve(additional)
+            fit_values(self)
+        }
+
+        fn reserve_exact(ref self: t, additional: ulng) {
+            self.table.reserve_exact(additional)
+            fit_values(self)
+        }
+
+        fn clear(ref self: t) {
+            self.table.clear()
+            self.values.clear()
+        }
+
+        fn shrink_to_fit(ref self: t) {
+            self.table.shrink_to_fit()
+            self.values.shrink_to_fit()
+            fit_values(self)
+        }
+
+        fn clone(self: t): t {
+            let copy: t = t[self.table.clone(), self.values.clone()]
+            fit_values(copy)
+            copy
+        }
+
+        fn free(ref self: t) {
+            self.table.free()
+            self.values.free()
+        }
+
+        priv fn fit_values(ref self: t) {
+            self.values.reserve_exact(cap(self) - self.values.len())
+        }
+    }
+
+    mod Set(T: @Hash): @Sequence(T) {
+        type t [
+            priv table: HashTable(T).t
+        ]
+
+        fn new(): t {
+            t[HashTable(T).new()]
+        }
+
+        fn with_capacity(capacity: ulng): t {
+            t[HashTable(T).with_capacity(capacity)]
+        }
+
+        fn from(ref data: T, length: ulng): t {
+            if length == 0 {
+                ret new()
+            }
+            if data.adr == null {
+                @trap()
+            }
+            let set: t = with_capacity(length)
+            for i: ulng in 0..length {
+                ref value: T = data.adr + i
+                add(set, value)
+            }
+            set
+        }
+
+        fn @sequence(ref data: T, length: ulng): t {
+            from(data, length)
+        }
+
+        fn len(self: t): ulng {
+            self.table.len()
+        }
+
+        fn cap(self: t): ulng {
+            self.table.cap()
+        }
+
+        fn is_empty(self: t): bln {
+            len(self) == 0
+        }
+
+        fn has(self: t, value: T): bln {
+            self.table.find(value) != @max(ulng)
+        }
+
+        fn value_at(self: t, index: ulng): T {
+            self.table.key_at(index)
+        }
+
+        fn add(ref self: t, value: T) {
+            self.table.insert(value)
+        }
+
+        // Returns the stored element, which may differ from `value` under a custom `@Eq`.
+        fn remove(ref self: t, value: T): T {
+            let index: ulng = self.table.find(value)
+            if index == @max(ulng) {
+                @trap()
+            }
+            let removed: T = value_at(self, index)
+            self.table.remove_at(index)
+            removed
+        }
+
+        fn add_all(ref dst: t, ref src: t) {
+            if dst.adr == src.adr {
+                ret
+            }
+            reserve(dst, src.len())
+            for i: ulng in 0..src.len() {
+                add(dst, src.value_at(i))
+            }
+        }
+
+        fn reserve(ref self: t, additional: ulng) {
+            self.table.reserve(additional)
+        }
+
+        fn reserve_exact(ref self: t, additional: ulng) {
+            self.table.reserve_exact(additional)
+        }
+
+        fn clear(ref self: t) {
+            self.table.clear()
+        }
+
+        fn shrink_to_fit(ref self: t) {
+            self.table.shrink_to_fit()
+        }
+
+        fn clone(self: t): t {
+            t[self.table.clone()]
+        }
+
+        fn free(ref self: t) {
+            self.table.free()
+        }
+    }
+}

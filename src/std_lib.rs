@@ -34,6 +34,17 @@ const STD_SOURCES: &[StdSource] = &[
         source: include_str!("../std/vec.brf"),
     },
     StdSource {
+        virtual_path: "<std>/hash.brf",
+        mod_paths: &[&["std", "Map"], &["std", "Set"], &["std", "HashTable"]],
+        deps: &[
+            &["std", "Arr"],
+            &["std", "Vec"],
+            &["std", "memory"],
+            &["std", "HashTable"],
+        ],
+        source: include_str!("../std/hash.brf"),
+    },
+    StdSource {
         virtual_path: "<std>/arena.brf",
         mod_paths: &[&["std", "Arena"]],
         deps: &[&["std", "Arr"], &["std", "memory"]],

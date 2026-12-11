@@ -13,6 +13,7 @@ mod primitives;
 mod std_arena;
 mod std_arr;
 mod std_file;
+mod std_hash;
 mod std_io;
 mod std_memory;
 mod std_num;
