@@ -6,18 +6,18 @@ Standard library data structures (`Arr`, `Vec`, `Set`, `Map`, `Heap`, `Queue`, e
 
 ### Core (all collections)
 - `type t` — collection representation
-- `fn len(ref self: t): ulng` — number of stored elements
-- `fn is_empty(ref self: t): bln` — `len(self) == 0`
+- `fn len(self: t): ulng` — number of stored elements
+- `fn is_empty(self: t): bln` — `len(self) == 0`
 
 ### Lifecycle (owning heap collections: `Vec`, `Set`, `Map`, `Heap`, `Queue`)
 - `fn new(): t` — empty collection with no allocation (`capacity == 0`)
 - `fn with_capacity(capacity: ulng): t` — pre-allocated empty collection (`capacity == 0` matches `new()`)
-- `fn cap(ref self: t): ulng` — current allocated capacity
+- `fn cap(self: t): ulng` — current allocated capacity
 - `fn reserve(ref self: t, additional: ulng)` — ensure room for `additional` more elements with geometric growth
 - `fn reserve_exact(ref self: t, additional: ulng)` — ensure room for at least `additional` more elements without over-allocating
 - `fn clear(ref self: t)` — reset length to `0`, keeping allocated storage
 - `fn shrink_to_fit(ref self: t)` — shrink allocation to `len(self)` (frees when empty)
-- `fn clone(ref self: t): t` — deep-copy storage into an independent collection
+- `fn clone(self: t): t` — deep-copy storage into an independent collection
 - `fn free(ref self: t)` — release backing memory and reset to the unallocated empty state (idempotent)
 
 ### Growable (`Vec`, `Set`, `Heap`, `Queue`; key-value variant on `Map`)
@@ -25,15 +25,15 @@ Standard library data structures (`Arr`, `Vec`, `Set`, `Map`, `Heap`, `Queue`, e
 - `fn add_all(ref dst: t, ref src: t)` — add all elements from `src` into `dst` (must handle `dst` and `src` aliasing safely)
 
 ### Ordered / Removable-Next (`Vec`, `Heap`, `Queue`)
-- `fn peek(ref self: t): ref T` — inspect the next element to be taken without removing it (traps when empty)
+- `fn peek(self: t): ref T` — inspect the next element to be taken without removing it (traps when empty)
 - `fn take(ref self: t): T` — remove and return the next element (`Vec`: back, `Heap`: top, `Queue`: front; traps when empty)
 
 ### Indexed (`Arr`, `Vec`)
-- `@Index(ulng, T)` (`fn @index(ref self: t, index: ulng): ref T`) — bounds-checked element reference via `v.(i)` / `v.0` (traps when out of bounds)
-- `fn first(ref self: t): ref T` — first element reference (traps when empty)
-- `fn last(ref self: t): ref T` — last element reference (traps when empty)
-- `fn swap(ref self: t, a: ulng, b: ulng)` — swap two elements in place (traps when out of bounds)
-- `fn reverse(ref self: t)` — reverse elements in place
+- `@Index(ulng, T)` (`fn @index(self: t, index: ulng): ref T`) — bounds-checked element reference via `v.(i)` / `v.0` (traps when out of bounds)
+- `fn first(self: t): ref T` — first element reference (traps when empty)
+- `fn last(self: t): ref T` — last element reference (traps when empty)
+- `fn swap(self: t, a: ulng, b: ulng)` — swap two elements in place (traps when out of bounds)
+- `fn reverse(self: t)` — reverse elements in place
 
 ### Positioned Mutation (`Vec`)
 - `fn insert(ref self: t, index: ulng, value: T)` — insert at `index`, shifting subsequent elements right (traps if `index > len`)
@@ -44,9 +44,9 @@ Standard library data structures (`Arr`, `Vec`, `Set`, `Map`, `Heap`, `Queue`, e
 ### Non-Owning Views (`Arr`)
 - `fn empty(): t` — empty view (`t[null, 0]`)
 - `fn from(ref data: T, length: ulng): t` — wrap contiguous storage (canonicalizes `length == 0` to `empty()`; traps on `null` with `length > 0`)
-- `fn slice(ref self: t, start: ulng, end: ulng): t` — shared sub-view over `[start, end)`
-- `fn fill(ref self: t, value: T)` — assign `value` to every slot
-- `fn copy_from(ref dst: t, ref src: t)` — overlap-safe elementwise copy between equal-length views
+- `fn slice(self: t, start: ulng, end: ulng): t` — shared sub-view over `[start, end)`
+- `fn fill(self: t, value: T)` — assign `value` to every slot
+- `fn copy_from(dst: t, src: t)` — overlap-safe elementwise copy between equal-length views
 
 ### Keyed / Membership (`Set`, `Map`)
 - `fn has(ref self: t, key: K): bln` — membership check
@@ -64,6 +64,10 @@ and dedicated `@`-prefixed contract functions (`fn @sequence`, `fn @str_literal`
 `Arr` and `Vec` implement `@Sequence(T)` for list literals (`[1, 2]` and contextual `[]`) via
 `fn @sequence`, and `@Index(ulng, T)` for `value.(key)` / `value.0` via `fn @index` (numeric
 shorthand first checks positional record fields; returning `ref T` makes the index assignable).
+
+Passing these collections by value copies the header, not the elements. This lets a `const`
+field be queried or indexed (including element writes), while operations that change the header
+or release its allocation still require a mutable `ref` to the collection.
 
 `Str` implements `@StrLiteral` via `fn @str_literal`, `@Index(ulng, chr)` via `fn @index`
 (read-only character indexing), `@Eq` via `fn @eq`, and `@Ord` via `fn @ord`.

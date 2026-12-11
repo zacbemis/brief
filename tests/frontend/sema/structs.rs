@@ -412,3 +412,226 @@ fn rejects_invalid_unnamed_record_fields_and_positional_access() {
         );
     }
 }
+
+#[test]
+fn checks_const_fields_and_rejects_modifications_and_mutable_borrows() {
+    let typed = compile(
+        "\
+type Inner [
+    a: int
+    const b: int
+]
+
+type Point [
+    const x: int
+    y: int
+]
+
+type Pair [
+    const int
+    int
+]
+
+type Holder [
+    ref target: int
+]
+
+type Outer [
+    const inner: Inner
+    const holder: Holder
+    pt: Point
+]
+
+type Node [
+    const value: int
+    const ref next: Node
+]
+
+mod Box(T: Any) {
+    type t [
+        const value: T
+    ]
+
+    fn new(v: T): t { t[v] }
+    fn get(self: t): T { self.value }
+}
+
+fn read_point(ref p: Point): int {
+    p.x + p.y
+}
+
+fn read_inner(inner: Inner): int {
+    inner.a + inner.b
+}
+
+fn main(): int {
+    let p: Point = Point[10, 20]
+    p.y = 25
+    let sum: int = read_point(p)
+    // Whole-value reassignment of a mutable `let` variable is allowed.
+    p = Point[1, 2]
+
+    let pair: Pair = Pair[3, 4]
+    pair.1 = 5
+
+    let x: int = 7
+    let o: Outer = Outer[Inner[1, 2], Holder[x], Point[8, 9]]
+    o.pt.y = 11
+    o.pt = Point[12, 13]
+    // Copying a `const` struct field by value produces an independent mutable local.
+    let copy: Inner = o.inner
+    copy.a = 99
+    // Reading through a `ref` inside a `const` struct field, or mutating the external target, is allowed.
+    let same: bln = o.holder.target.adr == x.adr
+    ref rx: int = o.holder.target
+    o.holder.target = 8
+
+    let n2: Node = Node[2, null]
+    let n1: Node = Node[1, n2]
+    let has_next: bln = n1.next.adr != null
+
+    let b: Box(int) = Box(int).new(42)
+    let sz: ulng = @size(p.x)
+    if same && has_next && sz > 0 {
+        sum + pair.0 + pair.1 + read_inner(o.inner) + rx + n1.value + n1.next.value + b.get()
+    } else {
+        0
+    }
+}
+",
+    )
+    .unwrap();
+    assert_eq!(
+        typed.functions[typed.main_id.index()].return_type,
+        TypeId::INT
+    );
+
+    for (name, src, expected) in [
+        (
+            "assign_const_named_field",
+            "type Point [ const x: int, y: int ]\nfn main(): int { let p: Point = Point[1, 2]\n p.x = 3\n 0 }",
+            "cannot modify `const` field `x` of `Point`",
+        ),
+        (
+            "compound_assign_const_named_field",
+            "type Point [ const x: int, y: int ]\nfn main(): int { let p: Point = Point[1, 2]\n p.x += 1\n 0 }",
+            "cannot modify `const` field `x` of `Point`",
+        ),
+        (
+            "assign_const_positional_field",
+            "type Pair [ const int, int ]\nfn main(): int { let p: Pair = Pair[1, 2]\n p.0 = 3\n 0 }",
+            "cannot modify `const` field `0` of `Pair`",
+        ),
+        (
+            "compound_assign_const_positional_field",
+            "type Pair [ const int, int ]\nfn main(): int { let p: Pair = Pair[1, 2]\n p.0 += 1\n 0 }",
+            "cannot modify `const` field `0` of `Pair`",
+        ),
+        (
+            "assign_const_field_grouped",
+            "type Point [ const x: int, y: int ]\nfn main(): int { let p: Point = Point[1, 2]\n ((p).x) = 3\n 0 }",
+            "cannot modify `const` field `x` of `Point`",
+        ),
+        (
+            "assign_const_field_through_ref_local",
+            "type Point [ const x: int, y: int ]\nfn main(): int { let p: Point = Point[1, 2]\n ref r: Point = p\n r.x = 3\n 0 }",
+            "cannot modify `const` field `x` of `Point`",
+        ),
+        (
+            "assign_const_field_through_ref_param",
+            "type Point [ const x: int, y: int ]\nfn bad(ref p: Point) { p.x = 3 }\nfn main(): int { 0 }",
+            "cannot modify `const` field `x` of `Point`",
+        ),
+        (
+            "assign_const_field_through_ref_return",
+            "type Point [ const x: int, y: int ]\nfn get(ref p: Point): ref Point { p }\nfn main(): int { let p: Point = Point[1, 2]\n get(p).x = 3\n 0 }",
+            "cannot modify `const` field `x` of `Point`",
+        ),
+        (
+            "assign_nested_mutable_field_in_const_struct_field",
+            "type Inner [ a: int ]\ntype Outer [ const inner: Inner ]\nfn main(): int { let o: Outer = Outer[Inner[1]]\n o.inner.a = 2\n 0 }",
+            "cannot modify `const` field `inner` of `Outer`",
+        ),
+        (
+            "rebind_nested_ref_in_const_struct_field",
+            "type Holder [ ref ptr: int ]\ntype Outer [ const h: Holder ]\nfn main(): int { let x: int = 1\n let y: int = 2\n let o: Outer = Outer[Holder[x]]\n o.h.ptr.adr = y.adr\n 0 }",
+            "cannot modify `const` field `h` of `Outer`",
+        ),
+        (
+            "rebind_const_ref_field",
+            "type Node [ value: int, const ref next: Node ]\nfn main(): int { let a: Node = Node[1, null]\n let b: Node = Node[2, null]\n a.next.adr = b.adr\n 0 }",
+            "cannot modify `const` field `next` of `Node`",
+        ),
+        (
+            "ptr_add_const_ref_field",
+            "type Holder [ const ref ptr: int ]\nfn main(): int { let x: int = 1\n let h: Holder = Holder[x]\n h.ptr.adr += 1\n 0 }",
+            "cannot modify `const` field `ptr` of `Holder`",
+        ),
+        (
+            "rebind_grouped_const_ref_field",
+            "type Holder [ const ref ptr: int ]\nfn main(): int { let x: int = 1\n let y: int = 2\n let h: Holder = Holder[x]\n (h.ptr).adr = y.adr\n 0 }",
+            "cannot modify `const` field `ptr` of `Holder`",
+        ),
+        (
+            "ref_local_to_const_field",
+            "type Point [ const x: int, y: int ]\nfn main(): int { let p: Point = Point[1, 2]\n ref r: int = p.x\n 0 }",
+            "cannot create reference to `const` field `x` of `Point`",
+        ),
+        (
+            "ref_if_branch_to_const_field",
+            "type Point [ const x: int, y: int ]\nfn main(): int { let p: Point = Point[1, 2]\n ref r: int = if true { p.x } else { p.y }\n 0 }",
+            "cannot create reference to `const` field `x` of `Point`",
+        ),
+        (
+            "ref_param_to_const_field",
+            "type Point [ const x: int, y: int ]\nfn bump(ref v: int) { v += 1 }\nfn main(): int { let p: Point = Point[1, 2]\n bump(p.x)\n 0 }",
+            "cannot create reference to `const` field `x` of `Point`",
+        ),
+        (
+            "ref_return_to_const_field",
+            "type Point [ const x: int, y: int ]\nfn leak(ref p: Point): ref int { p.x }\nfn main(): int { 0 }",
+            "cannot create reference to `const` field `x` of `Point`",
+        ),
+        (
+            "struct_lit_ref_to_const_field",
+            "type Point [ const x: int, y: int ]\ntype Holder [ ref ptr: int ]\nfn main(): int { let p: Point = Point[1, 2]\n let h: Holder = Holder[p.x]\n 0 }",
+            "cannot create reference to `const` field `x` of `Point`",
+        ),
+        (
+            "ref_method_receiver_on_const_field",
+            "mod Counter { type t [ n: int ]\n fn inc(ref self: t) { self.n += 1 } }\ntype Outer [ const c: Counter ]\nfn main(): int { let o: Outer = Outer[Counter.t[0]]\n o.c.inc()\n 0 }",
+            "cannot create reference to `const` field `c` of `Outer`",
+        ),
+        (
+            "ref_index_receiver_on_const_field",
+            "mod Bag: @Index(int, int) { type t [ v: int ]\n fn @index(ref self: t, i: int): ref int { self.v } }\ntype Outer [ const bag: Bag ]\nfn main(): int { let o: Outer = Outer[Bag.t[5]]\n o.bag.(0) = 9\n 0 }",
+            "cannot create reference to `const` field `bag` of `Outer`",
+        ),
+        (
+            "adr_of_const_field",
+            "type Point [ const x: int, y: int ]\nfn main(): int { let p: Point = Point[1, 2]\n let b: bln = p.x.adr == null\n 0 }",
+            "cannot take address of `const` field `x` of `Point`",
+        ),
+        (
+            "adr_of_nested_field_in_const_struct",
+            "type Inner [ a: int ]\ntype Outer [ const inner: Inner ]\nfn main(): int { let o: Outer = Outer[Inner[1]]\n let b: bln = o.inner.a.adr == null\n 0 }",
+            "cannot take address of `const` field `inner` of `Outer`",
+        ),
+        (
+            "assign_const_field_in_param_module",
+            "mod Box(T: Any) { type t [ const value: T ] }\nfn main(): int { let b: Box(int) = Box(int).t[1]\n b.value = 2\n 0 }",
+            "cannot modify `const` field `value` of `Box(int).t`",
+        ),
+        (
+            "assign_const_zst_field",
+            "type HasUnit [ const u: [] ]\nfn main(): int { let h: HasUnit = HasUnit[[]]\n h.u = []\n 0 }",
+            "cannot modify `const` field `u` of `HasUnit`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}

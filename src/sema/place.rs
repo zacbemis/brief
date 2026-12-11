@@ -5,22 +5,33 @@ use crate::sema::typed::{TypedExpr, TypedExprKind, TypedPlace, TypedPlaceKind};
 use crate::syntax::ast::{BinaryOp, Expr, ExprKind, FieldKey};
 use crate::types::{Callee, TypeId};
 
+#[derive(Debug, Clone)]
+pub(super) struct ConstFieldOrigin {
+    pub(super) struct_name: String,
+    pub(super) field: FieldKey,
+}
+
+pub(super) struct CheckedPlace {
+    pub(super) place: TypedPlace,
+    pub(super) const_origin: Option<ConstFieldOrigin>,
+}
+
 pub(super) enum PlaceOrTemp {
-    Place(TypedPlace),
+    Place(CheckedPlace),
     Temp(TypedExpr),
 }
 
 impl PlaceOrTemp {
     fn ty(&self) -> TypeId {
         match self {
-            Self::Place(place) => place.ty,
+            Self::Place(checked) => checked.place.ty,
             Self::Temp(value) => value.ty,
         }
     }
 
     pub(super) fn into_expr(self) -> TypedExpr {
         match self {
-            Self::Place(place) => place_to_expr(place),
+            Self::Place(checked) => place_to_expr(checked.place),
             Self::Temp(value) => value,
         }
     }
@@ -111,10 +122,19 @@ impl Checker<'_> {
                 let ty = projection.ty();
                 if ty == TypeId::NEVER || self.types.as_ref(ty).is_some() {
                     Ok(projection.into_expr())
-                } else if let PlaceOrTemp::Place(place) = projection {
+                } else if let PlaceOrTemp::Place(checked) = projection {
+                    if let Some(origin) = checked.const_origin {
+                        return Err(CompileError::new(
+                            format!(
+                                "cannot create reference to `const` field `{}` of `{}`",
+                                origin.field, origin.struct_name
+                            ),
+                            expr.span,
+                        ));
+                    }
                     self.require_ref_pointee(ty, expr.span)?;
                     Ok(TypedExpr {
-                        kind: TypedExprKind::AddrOf(Box::new(place)),
+                        kind: TypedExprKind::AddrOf(Box::new(checked.place)),
                         ty: self.types.ref_of(ty),
                     })
                 } else {
@@ -259,9 +279,7 @@ impl Checker<'_> {
                 let (_, _, callee) = index_contract
                     .or_else(|| {
                         let pointee = self.types.as_adr(ty)?;
-                        let contract = self.type_contracts.get(&pointee)?.index?;
-                        self.types.as_ref(self.callee_sig(contract.2).params[0].1)?;
-                        Some(contract)
+                        self.type_contracts.get(&pointee)?.index
                     })
                     .ok_or_else(|| {
                         CompileError::new(
@@ -297,14 +315,17 @@ impl Checker<'_> {
                         reachable,
                     );
                 }
-                let (ty, offset) = self.lookup_struct_field(ty, field, *field_span)?;
+                let (ty, offset, field_const) = self.lookup_struct_field(ty, field, *field_span)?;
                 Ok(match base {
-                    PlaceOrTemp::Place(base) => PlaceOrTemp::Place(TypedPlace {
-                        kind: TypedPlaceKind::Field {
-                            base: Box::new(base),
-                            offset,
+                    PlaceOrTemp::Place(base) => PlaceOrTemp::Place(CheckedPlace {
+                        place: TypedPlace {
+                            kind: TypedPlaceKind::Field {
+                                base: Box::new(base.place),
+                                offset,
+                            },
+                            ty,
                         },
-                        ty,
+                        const_origin: base.const_origin.or(field_const),
                     }),
                     PlaceOrTemp::Temp(base) => PlaceOrTemp::Temp(TypedExpr {
                         kind: TypedExprKind::FieldAccess {
@@ -329,7 +350,14 @@ impl Checker<'_> {
         reachable: bool,
     ) -> Result<PlaceOrTemp, CompileError> {
         let expected = self.callee_sig(callee).params[0].1;
-        let receiver = self.coerce_receiver(base, expected, target_span)?;
+        let receiver = if self.types.as_adr(base.ty()) == Some(expected) {
+            TypedExpr {
+                kind: TypedExprKind::Deref(Box::new(base.into_expr())),
+                ty: expected,
+            }
+        } else {
+            self.coerce_receiver(base, expected, target_span)?
+        };
         let call = self.check_call_args(
             fn_scope,
             callee,
@@ -411,7 +439,16 @@ impl Checker<'_> {
                         kind: TypedExprKind::CastPtr(Box::new(projection.into_expr())),
                         ty: self.types.adr_of(inner),
                     })
-                } else if let PlaceOrTemp::Place(place) = projection {
+                } else if let PlaceOrTemp::Place(checked) = projection {
+                    if let Some(origin) = checked.const_origin {
+                        return Err(CompileError::new(
+                            format!(
+                                "cannot take address of `const` field `{}` of `{}`",
+                                origin.field, origin.struct_name
+                            ),
+                            adr_span,
+                        ));
+                    }
                     if self.types.is_zero_sized(ty) {
                         return Err(CompileError::new(
                             format!(
@@ -422,7 +459,7 @@ impl Checker<'_> {
                         ));
                     }
                     Ok(TypedExpr {
-                        kind: TypedExprKind::AddrOf(Box::new(place)),
+                        kind: TypedExprKind::AddrOf(Box::new(checked.place)),
                         ty: self.types.adr_of(ty),
                     })
                 } else {
@@ -471,26 +508,35 @@ impl Checker<'_> {
             ExprKind::Ident(name) => {
                 let (id, ty) = self.resolve_local_or_module_err(fn_scope, name, expr.span)?;
                 if let Some(inner) = self.types.as_ref(ty) {
-                    Ok(PlaceOrTemp::Place(TypedPlace {
-                        kind: TypedPlaceKind::Deref(Box::new(TypedExpr {
-                            kind: TypedExprKind::Local(id),
-                            ty,
-                        })),
-                        ty: inner,
+                    Ok(PlaceOrTemp::Place(CheckedPlace {
+                        place: TypedPlace {
+                            kind: TypedPlaceKind::Deref(Box::new(TypedExpr {
+                                kind: TypedExprKind::Local(id),
+                                ty,
+                            })),
+                            ty: inner,
+                        },
+                        const_origin: None,
                     }))
                 } else {
-                    Ok(PlaceOrTemp::Place(TypedPlace {
-                        kind: TypedPlaceKind::Local(id),
-                        ty,
+                    Ok(PlaceOrTemp::Place(CheckedPlace {
+                        place: TypedPlace {
+                            kind: TypedPlaceKind::Local(id),
+                            ty,
+                        },
+                        const_origin: None,
                     }))
                 }
             }
             ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
                 let call_expr = self.check_invocation(fn_scope, expr, reachable)?;
                 if let Some(inner) = self.types.as_ref(call_expr.ty) {
-                    Ok(PlaceOrTemp::Place(TypedPlace {
-                        kind: TypedPlaceKind::Deref(Box::new(call_expr)),
-                        ty: inner,
+                    Ok(PlaceOrTemp::Place(CheckedPlace {
+                        place: TypedPlace {
+                            kind: TypedPlaceKind::Deref(Box::new(call_expr)),
+                            ty: inner,
+                        },
+                        const_origin: None,
                     }))
                 } else {
                     Ok(PlaceOrTemp::Temp(call_expr))
@@ -509,9 +555,12 @@ impl Checker<'_> {
             ExprKind::FieldAccess { .. } | ExprKind::Index { .. } => {
                 let projection = self.check_projection(fn_scope, expr, reachable)?;
                 if let Some(inner) = self.types.as_ref(projection.ty()) {
-                    Ok(PlaceOrTemp::Place(TypedPlace {
-                        kind: TypedPlaceKind::Deref(Box::new(projection.into_expr())),
-                        ty: inner,
+                    Ok(PlaceOrTemp::Place(CheckedPlace {
+                        place: TypedPlace {
+                            kind: TypedPlaceKind::Deref(Box::new(projection.into_expr())),
+                            ty: inner,
+                        },
+                        const_origin: None,
                     }))
                 } else {
                     Ok(projection)
@@ -541,9 +590,12 @@ impl Checker<'_> {
                         adr_span,
                     ));
                 }
-                Ok(PlaceOrTemp::Place(TypedPlace {
-                    kind: TypedPlaceKind::Local(local),
-                    ty,
+                Ok(PlaceOrTemp::Place(CheckedPlace {
+                    place: TypedPlace {
+                        kind: TypedPlaceKind::Local(local),
+                        ty,
+                    },
+                    const_origin: None,
                 }))
             }
             ExprKind::Call { .. } | ExprKind::MethodCall { .. } => Err(CompileError::new(
@@ -552,8 +604,10 @@ impl Checker<'_> {
             )),
             ExprKind::FieldAccess { .. } | ExprKind::Index { .. } => {
                 match self.check_projection(fn_scope, base, reachable)? {
-                    PlaceOrTemp::Place(place) if self.types.as_ref(place.ty).is_some() => {
-                        Ok(PlaceOrTemp::Place(place))
+                    PlaceOrTemp::Place(checked)
+                        if self.types.as_ref(checked.place.ty).is_some() =>
+                    {
+                        Ok(PlaceOrTemp::Place(checked))
                     }
                     PlaceOrTemp::Place(_) => {
                         let ExprKind::FieldAccess { field, .. } = &base.kind else {

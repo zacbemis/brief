@@ -2,8 +2,8 @@ use crate::diag::{CompileError, Span};
 use crate::sema::place::{PlaceOrTemp, place_to_expr};
 use crate::sema::scope::FunctionScope;
 use crate::sema::typed::{
-    TypedBinaryOp, TypedExpr, TypedExprKind, TypedLogicalOp, TypedPlace, TypedPlaceKind,
-    TypedPtrOp, TypedUnaryOp,
+    TypedBinaryOp, TypedExpr, TypedExprKind, TypedLogicalOp, TypedPlaceKind, TypedPtrOp,
+    TypedUnaryOp,
 };
 use crate::sema::{Checker, DeclItem, FuncSig};
 use crate::syntax::ast::{BinaryOp, Block, Expr, ExprKind, FieldKey, Path, PathSegment, UnaryOp};
@@ -973,7 +973,7 @@ impl Checker<'_> {
 
         let typed_recv = self.check_place_or_temp(fn_scope, receiver, reachable)?;
         let recv_ty = match typed_recv {
-            PlaceOrTemp::Place(ref place) => place.ty,
+            PlaceOrTemp::Place(ref checked) => checked.place.ty,
             PlaceOrTemp::Temp(value) if value.ty == TypeId::NEVER => return Ok(value),
             PlaceOrTemp::Temp(ref value) => value.ty,
         };
@@ -1078,15 +1078,28 @@ impl Checker<'_> {
     ) -> Result<TypedExpr, CompileError> {
         let typed = if self.types.as_ref(expected).is_some() {
             match receiver {
-                PlaceOrTemp::Place(TypedPlace {
-                    kind: TypedPlaceKind::Deref(value),
-                    ..
-                }) => *value,
-                PlaceOrTemp::Place(place) => {
-                    self.require_ref_pointee(place.ty, span)?;
+                PlaceOrTemp::Place(checked)
+                    if matches!(checked.place.kind, TypedPlaceKind::Deref(_)) =>
+                {
+                    let TypedPlaceKind::Deref(value) = checked.place.kind else {
+                        unreachable!()
+                    };
+                    *value
+                }
+                PlaceOrTemp::Place(checked) => {
+                    if let Some(origin) = checked.const_origin {
+                        return Err(CompileError::new(
+                            format!(
+                                "cannot create reference to `const` field `{}` of `{}`",
+                                origin.field, origin.struct_name
+                            ),
+                            span,
+                        ));
+                    }
+                    self.require_ref_pointee(checked.place.ty, span)?;
                     TypedExpr {
-                        ty: self.types.ref_of(place.ty),
-                        kind: TypedExprKind::AddrOf(Box::new(place)),
+                        ty: self.types.ref_of(checked.place.ty),
+                        kind: TypedExprKind::AddrOf(Box::new(checked.place)),
                     }
                 }
                 PlaceOrTemp::Temp(value) => {
@@ -1101,7 +1114,7 @@ impl Checker<'_> {
             }
         } else {
             match receiver {
-                PlaceOrTemp::Place(place) => place_to_expr(place),
+                PlaceOrTemp::Place(checked) => place_to_expr(checked.place),
                 PlaceOrTemp::Temp(value) => value,
             }
         };

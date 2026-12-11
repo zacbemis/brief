@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use crate::diag::{CompileError, Span};
+use crate::sema::place::ConstFieldOrigin;
 use crate::sema::{Checker, DeclItem, ScopeCtx};
 use crate::syntax::ast::{FieldKey, Path, TypeName, TypeNameKind};
 use crate::types::{StructField, Type, TypeId};
@@ -10,6 +11,13 @@ enum LayoutState {
     Unvisited,
     Visiting,
     Done,
+}
+
+struct RawField {
+    name: Option<String>,
+    ty: TypeId,
+    is_const: bool,
+    ty_span: Span,
 }
 
 impl Checker<'_> {
@@ -28,7 +36,7 @@ impl Checker<'_> {
             return Ok(());
         }
 
-        let mut raw_fields: Vec<Vec<(Option<String>, TypeId, Span)>> = Vec::new();
+        let mut raw_fields: Vec<Vec<RawField>> = Vec::new();
         let mut idx = start;
         while idx < self.type_entries.len() {
             let scope = self.type_entries[idx].scope;
@@ -62,7 +70,12 @@ impl Checker<'_> {
                 } else {
                     inner_ty
                 };
-                fields.push((field_name, field_ty, field.ty.span));
+                fields.push(RawField {
+                    name: field_name,
+                    ty: field_ty,
+                    is_const: field.is_const,
+                    ty_span: field.ty.span,
+                });
             }
             raw_fields.push(fields);
             idx += 1;
@@ -77,8 +90,8 @@ impl Checker<'_> {
         }
 
         for fields in &raw_fields {
-            for &(_, field_ty, ty_span) in fields {
-                if let Some(inner) = self.types.as_ref(field_ty)
+            for field in fields {
+                if let Some(inner) = self.types.as_ref(field.ty)
                     && self.types.is_zero_sized(inner)
                 {
                     return Err(CompileError::new(
@@ -86,7 +99,7 @@ impl Checker<'_> {
                             "cannot create reference to zero-sized type `{}`",
                             self.types.display(inner)
                         ),
-                        ty_span,
+                        field.ty_span,
                     ));
                 }
             }
@@ -99,7 +112,7 @@ impl Checker<'_> {
         &mut self,
         idx: usize,
         start: usize,
-        raw_fields: &[Vec<(Option<String>, TypeId, Span)>],
+        raw_fields: &[Vec<RawField>],
         states: &mut [LayoutState],
     ) -> Result<(), CompileError> {
         let local_idx = idx - start;
@@ -119,8 +132,8 @@ impl Checker<'_> {
         }
 
         states[local_idx] = LayoutState::Visiting;
-        for &(_, field_ty, _) in &raw_fields[local_idx] {
-            let dep_idx = self.struct_index_by_id.get(&field_ty).copied();
+        for field in &raw_fields[local_idx] {
+            let dep_idx = self.struct_index_by_id.get(&field.ty).copied();
             if let Some(dep_idx) = dep_idx
                 && dep_idx >= start
             {
@@ -132,15 +145,16 @@ impl Checker<'_> {
         let mut offset = 0u32;
         let mut max_align = 1u32;
         let mut layout_fields = Vec::with_capacity(raw_fields[local_idx].len());
-        for (name, field_ty, _) in &raw_fields[local_idx] {
-            let f_ty = self.types.get(*field_ty);
+        for field in &raw_fields[local_idx] {
+            let f_ty = self.types.get(field.ty);
             let f_size = f_ty.size();
             let f_align = f_ty.align();
             if f_size == 0 {
                 layout_fields.push(StructField {
-                    name: name.clone(),
-                    ty: *field_ty,
+                    name: field.name.clone(),
+                    ty: field.ty,
                     offset,
+                    is_const: field.is_const,
                 });
                 continue;
             }
@@ -159,9 +173,10 @@ impl Checker<'_> {
                 )
             })?;
             layout_fields.push(StructField {
-                name: name.clone(),
-                ty: *field_ty,
+                name: field.name.clone(),
+                ty: field.ty,
                 offset: field_offset,
+                is_const: field.is_const,
             });
         }
 
@@ -271,11 +286,18 @@ impl Checker<'_> {
         ty: TypeId,
         field: &FieldKey,
         field_span: Span,
-    ) -> Result<(TypeId, u32), CompileError> {
+    ) -> Result<(TypeId, u32, Option<ConstFieldOrigin>), CompileError> {
         match self.types.get(ty) {
             Type::Struct(st) => match field {
                 FieldKey::Named(name) => match st.find_field(name) {
-                    Some(f) => Ok((f.ty, f.offset)),
+                    Some(f) => Ok((
+                        f.ty,
+                        f.offset,
+                        f.is_const.then(|| ConstFieldOrigin {
+                            struct_name: st.name.clone(),
+                            field: field.clone(),
+                        }),
+                    )),
                     None => Err(CompileError::new(
                         format!("no field `{name}` on type `{}`", st.name),
                         field_span,
@@ -287,7 +309,14 @@ impl Checker<'_> {
                         .and_then(|idx| st.fields.get(idx));
                     match found {
                         Some(f) => match &f.name {
-                            None => Ok((f.ty, f.offset)),
+                            None => Ok((
+                                f.ty,
+                                f.offset,
+                                f.is_const.then(|| ConstFieldOrigin {
+                                    struct_name: st.name.clone(),
+                                    field: field.clone(),
+                                }),
+                            )),
                             Some(name) => Err(CompileError::new(
                                 format!(
                                     "field `{index}` on type `{}` is named `{name}`; access it by name",

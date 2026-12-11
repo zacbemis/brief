@@ -35,6 +35,12 @@ impl Parser {
                     self.expect_stmt_boundary()?;
                     stmts.push(stmt);
                 }
+                TokenKind::Const => {
+                    return Err(CompileError::new(
+                        "`const` is only allowed on type fields; use `let` for local variables",
+                        self.peek().span,
+                    ));
+                }
                 TokenKind::For => {
                     let stmt = self.parse_for_stmt()?;
                     self.expect_stmt_boundary()?;

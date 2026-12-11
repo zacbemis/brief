@@ -62,6 +62,14 @@ fn main(): int {
 
 More examples live in [`docs/examples/`](docs/examples/).
 
+### Const fields
+
+`type Header [const version: int]` lets construction initialize `version` but
+does not allow replacing it or taking a mutable reference to it. Const applies
+to the field's storage, not to data reached through references it contains.
+For example, you can read the length of a const `std.Vec(int)` field and update
+its elements, but you cannot resize or free it through that field.
+
 ### Numeric limits
 
 `@min(T)` and `@max(T)` give the smallest and largest representable values of a

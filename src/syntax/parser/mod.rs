@@ -52,6 +52,12 @@ impl Parser {
                 TokenKind::Type => types.push(self.parse_type_decl()?),
                 TokenKind::Extern => extern_functions.push(self.parse_extern_function()?),
                 TokenKind::Fn => functions.push(self.parse_function()?),
+                TokenKind::Const => {
+                    return Err(CompileError::new(
+                        "`const` is only allowed on type fields",
+                        self.peek().span,
+                    ));
+                }
                 _ => {
                     let token = self.peek();
                     return Err(CompileError::new(
@@ -207,6 +213,12 @@ impl Parser {
                 TokenKind::Type => types.push(self.parse_type_decl()?),
                 TokenKind::Extern => extern_functions.push(self.parse_extern_function()?),
                 TokenKind::Fn => functions.push(self.parse_function()?),
+                TokenKind::Const => {
+                    return Err(CompileError::new(
+                        "`const` is only allowed on type fields",
+                        self.peek().span,
+                    ));
+                }
                 _ => {
                     let token = self.peek();
                     return Err(CompileError::new(
@@ -242,11 +254,29 @@ impl Parser {
 
         let mut fields = Vec::new();
         while self.peek().kind != TokenKind::RBracket {
+            let const_span = if self.peek().kind == TokenKind::Const {
+                Some(self.expect(&TokenKind::Const, "`const`")?)
+            } else {
+                None
+            };
+            if const_span.is_some() && self.peek().kind == TokenKind::Const {
+                return Err(CompileError::new(
+                    "duplicate `const` modifier on field",
+                    self.peek().span,
+                ));
+            }
             let ref_span = if self.peek().kind == TokenKind::Ref {
                 Some(self.expect(&TokenKind::Ref, "`ref`")?)
             } else {
                 None
             };
+            if ref_span.is_some() && self.peek().kind == TokenKind::Const {
+                return Err(CompileError::new(
+                    "write `const ref` instead of `ref const`",
+                    self.peek().span,
+                ));
+            }
+            let modifier_span = const_span.or(ref_span);
             let (field_name, ty, start_span) = if matches!(self.peek().kind, TokenKind::Ident(_))
                 && self.peek_at(1).kind == TokenKind::Colon
             {
@@ -256,15 +286,16 @@ impl Parser {
                 (
                     Some((field_name, field_name_span)),
                     ty,
-                    ref_span.unwrap_or(field_name_span),
+                    modifier_span.unwrap_or(field_name_span),
                 )
             } else {
                 let ty = self.parse_type_name("field name or type")?;
-                let start_span = ref_span.unwrap_or(ty.span);
+                let start_span = modifier_span.unwrap_or(ty.span);
                 (None, ty, start_span)
             };
             let field_span = start_span.merge(ty.span);
             fields.push(FieldDecl {
+                is_const: const_span.is_some(),
                 is_ref: ref_span.is_some(),
                 name: field_name,
                 ty,
@@ -354,6 +385,12 @@ impl Parser {
             return Ok(None);
         }
         self.pos += 1;
+        if self.peek().kind == TokenKind::Const {
+            return Err(CompileError::new(
+                "`const` is only allowed on type fields",
+                self.peek().span,
+            ));
+        }
         let ref_span = if self.peek().kind == TokenKind::Ref {
             Some(self.expect(&TokenKind::Ref, "`ref`")?)
         } else {
@@ -374,6 +411,12 @@ impl Parser {
 
         if self.peek().kind != TokenKind::RParen {
             loop {
+                if self.peek().kind == TokenKind::Const {
+                    return Err(CompileError::new(
+                        "`const` is only allowed on type fields",
+                        self.peek().span,
+                    ));
+                }
                 let ref_span = if self.peek().kind == TokenKind::Ref {
                     Some(self.expect(&TokenKind::Ref, "`ref`")?)
                 } else {
@@ -556,6 +599,7 @@ pub(super) fn describe_token(kind: &TokenKind) -> String {
         TokenKind::Fn => "`fn`".to_string(),
         TokenKind::Type => "`type`".to_string(),
         TokenKind::Let => "`let`".to_string(),
+        TokenKind::Const => "`const`".to_string(),
         TokenKind::Ref => "`ref`".to_string(),
         TokenKind::Null => "`null`".to_string(),
         TokenKind::If => "`if`".to_string(),

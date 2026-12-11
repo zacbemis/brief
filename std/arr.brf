@@ -23,39 +23,39 @@ mod std {
             from(data, length)
         }
 
-        fn @index(ref self: t, index: ulng): ref T {
+        fn @index(self: t, index: ulng): ref T {
             if index >= self.length {
                 @trap()
             }
             self.data.adr + index
         }
 
-        fn len(ref self: t): ulng {
+        fn len(self: t): ulng {
             self.length
         }
 
-        fn is_empty(ref self: t): bln {
+        fn is_empty(self: t): bln {
             self.length == 0
         }
 
-        fn first(ref self: t): ref T {
+        fn first(self: t): ref T {
             self.0
         }
 
-        fn last(ref self: t): ref T {
+        fn last(self: t): ref T {
             if self.length == 0 {
                 @trap()
             }
             self.(self.length - 1)
         }
 
-        fn fill(ref self: t, value: T) {
+        fn fill(self: t, value: T) {
             for i: ulng in 0..self.length {
                 self.(i) = value
             }
         }
 
-        fn slice(ref self: t, start: ulng, end: ulng): t {
+        fn slice(self: t, start: ulng, end: ulng): t {
             if start > end || end > self.length {
                 @trap()
             }
@@ -65,7 +65,7 @@ mod std {
             t[self.data.adr + start, end - start]
         }
 
-        fn copy_from(ref dst: t, ref src: t) {
+        fn copy_from(dst: t, src: t) {
             if dst.length != src.length {
                 @trap()
             }
@@ -86,7 +86,7 @@ mod std {
             }
         }
 
-        fn swap(ref self: t, a: ulng, b: ulng) {
+        fn swap(self: t, a: ulng, b: ulng) {
             if a >= self.length || b >= self.length {
                 @trap()
             }
@@ -98,7 +98,7 @@ mod std {
             self.(b) = tmp
         }
 
-        fn reverse(ref self: t) {
+        fn reverse(self: t) {
             if self.length < 2 {
                 ret
             }

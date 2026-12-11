@@ -1,6 +1,41 @@
 use std::path::Path;
 
-use crate::harness::{compile_sources_and_run, compile_with_str_and_run};
+use crate::harness::{
+    compile_source_and_run, compile_source_expect_err, compile_sources_and_run,
+    compile_with_str_and_run,
+};
+
+#[test]
+fn const_collections_allow_access_to_elements_not_the_header() {
+    let source = r#"
+use std.Arr
+use std.Vec
+
+type Holder [const array: Arr(int), const vector: Vec(int)]
+
+fn main(): int {
+    let original: Vec(int) = [11, 12]
+    let holder: Holder = Holder[[3, 4], original]
+    if holder.array.len() != 2 || holder.array.is_empty() { ret 1 }
+    if holder.vector.len() != 2 || holder.vector.is_empty() || holder.vector.cap() < 2 { ret 2 }
+    holder.array.(0) = 8
+    holder.array.last() += 1
+    holder.vector.0 += 9
+    holder.vector.peek() = 30
+    if holder.array.first() != 8 || holder.array.(1) != 5 { ret 3 }
+    if original.(0) != 20 || original.(1) != 30 { ret 4 }
+    original.free()
+    0
+}
+"#;
+    assert_eq!(compile_source_and_run("const_collection_views", source), 0);
+    let invalid = source.replace("original.free()", "holder.vector.free()");
+    let error = compile_source_expect_err("const_vector_header_mutation", &invalid);
+    assert!(
+        error.contains("cannot create reference to `const` field `vector`"),
+        "{error}"
+    );
+}
 
 #[test]
 fn indexes_arr_and_vec_places_without_re_evaluating_the_receiver() {

@@ -1050,3 +1050,114 @@ fn rejects_malformed_parameterized_module_syntax() {
         );
     }
 }
+
+#[test]
+fn parses_const_type_fields_and_rejects_const_elsewhere() {
+    let program = parse_source(
+        "\
+type Point [
+    const x: int
+    y: int
+]
+
+type Mixed [
+    const int
+    const ref Node
+    const ref next: Node
+    ref link: Node
+]
+
+type Node [
+    const value: int
+]
+
+fn main(): int { 0 }
+",
+    )
+    .unwrap();
+
+    assert_eq!(program.types.len(), 3);
+    assert!(program.types[0].fields[0].is_const);
+    assert!(!program.types[0].fields[0].is_ref);
+    assert!(!program.types[0].fields[1].is_const);
+
+    let mixed = &program.types[1].fields;
+    assert!(mixed[0].is_const && !mixed[0].is_ref && mixed[0].name.is_none());
+    assert!(mixed[1].is_const && mixed[1].is_ref && mixed[1].name.is_none());
+    assert!(mixed[2].is_const && mixed[2].is_ref && mixed[2].name.as_ref().unwrap().0 == "next");
+    assert!(!mixed[3].is_const && mixed[3].is_ref && mixed[3].name.as_ref().unwrap().0 == "link");
+
+    for (name, src, expected) in [
+        (
+            "local_const_rejected",
+            "fn main(): int { const x: int = 1\n x }",
+            "`const` is only allowed on type fields; use `let` for local variables",
+        ),
+        (
+            "top_level_const_rejected",
+            "const x: int = 1\nfn main(): int { 0 }",
+            "`const` is only allowed on type fields",
+        ),
+        (
+            "module_const_rejected",
+            "mod M { const x: int = 1 }\nfn main(): int { 0 }",
+            "`const` is only allowed on type fields",
+        ),
+        (
+            "module_let_rejected",
+            "mod M { let x: int = 1 }\nfn main(): int { 0 }",
+            "expected `fn`, `extern`, `type`, `mod`, `use`, or `}`, found `let`",
+        ),
+        (
+            "module_ref_rejected",
+            "mod M { ref x: int = null }\nfn main(): int { 0 }",
+            "expected `fn`, `extern`, `type`, `mod`, `use`, or `}`, found `ref`",
+        ),
+        (
+            "top_level_let_rejected",
+            "let x: int = 1\nfn main(): int { 0 }",
+            "expected `fn`, `extern`, `type`, `mod`, or `use`, found `let`",
+        ),
+        (
+            "param_const_rejected",
+            "fn f(const x: int): int { x }\nfn main(): int { 0 }",
+            "`const` is only allowed on type fields",
+        ),
+        (
+            "extern_param_const_rejected",
+            "extern fn f(const x: int): int\nfn main(): int { 0 }",
+            "`const` is only allowed on type fields",
+        ),
+        (
+            "return_const_rejected",
+            "fn f(): const int { 0 }\nfn main(): int { 0 }",
+            "`const` is only allowed on type fields",
+        ),
+        (
+            "ref_const_order_rejected",
+            "type Bad [ ref const x: int ]\nfn main(): int { 0 }",
+            "write `const ref` instead of `ref const`",
+        ),
+        (
+            "duplicate_const_modifier_rejected",
+            "type Bad [ const const x: int ]\nfn main(): int { 0 }",
+            "duplicate `const` modifier on field",
+        ),
+        (
+            "const_in_field_type_rejected",
+            "type Bad [ x: const int ]\nfn main(): int { 0 }",
+            "expected field type, found `const`",
+        ),
+        (
+            "const_as_var_name_rejected",
+            "fn main(): int { let const: int = 1\n 0 }",
+            "expected variable name, found `const`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}

@@ -42,43 +42,42 @@ mod std {
             from(data, length)
         }
 
-        fn @index(ref self: t, index: ulng): ref T {
+        fn @index(self: t, index: ulng): ref T {
             if index >= self.length {
                 @trap()
             }
             self.data.adr + index
         }
 
-        fn len(ref self: t): ulng {
+        fn len(self: t): ulng {
             self.length
         }
 
-        fn cap(ref self: t): ulng {
+        fn cap(self: t): ulng {
             self.capacity
         }
 
-        fn is_empty(ref self: t): bln {
+        fn is_empty(self: t): bln {
             self.length == 0
         }
 
-        fn first(ref self: t): ref T {
+        fn first(self: t): ref T {
             self.0
         }
 
-        fn last(ref self: t): ref T {
+        fn last(self: t): ref T {
             if self.length == 0 {
                 @trap()
             }
             self.(self.length - 1)
         }
 
-        fn peek(ref self: t): ref T {
+        fn peek(self: t): ref T {
             last(self)
         }
 
-        fn needed_capacity(ref self: t, additional: ulng): ulng {
-            let max_ulng: ulng = 18446744073709551615
-            if additional > max_ulng - self.length {
+        fn needed_capacity(self: t, additional: ulng): ulng {
+            if additional > @max(ulng) - self.length {
                 @trap()
             }
             self.length + additional
@@ -109,9 +108,8 @@ mod std {
             if new_cap == 0 {
                 new_cap = 4
             }
-            let max_ulng: ulng = 18446744073709551615
             for new_cap < needed {
-                if new_cap > max_ulng / 2 {
+                if new_cap > @max(ulng) / 2 {
                     new_cap = needed
                     break
                 }
@@ -178,7 +176,7 @@ mod std {
             value
         }
 
-        fn swap(ref self: t, a: ulng, b: ulng) {
+        fn swap(self: t, a: ulng, b: ulng) {
             if a >= self.length || b >= self.length {
                 @trap()
             }
@@ -190,7 +188,7 @@ mod std {
             self.(b) = tmp
         }
 
-        fn reverse(ref self: t) {
+        fn reverse(self: t) {
             if self.length < 2 {
                 ret
             }
@@ -234,7 +232,7 @@ mod std {
             dst.length = start + count
         }
 
-        fn clone(ref self: t): t {
+        fn clone(self: t): t {
             let copy: t = with_capacity(self.length)
             add_all(copy, self)
             copy

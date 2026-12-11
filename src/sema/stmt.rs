@@ -434,10 +434,20 @@ impl Checker<'_> {
         {
             reject_inner_adr_in_assign(base)?;
             let ref_slot = self.check_ref_slot_place(fn_scope, base, *adr_span, reachable)?;
-            let PlaceOrTemp::Place(ref_slot_place) = ref_slot else {
+            let PlaceOrTemp::Place(checked_slot) = ref_slot else {
                 self.check_expr(fn_scope, value, None, false)?;
                 return Ok((TypedStmt::Expr(ref_slot.into_expr()), true));
             };
+            if let Some(origin) = checked_slot.const_origin {
+                return Err(CompileError::new(
+                    format!(
+                        "cannot modify `const` field `{}` of `{}`",
+                        origin.field, origin.struct_name
+                    ),
+                    target.span,
+                ));
+            }
+            let ref_slot_place = checked_slot.place;
             let inner_ty = self
                 .types
                 .as_ref(ref_slot_place.ty)
@@ -513,8 +523,8 @@ impl Checker<'_> {
         }
 
         reject_inner_adr_in_assign(target)?;
-        let target_place = match self.check_place_or_temp(fn_scope, target, reachable)? {
-            PlaceOrTemp::Place(place) => place,
+        let checked_target = match self.check_place_or_temp(fn_scope, target, reachable)? {
+            PlaceOrTemp::Place(checked) => checked,
             PlaceOrTemp::Temp(expr) if expr.ty == TypeId::NEVER => {
                 self.check_expr(fn_scope, value, None, false)?;
                 return Ok((TypedStmt::Expr(expr), true));
@@ -523,6 +533,16 @@ impl Checker<'_> {
                 return Err(CompileError::new("invalid assignment target", target.span));
             }
         };
+        if let Some(origin) = checked_target.const_origin {
+            return Err(CompileError::new(
+                format!(
+                    "cannot modify `const` field `{}` of `{}`",
+                    origin.field, origin.struct_name
+                ),
+                target.span,
+            ));
+        }
+        let target_place = checked_target.place;
         let target_ty = target_place.ty;
 
         let typed_value = self.check_expr(fn_scope, value, Some(target_ty), reachable)?;

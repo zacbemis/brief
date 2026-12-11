@@ -510,3 +510,89 @@ fn main(): int {
         0
     );
 }
+
+#[test]
+fn const_fields_runtime_behavior() {
+    assert_eq!(
+        compile_source_and_run(
+            "const_fields_runtime",
+            "\
+use std.Arr
+use std.Str
+use std.Vec
+
+mod Account {
+    type t [
+        const id: int
+        const owner: Str
+        balance: lng
+    ]
+
+    fn new(id: int, owner: Str, balance: lng): t {
+        t[id, owner, balance]
+    }
+
+    fn deposit(ref self: t, amount: lng) {
+        self.balance += amount
+    }
+}
+
+type Pair [
+    const int
+    int
+]
+
+type Node [
+    const value: int
+    const ref next: Node
+]
+
+mod Box(T: Any) {
+    type t [
+        const value: T
+    ]
+
+    fn new(v: T): t { t[v] }
+    fn get(self: t): T { self.value }
+}
+
+fn main(): int {
+    // 1. Named `const` fields alongside mutable fields + `Str` by-value methods on `const` field.
+    let acc: Account = Account.new(7, \"Ada\", 100)
+    acc.deposit(50)
+    if acc.id != 7 || acc.owner != \"Ada\" || acc.owner.len() != 3 || acc.balance != 150 { ret 1 }
+
+    // 2. Reassigning a `let` variable holding a struct with `const` fields initializes a new value.
+    acc = Account.new(8, \"Grace\", 200)
+    if acc.id != 8 || acc.owner != \"Grace\" || acc.balance != 200 { ret 2 }
+
+    // 3. Storing structs with `const` fields in `Arr` and `Vec`.
+    let arr: Arr(Pair) = [Pair[10, 1], Pair[20, 2]]
+    arr.0.1 += 5
+    if arr.0.0 != 10 || arr.0.1 != 6 || arr.1.0 != 20 { ret 3 }
+
+    let vec: Vec(Account) = Vec(Account).new()
+    vec.add(Account.new(1, \"A\", 10))
+    vec.add(Account.new(2, \"B\", 20))
+    vec.1.deposit(30)
+    let vec_ok: bln = vec.0.id == 1 && vec.1.id == 2 && vec.1.balance == 50
+    vec.free()
+    if !vec_ok { ret 4 }
+
+    // 4. `const ref` fields and parameterized module `const` fields.
+    let n2: Node = Node[30, null]
+    let n1: Node = Node[12, n2]
+    if n1.next.adr == null || n2.next.adr != null || n1.value + n1.next.value != 42 { ret 5 }
+
+    let boxed: Box(Pair) = Box(Pair).new(Pair[9, 4])
+    let copy: Pair = boxed.get()
+    copy.1 = 99
+    if boxed.value.0 != 9 || boxed.value.1 != 4 || copy.1 != 99 { ret 6 }
+
+    0
+}
+",
+        ),
+        0
+    );
+}

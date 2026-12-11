@@ -82,6 +82,7 @@ pub struct StructField {
     pub name: Option<String>,
     pub ty: TypeId,
     pub offset: u32,
+    pub is_const: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
