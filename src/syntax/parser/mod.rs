@@ -176,16 +176,24 @@ impl Parser {
         loop {
             let (name, name_span) = self.expect_ident("type parameter name")?;
             self.expect(&TokenKind::Colon, "`:`")?;
-            let kind_span = match &self.peek().kind {
+            let (bounds, kind_span) = match &self.peek().kind {
                 TokenKind::Ident(ident) if ident == "Any" => {
                     let span = self.peek().span;
                     self.pos += 1;
-                    span
+                    (Vec::new(), span)
+                }
+                TokenKind::At => {
+                    let bounds = self.parse_contract_list()?;
+                    let span = bounds.last().expect("at least one bound").span;
+                    (bounds, span)
                 }
                 _ => {
                     let token = self.peek();
                     return Err(CompileError::new(
-                        format!("expected `Any`, found {}", describe_token(&token.kind)),
+                        format!(
+                            "expected `Any` or a contract bound such as `@Hash`, found {}",
+                            describe_token(&token.kind)
+                        ),
                         token.span,
                     ));
                 }
@@ -193,6 +201,7 @@ impl Parser {
             params.push(TypeParam {
                 name,
                 name_span,
+                bounds,
                 span: name_span.merge(kind_span),
             });
             if self.peek().kind == TokenKind::Comma {
@@ -206,11 +215,15 @@ impl Parser {
     }
 
     fn parse_module_contracts(&mut self) -> Result<Vec<ContractDecl>, CompileError> {
-        let mut contracts = Vec::new();
         if self.peek().kind != TokenKind::Colon {
-            return Ok(contracts);
+            return Ok(Vec::new());
         }
         self.pos += 1;
+        self.parse_contract_list()
+    }
+
+    fn parse_contract_list(&mut self) -> Result<Vec<ContractDecl>, CompileError> {
+        let mut contracts = Vec::new();
         loop {
             let at = self.expect(&TokenKind::At, "`@`")?;
             let (name, name_span) = self.expect_ident("contract name")?;
@@ -511,6 +524,7 @@ impl Parser {
                     types.push(TypeParam {
                         name,
                         name_span,
+                        bounds: Vec::new(),
                         span: name_span.merge(kind_span),
                     });
                 } else {

@@ -23,6 +23,8 @@ pub struct UseDecl {
 pub struct TypeParam {
     pub name: String,
     pub name_span: Span,
+    /// Contracts every type argument must satisfy; empty for `Any` and `type`.
+    pub bounds: Vec<ContractDecl>,
     pub span: Span,
 }
 

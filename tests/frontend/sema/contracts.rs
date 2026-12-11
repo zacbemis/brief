@@ -332,3 +332,63 @@ fn main(): int {
     )
     .unwrap();
 }
+
+#[test]
+fn type_parameter_bounds_are_checked_at_instantiation() {
+    let source = "
+mod Keyed(K: @Hash, V: Any) { fn id(key: K): K { key } }
+mod Sorted(T: @Ord & @Eq) { fn lt(a: T, b: T): bln { a < b } }
+mod Tagged: @Eq & @Hash {
+    type t [tag: int]
+    fn @eq(self: t, other: t): bln { self.tag == other.tag }
+    fn @hash(self: t): ulng { @hash(self.tag) }
+}
+type Plain [v: int]
+";
+    compile(&format!(
+        "{source}fn main(): int {{
+    let a: int = Keyed(int, Plain).id(1)
+    let b: Tagged.t = Keyed(Tagged.t, dbl).id(Tagged.t[2])
+    if Sorted(chr).lt('a', 'b') && Sorted(ulng).lt(1, 2) {{ a + b.tag }} else {{ 0 }}
+}}
+"
+    ))
+    .unwrap();
+
+    for (main, expected) in [
+        (
+            "Keyed(dbl, int).id(1.0)\n 0",
+            "`dbl` does not satisfy `@Hash` required by type parameter `K` of `Keyed`",
+        ),
+        (
+            "let p: Plain = Keyed(Plain, int).id(Plain[1])\n 0",
+            "`Plain` does not satisfy `@Hash` required by type parameter `K` of `Keyed`",
+        ),
+        (
+            "if Sorted(Tagged.t).lt(Tagged.t[1], Tagged.t[2]) { 1 } else { 0 }",
+            "`Tagged.t` does not satisfy `@Ord` required by type parameter `T` of `Sorted`",
+        ),
+        (
+            "if Sorted(bln).lt(true, false) { 1 } else { 0 }",
+            "`bln` does not satisfy `@Ord` required by type parameter `T` of `Sorted`",
+        ),
+    ] {
+        let err = check_err(&format!("{source}fn main(): int {{\n {main}\n}}\n"));
+        assert!(err.contains(expected), "{main}: {err}");
+    }
+
+    for (decl, expected) in [
+        (
+            "mod M(T: @Index(ulng, int)) {}",
+            "`@Index` cannot bound a type parameter; use `@Eq`, `@Ord`, or `@Hash`",
+        ),
+        (
+            "mod M(T: @Hash & @Hash) {}",
+            "duplicate bound `@Hash` on `T`",
+        ),
+        ("mod M(T: @Nope) {}", "unknown contract `@Nope`"),
+    ] {
+        let err = check_err(&format!("{decl}\nfn main(): int {{ 0 }}"));
+        assert!(err.contains(expected), "{decl}: {err}");
+    }
+}

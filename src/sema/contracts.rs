@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use crate::diag::{CompileError, Span};
 use crate::sema::{Checker, DeclItem, ModuleId, ScopeCtx};
 use crate::syntax::ast::{ContractDecl, ModuleDecl};
-use crate::types::{Callee, TypeId};
+use crate::types::{Callee, Type, TypeId};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum ContractKind {
@@ -52,6 +52,21 @@ impl ContractKind {
             "hash" => Some(Self::Hash),
             _ => None,
         }
+    }
+
+    /// Contracts usable as module type parameter bounds (`K: @Hash`).
+    pub(super) fn parse_bound(decl: &ContractDecl) -> Result<Self, CompileError> {
+        let kind = Self::parse(decl)?;
+        if matches!(kind, Self::Eq | Self::Ord | Self::Hash) {
+            return Ok(kind);
+        }
+        Err(CompileError::new(
+            format!(
+                "`@{}` cannot bound a type parameter; use `@Eq`, `@Ord`, or `@Hash`",
+                decl.name
+            ),
+            decl.span,
+        ))
     }
 
     pub(super) fn contract_name(self) -> &'static str {
@@ -130,6 +145,28 @@ fn undeclared_contract_func(module: &str, kind: ContractKind, span: Span) -> Com
 }
 
 impl<'a> Checker<'a> {
+    /// Whether values of `ty` support the operation a bound promises: built-in for
+    /// primitives, otherwise the contract declared by the module owning `ty` as its `t`.
+    /// Declarations suffice here; their signatures are validated with the module itself.
+    pub(super) fn satisfies_bound(&self, ty: TypeId, kind: ContractKind) -> bool {
+        let builtin = match kind {
+            ContractKind::Eq => !matches!(self.types.get(ty), Type::Unit | Type::Struct(_)),
+            ContractKind::Ord => {
+                self.types.get(ty).is_numeric()
+                    || ty == TypeId::CHR
+                    || self.types.as_adr(ty).is_some()
+            }
+            ContractKind::Hash => is_hashable_primitive(ty),
+            _ => unreachable!("not a bound contract"),
+        };
+        builtin
+            || self.type_owner.get(&ty).is_some_and(|&owner| {
+                let scope = &self.modules[owner.index()];
+                scope.items.get("t") == Some(&DeclItem::Type(ty))
+                    && scope.declared_contracts.contains(&kind)
+            })
+    }
+
     pub(super) fn validate_template_contracts(
         &self,
         module: &ModuleDecl,

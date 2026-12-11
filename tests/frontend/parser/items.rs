@@ -1029,7 +1029,7 @@ mod Vec(T: Any) {
     }
 }
 
-mod Pair(A: Any, B: Any) {
+mod Pair(A: Any, B: @Hash & @Ord) {
     mod Inner(C: Any) {
         type t [
             a: A
@@ -1052,6 +1052,15 @@ fn main(): int {
 ",
     )
     .unwrap();
+
+    let pair_params = &program.modules[1].params;
+    assert!(pair_params[0].bounds.is_empty());
+    let bounds: Vec<&str> = pair_params[1]
+        .bounds
+        .iter()
+        .map(|b| b.name.as_str())
+        .collect();
+    assert_eq!(bounds, ["Hash", "Ord"]);
 
     assert_eq!(program.uses.len(), 2);
     assert_eq!(program.uses[0].path.display_name(), "std.Vec");
@@ -1097,12 +1106,12 @@ fn rejects_malformed_parameterized_module_syntax() {
         (
             "lowercase_type_keyword_param",
             "mod Vec(T: type) {}\nfn main(): int { 0 }",
-            "expected `Any`, found `type`",
+            "expected `Any` or a contract bound such as `@Hash`, found `type`",
         ),
         (
             "non_any_kind_param",
             "mod Vec(T: int) {}\nfn main(): int { 0 }",
-            "expected `Any`, found identifier `int`",
+            "expected `Any` or a contract bound such as `@Hash`, found identifier `int`",
         ),
         (
             "trailing_comma_in_type_params",

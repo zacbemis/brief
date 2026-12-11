@@ -764,6 +764,15 @@ impl<'a> Checker<'a> {
                     param.name_span,
                 ));
             }
+            let mut bounds = HashSet::new();
+            for bound in &param.bounds {
+                if !bounds.insert(ContractKind::parse_bound(bound)?) {
+                    return Err(CompileError::new(
+                        format!("duplicate bound `@{}` on `{}`", bound.name, param.name),
+                        bound.span,
+                    ));
+                }
+            }
         }
 
         for use_decl in &sub.uses {
@@ -1484,6 +1493,34 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn check_type_arg_bounds(
+        &self,
+        pid: ParamModuleId,
+        type_args: &[TypeId],
+        call_span: Span,
+    ) -> Result<(), CompileError> {
+        let template = &self.param_modules[pid.index()];
+        for (param, &ty) in template.decl.params.iter().zip(type_args) {
+            for bound in &param.bounds {
+                let kind = ContractKind::parse_bound(bound)?;
+                if ty == TypeId::NEVER || self.satisfies_bound(ty, kind) {
+                    continue;
+                }
+                return Err(CompileError::new(
+                    format!(
+                        "`{}` does not satisfy `@{}` required by type parameter `{}` of `{}`",
+                        self.types.display(ty),
+                        kind.contract_name(),
+                        param.name,
+                        template.qualified_name,
+                    ),
+                    call_span,
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn instantiate_param_module(
         &mut self,
         caller_scope: ScopeCtx,
@@ -1507,6 +1544,7 @@ impl<'a> Checker<'a> {
         if let Some(&existing) = self.param_instantiations.get(&key) {
             return Ok(existing);
         }
+        self.check_type_arg_bounds(pid, &type_args, call_span)?;
 
         let caller_depth = self.instantiation_depth(caller_scope);
         let next_depth = caller_depth + 1;
