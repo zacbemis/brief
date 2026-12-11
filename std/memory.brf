@@ -1,6 +1,6 @@
 mod std {
     mod memory {
-        mod c {
+        priv mod c {
             extern fn malloc(size: ulng): ref byt
             extern fn calloc(count: ulng, elem_size: ulng): ref byt
             extern fn realloc(ref ptr: byt, new_size: ulng): ref byt

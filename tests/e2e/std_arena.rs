@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use crate::harness::{
-    compile_source_expect_signal, compile_sources_and_run, compile_sources_expect_signal,
-    compile_sources_with_c_helper_and_run,
+    compile_source_expect_signal, compile_sources_and_run, compile_sources_expect_err,
+    compile_sources_expect_signal, compile_sources_with_c_helper_and_run,
 };
 
 const ARENA_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arena.brf");
@@ -40,7 +40,6 @@ type Node [
 
 fn main(): int {
     let arena: Arena.t = Arena.new()
-    if arena.head.adr != null { ret 1 }
 
     // Far more than one 4 KiB chunk, so the list spans several chunks.
     ref list: Node = null
@@ -67,7 +66,6 @@ fn main(): int {
     }
 
     arena.free()
-    if arena.head.adr != null { ret 5 }
     arena.free()
     0
 }
@@ -192,5 +190,41 @@ fn main(): int {{
             trap_signal,
             "{name}"
         );
+    }
+}
+
+#[test]
+fn hides_chunk_internals() {
+    for (name, operation, expected) in [
+        (
+            "head",
+            "arena.head.adr == null",
+            "field `head` of `std.Arena.t` is private",
+        ),
+        (
+            "used",
+            "arena.used == 0",
+            "field `used` of `std.Arena.t` is private",
+        ),
+        (
+            "align_up",
+            "Arena.align_up(3, 4) == 4",
+            "`std.Arena.align_up` is private",
+        ),
+    ] {
+        let source = format!(
+            r#"
+use std.Arena
+
+fn main(): int {{
+    let arena: Arena.t = Arena.new()
+    if {operation} {{ ret 1 }}
+    0
+}}
+"#,
+        );
+        let err =
+            compile_sources_expect_err(&format!("std_arena_{name}"), &source, &arena_sources());
+        assert!(err.contains(expected), "{name}: {err}");
     }
 }

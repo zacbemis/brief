@@ -76,14 +76,14 @@ mod std {
             last(self)
         }
 
-        fn needed_capacity(self: t, additional: ulng): ulng {
+        priv fn needed_capacity(self: t, additional: ulng): ulng {
             if additional > @max(ulng) - self.length {
                 @trap()
             }
             self.length + additional
         }
 
-        fn reallocate(ref self: t, capacity: ulng) {
+        priv fn reallocate(ref self: t, capacity: ulng) {
             if capacity < self.length {
                 @trap()
             }

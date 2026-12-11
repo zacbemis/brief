@@ -2,7 +2,7 @@ mod std {
     mod Arena {
         // Chunks are singly linked from newest to oldest. Each header sits at the
         // start of its own allocation, and offsets are measured from that base.
-        type chunk [
+        priv type chunk [
             ref prev: chunk
             size: ulng
             align: ulng
@@ -10,8 +10,8 @@ mod std {
 
         // `used` is the next free offset in `head`; it is meaningless while `head` is null.
         type t [
-            ref head: chunk
-            used: ulng
+            priv ref head: chunk
+            priv used: ulng
         ]
 
         fn new(): t {
@@ -90,7 +90,7 @@ mod std {
             self.used = 0
         }
 
-        fn free_chunks(ref first: chunk) {
+        priv fn free_chunks(ref first: chunk) {
             ref current: chunk = first.adr
             for current.adr != null {
                 ref prev: chunk = current.prev.adr
@@ -100,7 +100,7 @@ mod std {
         }
 
         // Pushes a chunk that fits `size` bytes at `align` and returns their offset.
-        fn add_chunk(ref self: t, size: ulng, align: ulng): ulng {
+        priv fn add_chunk(ref self: t, size: ulng, align: ulng): ulng {
             // Matches malloc's alignment; larger requests get a chunk aligned to match.
             let chunk_align: ulng = 16
             if align > chunk_align {
@@ -127,7 +127,7 @@ mod std {
             start
         }
 
-        fn push_chunk(ref self: t, size: ulng, align: ulng) {
+        priv fn push_chunk(ref self: t, size: ulng, align: ulng) {
             ref raw: byt = memory.alloc_aligned(size, align)
             if raw.adr == null {
                 @trap()
@@ -137,7 +137,7 @@ mod std {
             self.head.adr = fresh.adr
         }
 
-        fn align_up(value: ulng, align: ulng): ulng {
+        priv fn align_up(value: ulng, align: ulng): ulng {
             let remainder: ulng = value % align
             if remainder == 0 {
                 ret value

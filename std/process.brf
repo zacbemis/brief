@@ -60,7 +60,7 @@ mod std {
             decode_status(raw_status)
         }
 
-        fn decode_status(raw_status: int): int {
+        priv fn decode_status(raw_status: int): int {
             let bits: uint = @convert(uint, raw_status)
             let sig: uint = bits % 128
             if sig == 0 {
@@ -69,7 +69,7 @@ mod std {
             @convert(int, 128 + sig)
         }
 
-        fn free_argv(ref argv: C.PtrSlot, count: ulng) {
+        priv fn free_argv(ref argv: C.PtrSlot, count: ulng) {
             for i: ulng in 0..count {
                 ref slot: C.PtrSlot = argv.adr + i
                 memory.free(slot.ptr)

@@ -4,7 +4,7 @@ use std.memory
 use std.Sys.LibC as C
 
 mod std {
-    mod num {
+    priv mod num {
         // Base-10^9 unsigned big integer backed by a fixed limb buffer for exact float formatting.
         type BigInt [
             limbs: Arr(ulng)
