@@ -5,75 +5,95 @@ use crate::syntax::ast::{
     Stmt, TypeName, TypeNameKind,
 };
 
-pub(crate) struct StdModule {
-    pub virtual_path: &'static str,
-    pub mod_path: &'static [&'static str],
-    pub deps: &'static [&'static [&'static str]],
-    pub source: &'static str,
+type ModulePath = &'static [&'static str];
+
+struct StdSource {
+    virtual_path: &'static str,
+    mod_paths: &'static [ModulePath],
+    deps: &'static [ModulePath],
+    source: &'static str,
 }
 
-const STD_MODULES: &[StdModule] = &[
-    StdModule {
+const STD_SOURCES: &[StdSource] = &[
+    StdSource {
         virtual_path: "<std>/memory.brf",
-        mod_path: &["std", "memory"],
+        mod_paths: &[&["std", "memory"]],
         deps: &[],
         source: include_str!("../std/memory.brf"),
     },
-    StdModule {
+    StdSource {
         virtual_path: "<std>/arr.brf",
-        mod_path: &["std", "Arr"],
+        mod_paths: &[&["std", "Arr"]],
         deps: &[],
         source: include_str!("../std/arr.brf"),
     },
-    StdModule {
+    StdSource {
         virtual_path: "<std>/vec.brf",
-        mod_path: &["std", "Vec"],
+        mod_paths: &[&["std", "Vec"]],
         deps: &[&["std", "memory"]],
         source: include_str!("../std/vec.brf"),
     },
-    StdModule {
+    StdSource {
         virtual_path: "<std>/str.brf",
-        mod_path: &["std", "Str"],
+        mod_paths: &[&["std", "Str"]],
         deps: &[],
         source: include_str!("../std/str.brf"),
     },
-    StdModule {
+    StdSource {
         virtual_path: "<std>/sys/libc.brf",
-        mod_path: &["std", "Sys", "LibC"],
+        mod_paths: &[&["std", "Sys", "LibC"]],
         deps: &[],
         source: include_str!("../std/sys/libc.brf"),
     },
-    StdModule {
+    StdSource {
         virtual_path: "<std>/io.brf",
-        mod_path: &["std", "IO"],
+        mod_paths: &[&["std", "IO"]],
         deps: &[&["std", "Str"], &["std", "Sys", "LibC"]],
         source: include_str!("../std/io.brf"),
     },
 ];
 
-pub(crate) fn resolve_needed_std(programs: &[Program]) -> Vec<&'static StdModule> {
-    let mut collector = StdCollector {
-        defined: HashSet::new(),
-        needed: [false; STD_MODULES.len()],
-        module_stack: Vec::new(),
-    };
+pub(crate) struct StdSelection {
+    pub(crate) virtual_path: &'static str,
+    pub(crate) source: &'static str,
+    modules: Vec<ModulePath>,
+}
+
+impl StdSelection {
+    pub(crate) fn retain_selected_modules(&self, program: &mut Program) {
+        retain_modules(&mut program.modules, &[], &self.modules);
+    }
+}
+
+fn retain_modules(modules: &mut Vec<ModuleDecl>, parent: &[&str], selected: &[ModulePath]) {
+    modules.retain_mut(|module| {
+        let path = [parent, &[module.name.as_str()]].concat();
+        if selected.contains(&path.as_slice()) {
+            return true;
+        }
+        retain_modules(&mut module.modules, &path, selected);
+        !module.modules.is_empty()
+    });
+}
+
+pub(crate) fn resolve_needed_std(programs: &[Program]) -> Vec<StdSelection> {
+    let mut collector = StdCollector::default();
     for program in programs {
         collector.visit_program(program);
     }
 
     loop {
         let mut changed = false;
-        for idx in 0..STD_MODULES.len() {
-            if !collector.needed[idx] {
+        for source in STD_SOURCES {
+            if !source
+                .mod_paths
+                .iter()
+                .any(|&path| collector.should_load(path))
+            {
                 continue;
             }
-            for &dep in STD_MODULES[idx].deps {
-                if let Some(dep_idx) = STD_MODULES.iter().position(|m| m.mod_path == dep)
-                    && !collector.needed[dep_idx]
-                {
-                    collector.needed[dep_idx] = true;
-                    changed = true;
-                }
+            for &dep in source.deps {
+                changed |= collector.needed.insert(dep);
             }
         }
         if !changed {
@@ -81,24 +101,38 @@ pub(crate) fn resolve_needed_std(programs: &[Program]) -> Vec<&'static StdModule
         }
     }
 
-    STD_MODULES
+    STD_SOURCES
         .iter()
-        .enumerate()
-        .filter(|&(idx, module)| collector.needed[idx] && !collector.is_defined(module.mod_path))
-        .map(|(_, module)| module)
+        .filter_map(|source| {
+            let modules: Vec<_> = source
+                .mod_paths
+                .iter()
+                .copied()
+                .filter(|&path| collector.should_load(path))
+                .collect();
+            (!modules.is_empty()).then_some(StdSelection {
+                virtual_path: source.virtual_path,
+                source: source.source,
+                modules,
+            })
+        })
         .collect()
 }
 
+#[derive(Default)]
 struct StdCollector {
     defined: HashSet<Vec<String>>,
-    needed: [bool; STD_MODULES.len()],
+    needed: HashSet<ModulePath>,
     module_stack: Vec<String>,
 }
 
 impl StdCollector {
-    fn is_defined(&self, mod_path: &[&str]) -> bool {
+    fn should_load(&self, mod_path: ModulePath) -> bool {
+        if !self.needed.contains(mod_path) {
+            return false;
+        }
         let key: Vec<String> = mod_path.iter().map(|s| (*s).to_string()).collect();
-        self.defined.contains(&key)
+        !self.defined.contains(&key)
     }
 
     fn in_std_module(&self) -> bool {
@@ -123,9 +157,11 @@ impl StdCollector {
     }
 
     fn mark_std_prefixed(&mut self, segs: &[&str]) {
-        for (idx, module) in STD_MODULES.iter().enumerate() {
-            if segs.starts_with(module.mod_path) || module.mod_path.starts_with(segs) {
-                self.needed[idx] = true;
+        for source in STD_SOURCES {
+            for &path in source.mod_paths {
+                if segs.starts_with(path) || path.starts_with(segs) {
+                    self.needed.insert(path);
+                }
             }
         }
     }
@@ -172,6 +208,11 @@ impl StdCollector {
             self.visit_path(&use_decl.path, true);
         }
         for alias in &module.module_aliases {
+            if self.in_std_module() {
+                let mut path = self.module_stack.clone();
+                path.push(alias.name.clone());
+                self.defined.insert(path);
+            }
             self.visit_path(&alias.path, true);
         }
         for child in &module.modules {

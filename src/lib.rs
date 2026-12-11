@@ -63,12 +63,12 @@ pub fn compile_sources_with_std_to_qbe(sources: &mut SourceMap) -> Result<String
         );
     }
 
-    for std_mod in std_lib::resolve_needed_std(&programs) {
-        let file_id = sources.add_file(std_mod.virtual_path, std_mod.source);
-        programs.push(
-            syntax::parse_file(file_id, std_mod.source)
-                .map_err(|err| sources.format_error(&err))?,
-        );
+    for selection in std_lib::resolve_needed_std(&programs) {
+        let file_id = sources.add_file(selection.virtual_path, selection.source);
+        let mut program = syntax::parse_file(file_id, selection.source)
+            .map_err(|err| sources.format_error(&err))?;
+        selection.retain_selected_modules(&mut program);
+        programs.push(program);
     }
 
     let typed = sema::check_programs(&programs).map_err(|err| sources.format_error(&err))?;
