@@ -1,4 +1,5 @@
 use std.Str
+use std.Sys.Errno
 use std.Sys.LibC as C
 
 mod std {
@@ -12,6 +13,32 @@ mod std {
         fn println(value: Str) {
             print(value)
             C.putchar(10)
+        }
+
+        fn eprint(value: Str) {
+            write_stderr(value.data, value.len())
+        }
+
+        fn eprintln(value: Str) {
+            eprint(value)
+            let nl: byt = 10
+            write_stderr(nl, 1)
+        }
+
+        fn write_stderr(ref data: byt, len: ulng) {
+            if data.adr == null {
+                ret
+            }
+            let written: ulng = 0
+            for written < len {
+                ref chunk: byt = data.adr + written
+                let n: lng = C.write(2, chunk, len - written)
+                if n > 0 {
+                    written += @convert(ulng, n)
+                } else if n == 0 || !Errno.is_interrupted() {
+                    ret
+                }
+            }
         }
 
         fn flush() {

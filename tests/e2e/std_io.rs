@@ -2,6 +2,7 @@ use std::path::Path;
 
 use crate::harness::{
     STR_SOURCE, compile_sources_and_output, compile_sources_and_run, compile_sources_with_stdin,
+    compile_with_c_helper_and_run,
 };
 
 const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
@@ -38,6 +39,92 @@ fn main(): int {
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(output.stdout, "hello world\ncafé 🚀\na\0b".as_bytes());
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn prints_strings_to_stderr() {
+    let output = compile_sources_and_output(
+        "std_io_eprint",
+        r#"
+use std.IO
+use std.Str
+
+fn main(): int {
+    IO.print("out")
+    IO.eprint("")
+    IO.eprint("err")
+    IO.eprint(": ")
+    IO.eprintln("failed")
+    let utf8: Str = "café 🚀"
+    IO.eprintln(utf8)
+    IO.eprint("x\0y")
+    IO.flush()
+    0
+}
+"#,
+        &[],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.stdout, b"out");
+    assert_eq!(output.stderr, "err: failed\ncafé 🚀\nx\0y".as_bytes());
+}
+
+#[test]
+fn retries_interrupted_stderr_writes_without_repeating_bytes() {
+    let source = r#"
+use std.IO
+extern fn writes_seen(): int
+
+fn main(): int {
+    IO.eprintln("abc")
+    if writes_seen() != 5 { ret 1 }
+    IO.eprint("x")
+    if writes_seen() != 6 { ret 2 }
+    0
+}
+"#;
+    let shim = r#"
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int calls;
+int writes_seen(void) { return calls; }
+
+ssize_t write(int fd, const void *data, size_t len) {
+    if (fd != STDERR_FILENO) abort();
+    switch (++calls) {
+    case 1:
+    case 2:
+        if (len != 3 || memcmp(data, "abc", 3) != 0) abort();
+        if (calls == 2) return 1;
+        break;
+    case 3:
+        if (len != 2 || memcmp(data, "bc", 2) != 0) abort();
+        return 2;
+    case 4:
+    case 5:
+        if (len != 1 || memcmp(data, "\n", 1) != 0) abort();
+        if (calls == 5) return 1;
+        break;
+    case 6:
+        if (len != 1 || memcmp(data, "x", 1) != 0) abort();
+        errno = EIO;
+        return -1;
+    default:
+        abort();
+    }
+    errno = EINTR;
+    return -1;
+}
+"#;
+    assert_eq!(
+        compile_with_c_helper_and_run("stderr_eintr", source, shim),
+        0
+    );
 }
 
 #[test]

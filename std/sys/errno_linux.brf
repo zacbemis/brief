@@ -1,0 +1,12 @@
+mod std {
+    mod Sys {
+        mod Errno {
+            extern fn __errno_location(): ref int
+
+            fn is_interrupted(): bln {
+                let eintr: int = 4
+                __errno_location() == eintr
+            }
+        }
+    }
+}
