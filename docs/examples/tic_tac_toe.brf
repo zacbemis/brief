@@ -1,4 +1,4 @@
-// Build: brief docs/examples/tic_tac_toe.brf std/arr.brf std/str.brf std/sys/libc.brf std/io.brf -o tic_tac_toe
+// Build: brief docs/examples/tic_tac_toe.brf -o tic_tac_toe
 // Run: ./tic_tac_toe
 
 use std.Arr

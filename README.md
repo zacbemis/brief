@@ -1,12 +1,11 @@
 # Brief
 
-Brief is a compiled programming language implemented in Rust (with zero external crate dependencies) that compiles to native executables via [QBE](https://c9x.me/compile/) and the system C compiler (`cc`).
+Brief is a compiled programming language implemented in Rust (with zero external crate dependencies) that compiles to native executables via a bundled [QBE](https://c9x.me/compile/) backend and the system C compiler (`cc`).
 
 ## Prerequisites
 
-- Rust (stable toolchain)
-- [`qbe`](https://c9x.me/compile/) available in `PATH`
-- A C compiler (`cc`) for assembling and linking
+- **Building `brief` from source**: Rust (stable toolchain) and a C compiler (`cc`)
+- **Running a prebuilt `brief` binary**: only a C compiler (`cc`) for assembling and linking (`qbe` and `std` are bundled inside the `brief` executable)
 
 ## Usage
 
@@ -16,10 +15,10 @@ Build the compiler:
 cargo build --release
 ```
 
-Compile and run a Brief program:
+Compile and run a Brief program (standard library modules are embedded and loaded automatically):
 
 ```sh
-cargo run -- docs/examples/showcase.brf std/str.brf -o showcase
+./target/release/brief docs/examples/showcase.brf -o showcase
 ./showcase
 echo $?
 ```
@@ -27,13 +26,13 @@ echo $?
 Emit QBE IL instead of linking an executable:
 
 ```sh
-cargo run -- docs/examples/showcase.brf std/str.brf --emit-qbe
+./target/release/brief docs/examples/showcase.brf --emit-qbe
 ```
 
 CLI syntax:
 
 ```text
-usage: brief <input.brf>... [-o <output>] [--emit-qbe]
+usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std]
 ```
 
 ## Example
@@ -66,17 +65,12 @@ More examples live in [`docs/examples/`](docs/examples/).
 
 ## Standard library
 
-Pass `std/str.brf` when using `std.Str`, a borrowed UTF-8 string view.
-String literals require an expected type, for example `let label: std.Str = "brief"`.
-`std.Str.from` validates runtime bytes; the caller must keep the backing bytes alive and unchanged.
+Standard library modules (`std.Arr`, `std.Vec`, `std.Str`, `std.IO`, `std.memory`, `std.Sys.LibC`) are embedded in the `brief` binary and loaded automatically on demand whenever referenced via `use std.*` or qualified `std.*` paths. Pass `--no-std` (or pass explicit `std/*.brf` files) to override them.
 
-Pass the memory module explicitly when building: `brief build main.brf std/memory.brf`.
-Use `use std.memory` (or `use std.memory as mem`) to access `alloc`,
-`alloc_zeroed`, `alloc_array`, `alloc_aligned`, `realloc`, `realloc_array`, and `free`.
-Allocation returns `null` for zero sizes, invalid alignment, size overflow, or
-allocator failure. `free(null)` is safe. Reallocating to zero frees the original
-allocation; a failed nonzero reallocation leaves it intact. Keep the original
-pointer until a nonzero reallocation succeeds.
+- `std.Str` — borrowed UTF-8 string view (`@StrLiteral`, `@Index`, `@Eq`, `@Ord`). String literals require an expected type, e.g. `let label: std.Str = "brief"`.
+- `std.Arr(T)` / `std.Vec(T)` — fixed-length views and heap-allocated growable arrays (`@Sequence`, `@Index`).
+- `std.IO` — `print`, `println`, and `flush` backed by `std.Sys.LibC`.
+- `std.memory` — `alloc`, `alloc_zeroed`, `alloc_array`, `alloc_aligned`, `realloc`, `realloc_array`, and `free`. Allocation returns `null` for zero sizes, invalid alignment, size overflow, or allocator failure; `free(null)` is safe.
 
 ## Currently Implemented
 

@@ -2,6 +2,7 @@ pub mod backend;
 pub mod diag;
 pub mod ir;
 pub mod sema;
+mod std_lib;
 pub mod syntax;
 pub mod types;
 
@@ -49,6 +50,28 @@ pub fn load_sources(paths: &[PathBuf]) -> Result<SourceMap, String> {
 
 pub fn compile_sources_to_qbe(sources: &SourceMap) -> Result<String, String> {
     let typed = check_sources(sources).map_err(|err| sources.format_error(&err))?;
+    let ir_program = ir::lower(typed);
+    Ok(backend::qbe::emit(&ir_program))
+}
+
+pub fn compile_sources_with_std_to_qbe(sources: &mut SourceMap) -> Result<String, String> {
+    let mut programs = Vec::with_capacity(sources.files().len());
+    for (idx, file) in sources.files().iter().enumerate() {
+        let file_id = FileId::new(idx as u32);
+        programs.push(
+            syntax::parse_file(file_id, &file.source).map_err(|err| sources.format_error(&err))?,
+        );
+    }
+
+    for std_mod in std_lib::resolve_needed_std(&programs) {
+        let file_id = sources.add_file(std_mod.virtual_path, std_mod.source);
+        programs.push(
+            syntax::parse_file(file_id, std_mod.source)
+                .map_err(|err| sources.format_error(&err))?,
+        );
+    }
+
+    let typed = sema::check_programs(&programs).map_err(|err| sources.format_error(&err))?;
     let ir_program = ir::lower(typed);
     Ok(backend::qbe::emit(&ir_program))
 }

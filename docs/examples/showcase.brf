@@ -1,4 +1,4 @@
-// Build: brief docs/examples/showcase.brf std/str.brf -o showcase
+// Build: brief docs/examples/showcase.brf -o showcase
 use std.Str
 
 type Point [

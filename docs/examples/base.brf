@@ -1,4 +1,4 @@
-// Build: brief docs/examples/base.brf std/arr.brf std/str.brf -o base
+// Build: brief docs/examples/base.brf -o base
 // Run: ./base
 
 use std.Arr

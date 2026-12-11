@@ -1,4 +1,4 @@
-// Build: brief docs/examples/arr_heap.brf std/arr.brf std/memory.brf -o arr_heap
+// Build: brief docs/examples/arr_heap.brf -o arr_heap
 // Run: ./arr_heap
 
 use std.Arr(int) as IntArr

@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe]";
+const USAGE: &str = "usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std]";
 
 enum CliAction {
     Help,
@@ -14,6 +14,7 @@ struct CliOptions {
     inputs: Vec<PathBuf>,
     output: Option<PathBuf>,
     emit_qbe: bool,
+    no_std: bool,
 }
 
 fn main() -> ExitCode {
@@ -41,6 +42,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<CliAction, Strin
     let mut inputs = Vec::new();
     let mut output = None;
     let mut emit_qbe = false;
+    let mut no_std = false;
     let mut positional_only = false;
 
     let mut iter = args.into_iter().peekable();
@@ -66,6 +68,10 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<CliAction, Strin
                     emit_qbe = true;
                     continue;
                 }
+                "--no-std" => {
+                    no_std = true;
+                    continue;
+                }
                 "-h" | "--help" => {
                     return Ok(CliAction::Help);
                 }
@@ -87,12 +93,17 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<CliAction, Strin
         inputs,
         output,
         emit_qbe,
+        no_std,
     }))
 }
 
 fn run(options: &CliOptions) -> Result<(), String> {
-    let sources = brief::load_sources(&options.inputs)?;
-    let qbe_ir = brief::compile_sources_to_qbe(&sources)?;
+    let mut sources = brief::load_sources(&options.inputs)?;
+    let qbe_ir = if options.no_std {
+        brief::compile_sources_to_qbe(&sources)?
+    } else {
+        brief::compile_sources_with_std_to_qbe(&mut sources)?
+    };
 
     if options.emit_qbe {
         match &options.output {

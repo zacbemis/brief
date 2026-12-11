@@ -1,4 +1,4 @@
-// Build: brief docs/examples/arr_algorithms.brf std/arr.brf std/memory.brf -o arr_algorithms
+// Build: brief docs/examples/arr_algorithms.brf -o arr_algorithms
 // Run: ./arr_algorithms
 
 type Point[x: int, y: int]
