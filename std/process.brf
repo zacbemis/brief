@@ -1,0 +1,80 @@
+use std.Arr
+use std.Str
+use std.memory
+use std.Sys.CString
+use std.Sys.Errno
+use std.Sys.LibC as C
+
+mod std {
+    mod Process {
+        fn run(args: Arr(Str)): int {
+            if args.is_empty() || args.0.is_empty() {
+                ret -1
+            }
+            let argc: ulng = args.len()
+            if argc == @max(ulng) {
+                ret -1
+            }
+
+            ref raw_argv: byt = memory.alloc_array(argc + 1, @size(C.PtrSlot))
+            if raw_argv.adr == null {
+                ret -1
+            }
+            ref argv: C.PtrSlot = @cast(C.PtrSlot, raw_argv.adr)
+
+            for i: ulng in 0..argc {
+                ref c_arg: byt = CString.alloc(args.(i))
+                if c_arg.adr == null {
+                    free_argv(argv, i)
+                    ret -1
+                }
+                ref slot: C.PtrSlot = argv.adr + i
+                slot = C.PtrSlot[c_arg]
+            }
+            ref end_slot: C.PtrSlot = argv.adr + argc
+            end_slot = C.PtrSlot[null]
+
+            // Flush buffered stdio before forking so child exit does not duplicate output.
+            C.fflush(null)
+
+            let pid: int = C.fork()
+            if pid < 0 {
+                free_argv(argv, argc)
+                ret -1
+            }
+            if pid == 0 {
+                ref first_slot: C.PtrSlot = argv.adr
+                C.execvp(first_slot.ptr, argv)
+                C._exit(127)
+            }
+
+            let raw_status: int = 0
+            let waited: int = C.waitpid(pid, raw_status, 0)
+            for waited < 0 && Errno.is_interrupted() {
+                waited = C.waitpid(pid, raw_status, 0)
+            }
+            free_argv(argv, argc)
+            if waited < 0 {
+                ret -1
+            }
+            decode_status(raw_status)
+        }
+
+        fn decode_status(raw_status: int): int {
+            let bits: uint = @convert(uint, raw_status)
+            let sig: uint = bits % 128
+            if sig == 0 {
+                ret @convert(int, (bits / 256) % 256)
+            }
+            @convert(int, 128 + sig)
+        }
+
+        fn free_argv(ref argv: C.PtrSlot, count: ulng) {
+            for i: ulng in 0..count {
+                ref slot: C.PtrSlot = argv.adr + i
+                memory.free(slot.ptr)
+            }
+            memory.free(@cast(byt, argv.adr))
+        }
+    }
+}

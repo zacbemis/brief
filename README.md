@@ -115,6 +115,7 @@ Generic function bodies are type-checked when specialized.
 - `std.Arr(T)` / `std.Vec(T)` — fixed-length views and heap-allocated growable arrays
 - `std.IO` — `print`, `println`, `eprint`, `eprintln`, and `flush`
 - `std.File` — file I/O (`open`, `read`, `write`, `write_str`, `read_all`, `flush`, `close`)
+- `std.Process` — subprocess execution (`run`)
 - `std.Byt` / `std.Sht` / `std.Usht` / `std.Int` / `std.Uint` / `std.Lng` / `std.Ulng` / `std.Flt` / `std.Dbl` — numeric `parse` and `to_str`, backed by `std.num` (`std/num.brf`). Floating-point `parse` accepts finite numbers only. Release strings from `to_str` with `std.memory.free(s.data)` when done.
 - `std.memory` — `alloc`, `alloc_zeroed`, `alloc_array`, `alloc_aligned`, `realloc`, `realloc_array`, and `free`
 

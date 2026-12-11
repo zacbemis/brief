@@ -15,6 +15,7 @@ mod std_file;
 mod std_io;
 mod std_memory;
 mod std_num;
+mod std_process;
 mod std_str;
 mod std_vec;
 mod structs;

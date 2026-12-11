@@ -15,6 +15,10 @@ mod std {
             extern fn fclose(ref stream: byt): int
             extern fn strtod(ref nptr: byt, ref endptr: PtrSlot): dbl
             extern fn strtof(ref nptr: byt, ref endptr: PtrSlot): flt
+            extern fn fork(): int
+            extern fn execvp(ref file: byt, ref argv: PtrSlot): int
+            extern fn waitpid(pid: int, ref status: int, options: int): int
+            extern fn _exit(status: int)
         }
     }
 }
