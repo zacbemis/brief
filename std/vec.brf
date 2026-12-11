@@ -76,6 +76,10 @@ mod std {
             last(self)
         }
 
+        fn values(self: t): Arr(T) {
+            Arr(T).from(self.data, self.length)
+        }
+
         priv fn needed_capacity(self: t, additional: ulng): ulng {
             if additional > @max(ulng) - self.length {
                 @trap()

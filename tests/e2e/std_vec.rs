@@ -8,8 +8,12 @@ const VEC_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/vec.brf");
 const MEMORY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/memory.brf");
 const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
 
-fn vec_sources() -> [&'static Path; 2] {
-    [Path::new(VEC_SOURCE), Path::new(MEMORY_SOURCE)]
+fn vec_sources() -> [&'static Path; 3] {
+    [
+        Path::new(VEC_SOURCE),
+        Path::new(MEMORY_SOURCE),
+        Path::new(ARR_SOURCE),
+    ]
 }
 
 fn run(name: &str, source: &str) {
@@ -21,9 +25,9 @@ fn run(name: &str, source: &str) {
 }
 
 fn run_with_str(name: &str, source: &str) {
-    let [vec, memory] = vec_sources();
+    let [vec, memory, arr] = vec_sources();
     assert_eq!(
-        compile_sources_and_run(name, source, &[vec, memory, Path::new(STR_SOURCE)]),
+        compile_sources_and_run(name, source, &[vec, memory, arr, Path::new(STR_SOURCE)]),
         0,
         "{name}"
     );
@@ -652,4 +656,27 @@ fn main(): int {{
             "{name}: {err}"
         );
     }
+}
+
+#[test]
+fn exposes_elements_as_arr_view() {
+    run(
+        "std_vec_values",
+        r#"
+use std.Vec
+use std.Arr
+
+fn main(): int {
+    let empty: Vec(int) = Vec(int).new()
+    if !empty.values().is_empty() { ret 1 }
+    let v: Vec(int) = [1, 2, 3]
+    let view: Arr(int) = v.values()
+    view.reverse()
+    view.(0) += 10
+    if view.len() != 3 || v.(0) != 13 || v.(2) != 1 || v.values().slice(1, 3).(0) != 2 { ret 2 }
+    v.free()
+    0
+}
+"#,
+    );
 }

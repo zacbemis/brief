@@ -30,7 +30,7 @@ const STD_SOURCES: &[StdSource] = &[
     StdSource {
         virtual_path: "<std>/vec.brf",
         mod_paths: &[&["std", "Vec"]],
-        deps: &[&["std", "memory"]],
+        deps: &[&["std", "Arr"], &["std", "memory"]],
         source: include_str!("../std/vec.brf"),
     },
     StdSource {
