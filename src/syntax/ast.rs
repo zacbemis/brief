@@ -26,8 +26,21 @@ pub struct TypeParam {
     pub span: Span,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Visibility {
+    Public,
+    Private(Span),
+}
+
+impl Visibility {
+    pub fn is_private(self) -> bool {
+        matches!(self, Self::Private(_))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleAliasDecl {
+    pub visibility: Visibility,
     pub name: String,
     pub name_span: Span,
     pub path: Path,
@@ -44,6 +57,7 @@ pub struct ContractDecl {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleDecl {
+    pub visibility: Visibility,
     pub name: String,
     pub name_span: Span,
     pub params: Vec<TypeParam>,
@@ -95,6 +109,7 @@ impl Path {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeDecl {
+    pub visibility: Visibility,
     pub name: String,
     pub name_span: Span,
     pub fields: Vec<FieldDecl>,
@@ -103,6 +118,7 @@ pub struct TypeDecl {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldDecl {
+    pub visibility: Visibility,
     pub is_const: bool,
     pub is_ref: bool,
     pub name: Option<(String, Span)>,
@@ -155,6 +171,7 @@ pub struct ReturnType {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternFunction {
+    pub visibility: Visibility,
     pub name: String,
     pub name_span: Span,
     pub params: Vec<Param>,
@@ -164,6 +181,7 @@ pub struct ExternFunction {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
+    pub visibility: Visibility,
     pub name: String,
     pub is_contract: bool,
     pub name_span: Span,

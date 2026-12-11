@@ -5,7 +5,7 @@ use crate::sema::typed::{
     TypedBinaryOp, TypedExpr, TypedExprKind, TypedLogicalOp, TypedPlaceKind, TypedPtrOp,
     TypedUnaryOp,
 };
-use crate::sema::{Checker, DeclItem, FuncSig, FunctionItem};
+use crate::sema::{Checker, DeclItem, FuncSig, FunctionItem, ModuleId};
 use crate::syntax::ast::{
     ArgGroup, BinaryOp, Block, Expr, ExprKind, FieldKey, Path, PathSegment, UnaryOp,
 };
@@ -166,10 +166,10 @@ impl Checker<'_> {
         }
     }
 
-    fn owned_function(&self, ty: TypeId, name: &str) -> Option<FunctionItem> {
-        let module = self.type_owner.get(&ty)?;
+    fn owned_function(&self, ty: TypeId, name: &str) -> Option<(ModuleId, FunctionItem)> {
+        let &module = self.type_owner.get(&ty)?;
         match self.modules[module.index()].items.get(name) {
-            Some(DeclItem::Func(callee)) => Some(*callee),
+            Some(&DeclItem::Func(callee)) => Some((module, callee)),
             _ => None,
         }
     }
@@ -303,6 +303,7 @@ impl Checker<'_> {
                 path.span,
             ));
         };
+        self.check_construction_access(fn_scope.scope, struct_ty, st, path.span)?;
         let field_count = st.fields.len();
 
         if args.len() != field_count {
@@ -979,8 +980,12 @@ impl Checker<'_> {
             PlaceOrTemp::Temp(value) if value.ty == TypeId::NEVER => return Ok(value),
             PlaceOrTemp::Temp(ref value) => value.ty,
         };
-        let callee = self
-            .owned_function(recv_ty, method)
+        let owned = self.owned_function(recv_ty, method);
+        if let Some((module, _)) = owned {
+            self.check_item_access(fn_scope.scope, module, method, method_span)?;
+        }
+        let callee = owned
+            .map(|(_, callee)| callee)
             .or_else(|| match self.lookup_unqualified(fn_scope.scope, method) {
                 Some(DeclItem::Func(callee)) => Some(callee),
                 _ => None,

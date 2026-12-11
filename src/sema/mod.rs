@@ -7,6 +7,7 @@ mod place;
 mod scope;
 mod stmt;
 pub mod typed;
+mod visibility;
 
 use std::collections::{HashMap, HashSet};
 
@@ -16,7 +17,7 @@ use crate::sema::function::{GenericFuncId, GenericFunctions};
 use crate::sema::scope::FunctionScope;
 use crate::syntax::ast::{
     ExternFunction, Function, ModuleAliasDecl, ModuleDecl, Param, Path, PathSegment, Program,
-    ReturnType, TypeDecl, TypeName, TypeNameKind, UseDecl,
+    ReturnType, TypeDecl, TypeName, TypeNameKind, UseDecl, Visibility,
 };
 use crate::types::{Callee, ExternFuncId, FuncId, LocalId, Type, TypeId, TypeTable};
 
@@ -123,6 +124,9 @@ pub(super) struct ModuleScope {
     declared_contracts: HashSet<ContractKind>,
     contract_funcs: HashMap<ContractKind, FuncId>,
     pub(super) items: HashMap<String, DeclItem>,
+    private_items: HashSet<String>,
+    // Set for instantiations of a parameterized module.
+    template: Option<ParamModuleId>,
     pub(super) instantiation_depth: u32,
 }
 
@@ -226,6 +230,8 @@ impl<'a> Checker<'a> {
                 declared_contracts: HashSet::new(),
                 contract_funcs: HashMap::new(),
                 items: HashMap::new(),
+                private_items: HashSet::new(),
+                template: None,
                 instantiation_depth: 0,
             }],
             param_modules: Vec::new(),
@@ -531,6 +537,7 @@ impl<'a> Checker<'a> {
 
         for alias in module_aliases {
             self.check_decl_name(module, &alias.name, alias.name_span, DeclKind::Module)?;
+            self.declare_visibility(module, &alias.name, alias.visibility)?;
             self.module_alias_entries.push(ModuleAliasEntry {
                 scope: ScopeCtx::new(module, alias.span.file),
                 decl: alias,
@@ -541,6 +548,7 @@ impl<'a> Checker<'a> {
         for sub in submodules {
             if !sub.params.is_empty() {
                 self.check_decl_name(module, &sub.name, sub.name_span, DeclKind::Module)?;
+                self.declare_visibility(module, &sub.name, sub.visibility)?;
                 self.validate_param_module_template(sub)?;
                 let qualified_name = self.qualify_name(module, &sub.name);
                 let pid = ParamModuleId(self.param_modules.len() as u32);
@@ -558,6 +566,12 @@ impl<'a> Checker<'a> {
 
             let child_id = match self.modules[module.index()].items.get(&sub.name).copied() {
                 Some(DeclItem::Module(existing_id)) => {
+                    self.check_redeclared_module_visibility(
+                        module,
+                        &sub.name,
+                        sub.visibility,
+                        sub.name_span,
+                    )?;
                     if !self.modules[existing_id.index()]
                         .declared_files
                         .insert(sub.name_span.file)
@@ -571,6 +585,7 @@ impl<'a> Checker<'a> {
                 }
                 _ => {
                     self.check_decl_name(module, &sub.name, sub.name_span, DeclKind::Module)?;
+                    self.declare_visibility(module, &sub.name, sub.visibility)?;
                     let qualified_name = self.qualify_name(module, &sub.name);
                     let child_id = ModuleId(self.modules.len() as u32);
                     self.modules.push(ModuleScope {
@@ -580,6 +595,8 @@ impl<'a> Checker<'a> {
                         declared_contracts: HashSet::new(),
                         contract_funcs: HashMap::new(),
                         items: HashMap::new(),
+                        private_items: HashSet::new(),
+                        template: None,
                         instantiation_depth: parent_depth,
                     });
                     self.modules[module.index()]
@@ -602,6 +619,8 @@ impl<'a> Checker<'a> {
 
         for decl in types {
             self.check_decl_name(module, &decl.name, decl.name_span, DeclKind::Type)?;
+            self.declare_visibility(module, &decl.name, decl.visibility)?;
+            self.check_private_fields_allowed(module, decl.fields.iter().map(|f| f.visibility))?;
             let qualified_name = self.qualify_name(module, &decl.name);
             let id = self.types.add_struct(qualified_name.clone());
             self.type_owner.insert(id, module);
@@ -632,6 +651,7 @@ impl<'a> Checker<'a> {
                 ));
             }
             self.check_decl_name(module, &ext.name, ext.name_span, DeclKind::Func)?;
+            self.declare_visibility(module, &ext.name, ext.visibility)?;
             let qualified_name = self.qualify_name(module, &ext.name);
             let id = ExternFuncId::new(self.extern_entries.len() as u32);
             self.modules[module.index()].items.insert(
@@ -657,6 +677,12 @@ impl<'a> Checker<'a> {
                             func.name
                         ),
                         func.name_span,
+                    ));
+                }
+                if let Visibility::Private(span) = func.visibility {
+                    return Err(CompileError::new(
+                        "contract functions cannot be `priv`; the compiler calls them from any module",
+                        span,
                     ));
                 }
                 let Some(kind) = ContractKind::from_fn_name(&func.name) else {
@@ -694,6 +720,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             self.check_decl_name(module, &func.name, func.name_span, DeclKind::Func)?;
+            self.declare_visibility(module, &func.name, func.visibility)?;
             let qualified_name = self.qualify_name(module, &func.name);
             let entry = FuncEntry {
                 scope,
@@ -1142,6 +1169,7 @@ impl<'a> Checker<'a> {
                         Some(id) => id,
                         None => return Ok(TypeResolution::Pending),
                     };
+                    self.check_item_access(scope, cur_mod, &last.name, last.span)?;
                     let item = match self.modules[cur_mod.index()].items.get(&last.name).copied() {
                         Some(item) => item,
                         None => {
@@ -1182,7 +1210,7 @@ impl<'a> Checker<'a> {
                     self.reject_item_type_args(qualifier, last, item)?;
                     item
                 };
-                self.type_from_item(item, path, ty.span, "")
+                self.type_from_item(scope, item, path, ty.span, "")
                     .map(TypeResolution::Resolved)
             }
         }
@@ -1260,6 +1288,7 @@ impl<'a> Checker<'a> {
         };
 
         for seg in &segments[1..] {
+            self.check_item_access(scope, cur_mod, &seg.name, seg.span)?;
             let cur_qname = self.modules[cur_mod.index()].qualified_name.clone();
             match self.modules[cur_mod.index()].items.get(&seg.name).copied() {
                 Some(DeclItem::Module(next_mod)) => {
@@ -1375,6 +1404,7 @@ impl<'a> Checker<'a> {
             else {
                 return Ok(UseResolution::Pending);
             };
+            self.check_item_access(scope, cur_mod, &last.name, last.span)?;
             let cur_qname = self.modules[cur_mod.index()].qualified_name.clone();
             match self.modules[cur_mod.index()].items.get(&last.name).copied() {
                 Some(item) => (item, Some(cur_qname)),
@@ -1513,6 +1543,8 @@ impl<'a> Checker<'a> {
             declared_contracts: HashSet::new(),
             contract_funcs: HashMap::new(),
             items,
+            private_items: HashSet::new(),
+            template: Some(pid),
             instantiation_depth: next_depth,
         });
         // Register before populating body to support recursive references (e.g. Node(T).t).
@@ -1755,6 +1787,7 @@ impl<'a> Checker<'a> {
         };
 
         for seg in &path.segments[1..path.segments.len() - 1] {
+            self.check_item_access(scope, cur_mod, &seg.name, seg.span)?;
             let cur_qname = self.modules[cur_mod.index()].qualified_name.clone();
             match self.modules[cur_mod.index()].items.get(&seg.name).copied() {
                 Some(DeclItem::Module(next_mod)) => {
@@ -1801,6 +1834,7 @@ impl<'a> Checker<'a> {
         }
 
         let last = path.segments.last().unwrap();
+        self.check_item_access(scope, cur_mod, &last.name, last.span)?;
         let cur_qname = self.modules[cur_mod.index()].qualified_name.clone();
         let item = self.modules[cur_mod.index()]
             .items

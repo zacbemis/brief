@@ -11,6 +11,7 @@ mod pointers;
 mod str_literals;
 mod structs;
 mod types_and_ops;
+mod visibility;
 
 use brief::check_source as compile;
 

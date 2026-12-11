@@ -315,7 +315,8 @@ impl Checker<'_> {
                         reachable,
                     );
                 }
-                let (ty, offset, field_const) = self.lookup_struct_field(ty, field, *field_span)?;
+                let (ty, offset, field_const) =
+                    self.lookup_struct_field(fn_scope.scope, ty, field, *field_span)?;
                 Ok(match base {
                     PlaceOrTemp::Place(base) => PlaceOrTemp::Place(CheckedPlace {
                         place: TypedPlace {

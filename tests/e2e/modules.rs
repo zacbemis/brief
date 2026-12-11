@@ -324,3 +324,31 @@ fn main(): int {
         42
     );
 }
+
+#[test]
+fn private_state_is_encapsulated_behind_public_functions() {
+    assert_eq!(
+        compile_source_and_run(
+            "private_encapsulation",
+            "\
+mod Counter {
+    type t [priv count: int, priv step: int]
+    priv mod Rules {
+        fn clamp(value: int): int { if value > 100 { 100 } else { value } }
+    }
+
+    fn new(step: int): t { t[0, step] }
+    fn tick(ref self: t) { self.count = Rules.clamp(self.count + self.step) }
+    fn get(self: t): int { self.count }
+}
+
+fn main(): int {
+    let counter: Counter.t = Counter.new(30)
+    for 0..5 { counter.tick() }
+    counter.get() - 100
+}
+",
+        ),
+        0
+    );
+}

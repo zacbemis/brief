@@ -7,7 +7,7 @@ use crate::diag::{CompileError, Span};
 use crate::syntax::ast::{
     ContractDecl, ExternFunction, FieldDecl, Function, ModuleAliasDecl, ModuleDecl, Param,
     ParamGroup, Path, PathSegment, Program, ReturnType, TypeDecl, TypeName, TypeNameKind,
-    TypeParam, UseDecl,
+    TypeParam, UseDecl, Visibility,
 };
 use crate::syntax::lexer::{Token, TokenKind};
 
@@ -35,50 +35,86 @@ enum ParsedModuleItem {
     Alias(ModuleAliasDecl),
 }
 
+#[derive(Default)]
+struct Items {
+    uses: Vec<UseDecl>,
+    module_aliases: Vec<ModuleAliasDecl>,
+    modules: Vec<ModuleDecl>,
+    types: Vec<TypeDecl>,
+    extern_functions: Vec<ExternFunction>,
+    functions: Vec<Function>,
+}
+
 impl Parser {
     fn parse_program(&mut self) -> Result<Program, CompileError> {
-        let mut uses = Vec::new();
-        let mut module_aliases = Vec::new();
-        let mut modules = Vec::new();
-        let mut types = Vec::new();
-        let mut extern_functions = Vec::new();
-        let mut functions = Vec::new();
+        let mut items = Items::default();
         while !self.is_eof() {
-            match self.peek().kind {
-                TokenKind::Use => uses.push(self.parse_use_decl()?),
-                TokenKind::Mod => match self.parse_module_item()? {
-                    ParsedModuleItem::Decl(decl) => modules.push(decl),
-                    ParsedModuleItem::Alias(alias) => module_aliases.push(alias),
-                },
-                TokenKind::Type => types.push(self.parse_type_decl()?),
-                TokenKind::Extern => extern_functions.push(self.parse_extern_function()?),
-                TokenKind::Fn => functions.push(self.parse_function()?),
-                TokenKind::Const => {
-                    return Err(CompileError::new(
-                        "`const` is only allowed on type fields",
-                        self.peek().span,
-                    ));
-                }
-                _ => {
-                    let token = self.peek();
-                    return Err(CompileError::new(
-                        format!(
-                            "expected `fn`, `extern`, `type`, `mod`, or `use`, found {}",
-                            describe_token(&token.kind)
-                        ),
-                        token.span,
-                    ));
-                }
-            }
+            self.parse_item(
+                &mut items,
+                "expected `fn`, `extern`, `type`, `mod`, or `use`",
+            )?;
         }
         Ok(Program {
-            uses,
-            module_aliases,
-            modules,
-            types,
-            extern_functions,
-            functions,
+            uses: items.uses,
+            module_aliases: items.module_aliases,
+            modules: items.modules,
+            types: items.types,
+            extern_functions: items.extern_functions,
+            functions: items.functions,
         })
+    }
+
+    fn parse_item(&mut self, items: &mut Items, expected: &str) -> Result<(), CompileError> {
+        let visibility = if self.peek().kind == TokenKind::Priv {
+            let span = self.peek().span;
+            self.pos += 1;
+            Visibility::Private(span)
+        } else {
+            Visibility::Public
+        };
+        match self.peek().kind {
+            TokenKind::Use if !visibility.is_private() => items.uses.push(self.parse_use_decl()?),
+            TokenKind::Mod => match self.parse_module_item(visibility)? {
+                ParsedModuleItem::Decl(decl) => items.modules.push(decl),
+                ParsedModuleItem::Alias(alias) => items.module_aliases.push(alias),
+            },
+            TokenKind::Type => items.types.push(self.parse_type_decl(visibility)?),
+            TokenKind::Extern => items
+                .extern_functions
+                .push(self.parse_extern_function(visibility)?),
+            TokenKind::Fn => items.functions.push(self.parse_function(visibility)?),
+            TokenKind::Use => {
+                return Err(CompileError::new(
+                    "`use` bindings are already local to their file; remove `priv`",
+                    self.peek().span,
+                ));
+            }
+            TokenKind::Priv => {
+                return Err(CompileError::new(
+                    "duplicate `priv` modifier",
+                    self.peek().span,
+                ));
+            }
+            TokenKind::Const => {
+                return Err(CompileError::new(
+                    "`const` is only allowed on type fields",
+                    self.peek().span,
+                ));
+            }
+            _ => {
+                let token = self.peek();
+                let expected = if visibility.is_private() {
+                    "expected `fn`, `extern`, `type`, or `mod` after `priv`"
+                } else {
+                    expected
+                };
+                return Err(CompileError::new(
+                    format!("{expected}, found {}", describe_token(&token.kind)),
+                    token.span,
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn parse_use_decl(&mut self) -> Result<UseDecl, CompileError> {
@@ -101,14 +137,19 @@ impl Parser {
         })
     }
 
-    fn parse_module_item(&mut self) -> Result<ParsedModuleItem, CompileError> {
+    fn parse_module_item(
+        &mut self,
+        visibility: Visibility,
+    ) -> Result<ParsedModuleItem, CompileError> {
         let mod_span = self.expect(&TokenKind::Mod, "`mod`")?;
+        let mod_span = item_start(visibility, mod_span);
         let (name, name_span) = self.expect_ident("module name")?;
         if self.peek().kind == TokenKind::Eq {
             self.pos += 1;
             let path = self.parse_path("module path", "module name")?;
             let span = mod_span.merge(path.span);
             return Ok(ParsedModuleItem::Alias(ModuleAliasDecl {
+                visibility,
                 name,
                 name_span,
                 path,
@@ -123,7 +164,8 @@ impl Parser {
         let contracts = self.parse_module_contracts()?;
         let open = self.expect(&TokenKind::LBrace, "`{`")?;
         self.enter_depth(open)?;
-        let result = self.parse_module_body(mod_span, name, name_span, params, contracts);
+        let result =
+            self.parse_module_body(visibility, mod_span, name, name_span, params, contracts);
         self.depth -= 1;
         result.map(ParsedModuleItem::Decl)
     }
@@ -192,69 +234,56 @@ impl Parser {
 
     fn parse_module_body(
         &mut self,
+        visibility: Visibility,
         mod_span: Span,
         name: String,
         name_span: Span,
         params: Vec<TypeParam>,
         contracts: Vec<ContractDecl>,
     ) -> Result<ModuleDecl, CompileError> {
-        let mut uses = Vec::new();
-        let mut module_aliases = Vec::new();
-        let mut modules = Vec::new();
-        let mut types = Vec::new();
-        let mut extern_functions = Vec::new();
-        let mut functions = Vec::new();
+        let mut items = Items::default();
         while self.peek().kind != TokenKind::RBrace {
-            match self.peek().kind {
-                TokenKind::Use => uses.push(self.parse_use_decl()?),
-                TokenKind::Mod => match self.parse_module_item()? {
-                    ParsedModuleItem::Decl(decl) => modules.push(decl),
-                    ParsedModuleItem::Alias(alias) => module_aliases.push(alias),
-                },
-                TokenKind::Type => types.push(self.parse_type_decl()?),
-                TokenKind::Extern => extern_functions.push(self.parse_extern_function()?),
-                TokenKind::Fn => functions.push(self.parse_function()?),
-                TokenKind::Const => {
-                    return Err(CompileError::new(
-                        "`const` is only allowed on type fields",
-                        self.peek().span,
-                    ));
-                }
-                _ => {
-                    let token = self.peek();
-                    return Err(CompileError::new(
-                        format!(
-                            "expected `fn`, `extern`, `type`, `mod`, `use`, or `}}`, found {}",
-                            describe_token(&token.kind)
-                        ),
-                        token.span,
-                    ));
-                }
-            }
+            self.parse_item(
+                &mut items,
+                "expected `fn`, `extern`, `type`, `mod`, `use`, or `}`",
+            )?;
         }
         let close = self.expect(&TokenKind::RBrace, "`}`")?;
         Ok(ModuleDecl {
+            visibility,
             name,
             name_span,
             params,
             contracts,
-            uses,
-            module_aliases,
-            modules,
-            types,
-            extern_functions,
-            functions,
+            uses: items.uses,
+            module_aliases: items.module_aliases,
+            modules: items.modules,
+            types: items.types,
+            extern_functions: items.extern_functions,
+            functions: items.functions,
             span: mod_span.merge(close),
         })
     }
 
-    fn parse_type_decl(&mut self) -> Result<TypeDecl, CompileError> {
+    fn parse_type_decl(&mut self, visibility: Visibility) -> Result<TypeDecl, CompileError> {
         let type_span = self.expect(&TokenKind::Type, "`type`")?;
+        let type_span = item_start(visibility, type_span);
         let (name, name_span) = self.expect_ident("type name")?;
         self.expect(&TokenKind::LBracket, "`[`")?;
 
         let mut fields = Vec::new();
         while self.peek().kind != TokenKind::RBracket {
+            let priv_span = if self.peek().kind == TokenKind::Priv {
+                Some(self.expect(&TokenKind::Priv, "`priv`")?)
+            } else {
+                None
+            };
+            if priv_span.is_some() && self.peek().kind == TokenKind::Priv {
+                return Err(CompileError::new(
+                    "duplicate `priv` modifier on field",
+                    self.peek().span,
+                ));
+            }
             let const_span = if self.peek().kind == TokenKind::Const {
                 Some(self.expect(&TokenKind::Const, "`const`")?)
             } else {
@@ -263,6 +292,12 @@ impl Parser {
             if const_span.is_some() && self.peek().kind == TokenKind::Const {
                 return Err(CompileError::new(
                     "duplicate `const` modifier on field",
+                    self.peek().span,
+                ));
+            }
+            if const_span.is_some() && self.peek().kind == TokenKind::Priv {
+                return Err(CompileError::new(
+                    "write `priv const` instead of `const priv`",
                     self.peek().span,
                 ));
             }
@@ -277,7 +312,13 @@ impl Parser {
                     self.peek().span,
                 ));
             }
-            let modifier_span = const_span.or(ref_span);
+            if ref_span.is_some() && self.peek().kind == TokenKind::Priv {
+                return Err(CompileError::new(
+                    "write `priv ref` instead of `ref priv`",
+                    self.peek().span,
+                ));
+            }
+            let modifier_span = priv_span.or(const_span).or(ref_span);
             let (field_name, ty, start_span) = if matches!(self.peek().kind, TokenKind::Ident(_))
                 && self.peek_at(1).kind == TokenKind::Colon
             {
@@ -296,6 +337,7 @@ impl Parser {
             };
             let field_span = start_span.merge(ty.span);
             fields.push(FieldDecl {
+                visibility: priv_span.map_or(Visibility::Public, Visibility::Private),
                 is_const: const_span.is_some(),
                 is_ref: ref_span.is_some(),
                 name: field_name,
@@ -321,6 +363,7 @@ impl Parser {
 
         let close = self.expect(&TokenKind::RBracket, "`]`")?;
         Ok(TypeDecl {
+            visibility,
             name,
             name_span,
             fields,
@@ -328,8 +371,12 @@ impl Parser {
         })
     }
 
-    fn parse_extern_function(&mut self) -> Result<ExternFunction, CompileError> {
+    fn parse_extern_function(
+        &mut self,
+        visibility: Visibility,
+    ) -> Result<ExternFunction, CompileError> {
         let extern_span = self.expect(&TokenKind::Extern, "`extern`")?;
+        let extern_span = item_start(visibility, extern_span);
         self.expect(&TokenKind::Fn, "`fn`")?;
         let (name, name_span) = self.expect_ident("function name")?;
         let (group, group_span) = self.parse_param_group()?;
@@ -355,6 +402,7 @@ impl Parser {
         let end_span = return_type.as_ref().map_or(group_span, |ret| ret.span);
 
         Ok(ExternFunction {
+            visibility,
             name,
             name_span,
             params,
@@ -363,7 +411,7 @@ impl Parser {
         })
     }
 
-    fn parse_function(&mut self) -> Result<Function, CompileError> {
+    fn parse_function(&mut self, visibility: Visibility) -> Result<Function, CompileError> {
         self.expect(&TokenKind::Fn, "`fn`")?;
         let at_span = if self.peek().kind == TokenKind::At {
             let span = self.peek().span;
@@ -387,6 +435,7 @@ impl Parser {
         let body = self.parse_block()?;
 
         Ok(Function {
+            visibility,
             name,
             is_contract: at_span.is_some(),
             name_span,
@@ -431,6 +480,12 @@ impl Parser {
                 if self.peek().kind == TokenKind::Const {
                     return Err(CompileError::new(
                         "`const` is only allowed on type fields",
+                        self.peek().span,
+                    ));
+                }
+                if self.peek().kind == TokenKind::Priv {
+                    return Err(CompileError::new(
+                        "`priv` is only allowed on module items and type fields",
                         self.peek().span,
                     ));
                 }
@@ -641,6 +696,7 @@ pub(super) fn describe_token(kind: &TokenKind) -> String {
         TokenKind::Type => "`type`".to_string(),
         TokenKind::Let => "`let`".to_string(),
         TokenKind::Const => "`const`".to_string(),
+        TokenKind::Priv => "`priv`".to_string(),
         TokenKind::Ref => "`ref`".to_string(),
         TokenKind::Null => "`null`".to_string(),
         TokenKind::If => "`if`".to_string(),
@@ -691,5 +747,12 @@ pub(super) fn describe_token(kind: &TokenKind) -> String {
         TokenKind::AndAnd => "`&&`".to_string(),
         TokenKind::OrOr => "`||`".to_string(),
         TokenKind::Eof => "end of file".to_string(),
+    }
+}
+
+fn item_start(visibility: Visibility, keyword_span: Span) -> Span {
+    match visibility {
+        Visibility::Private(priv_span) => priv_span.merge(keyword_span),
+        Visibility::Public => keyword_span,
     }
 }

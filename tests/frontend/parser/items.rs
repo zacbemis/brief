@@ -1,4 +1,6 @@
-use brief::syntax::ast::{AssignOp, BinaryOp, Expr, ExprKind, FieldKey, ParamGroup, Stmt, UnaryOp};
+use brief::syntax::ast::{
+    AssignOp, BinaryOp, Expr, ExprKind, FieldKey, ParamGroup, Stmt, UnaryOp, Visibility,
+};
 
 use super::parse_source;
 
@@ -1237,6 +1239,96 @@ fn main(): int { 0 }
             "const_as_var_name_rejected",
             "fn main(): int { let const: int = 1\n 0 }",
             "expected variable name, found `const`",
+        ),
+    ] {
+        let err = parse_source(src).unwrap_err();
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
+
+#[test]
+fn parses_priv_items_and_fields_and_rejects_misplaced_priv() {
+    let program = parse_source(
+        "\
+mod Bank {
+    priv mod Audit {}
+    mod Public {}
+    priv mod Alias = Public
+    priv type Ledger [count: int]
+    type t [
+        id: int
+        priv balance: lng
+        priv const ref owner: Ledger
+        priv int
+    ]
+    priv extern fn abs(x: int): int
+    priv fn fee(): lng { 1 }
+    fn open(): int { 0 }
+}
+fn main(): int { 0 }
+",
+    )
+    .unwrap();
+
+    let bank = &program.modules[0];
+    assert!(bank.modules[0].visibility.is_private());
+    assert_eq!(bank.modules[1].visibility, Visibility::Public);
+    assert!(bank.module_aliases[0].visibility.is_private());
+    assert!(bank.types[0].visibility.is_private());
+    assert_eq!(bank.types[1].visibility, Visibility::Public);
+    assert!(bank.extern_functions[0].visibility.is_private());
+    assert!(bank.functions[0].visibility.is_private());
+    assert_eq!(bank.functions[1].visibility, Visibility::Public);
+
+    let fields = &bank.types[1].fields;
+    assert_eq!(fields[0].visibility, Visibility::Public);
+    assert!(fields[1].visibility.is_private() && !fields[1].is_const);
+    assert!(fields[2].visibility.is_private() && fields[2].is_const && fields[2].is_ref);
+    assert!(fields[3].visibility.is_private() && fields[3].name.is_none());
+
+    for (name, src, expected) in [
+        (
+            "priv_use",
+            "mod M { priv use std.Str }\nfn main(): int { 0 }",
+            "`use` bindings are already local to their file; remove `priv`",
+        ),
+        (
+            "duplicate_priv",
+            "mod M { priv priv fn f() {} }\nfn main(): int { 0 }",
+            "duplicate `priv` modifier",
+        ),
+        (
+            "priv_without_item",
+            "mod M { priv let x: int = 1 }\nfn main(): int { 0 }",
+            "expected `fn`, `extern`, `type`, or `mod` after `priv`, found `let`",
+        ),
+        (
+            "duplicate_field_priv",
+            "mod M { type t [priv priv x: int] }\nfn main(): int { 0 }",
+            "duplicate `priv` modifier on field",
+        ),
+        (
+            "const_before_priv",
+            "mod M { type t [const priv x: int] }\nfn main(): int { 0 }",
+            "write `priv const` instead of `const priv`",
+        ),
+        (
+            "ref_before_priv",
+            "mod M { type t [ref priv x: int] }\nfn main(): int { 0 }",
+            "write `priv ref` instead of `ref priv`",
+        ),
+        (
+            "local_priv",
+            "fn main(): int { priv let x: int = 1\n x }",
+            "`priv` is only allowed on module items and type fields",
+        ),
+        (
+            "param_priv",
+            "fn f(priv x: int): int { x }\nfn main(): int { 0 }",
+            "`priv` is only allowed on module items and type fields",
         ),
     ] {
         let err = parse_source(src).unwrap_err();

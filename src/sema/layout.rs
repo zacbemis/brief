@@ -17,6 +17,7 @@ struct RawField {
     name: Option<String>,
     ty: TypeId,
     is_const: bool,
+    is_private: bool,
     ty_span: Span,
 }
 
@@ -74,6 +75,7 @@ impl Checker<'_> {
                     name: field_name,
                     ty: field_ty,
                     is_const: field.is_const,
+                    is_private: field.visibility.is_private(),
                     ty_span: field.ty.span,
                 });
             }
@@ -155,6 +157,7 @@ impl Checker<'_> {
                     ty: field.ty,
                     offset,
                     is_const: field.is_const,
+                    is_private: field.is_private,
                 });
                 continue;
             }
@@ -177,6 +180,7 @@ impl Checker<'_> {
                 ty: field.ty,
                 offset: field_offset,
                 is_const: field.is_const,
+                is_private: field.is_private,
             });
         }
 
@@ -232,13 +236,14 @@ impl Checker<'_> {
                 } else {
                     self.resolve_qualified_path(scope, path)?
                 };
-                self.type_from_item(item, path, ty.span, "")
+                self.type_from_item(scope, item, path, ty.span, "")
             }
         }
     }
 
     pub(super) fn type_from_item(
         &self,
+        scope: ScopeCtx,
         item: DeclItem,
         path: &Path,
         span: Span,
@@ -247,8 +252,9 @@ impl Checker<'_> {
         let kind = match item {
             DeclItem::Type(id) => return Ok(id),
             DeclItem::Module(module) => {
-                if let Some(DeclItem::Type(id)) = self.modules[module.index()].items.get("t") {
-                    return Ok(*id);
+                if let Some(&DeclItem::Type(id)) = self.modules[module.index()].items.get("t") {
+                    self.check_item_access(scope, module, "t", span)?;
+                    return Ok(id);
                 }
                 "module"
             }
@@ -283,63 +289,55 @@ impl Checker<'_> {
 
     pub(super) fn lookup_struct_field(
         &self,
+        scope: ScopeCtx,
         ty: TypeId,
         field: &FieldKey,
         field_span: Span,
     ) -> Result<(TypeId, u32, Option<ConstFieldOrigin>), CompileError> {
-        match self.types.get(ty) {
-            Type::Struct(st) => match field {
-                FieldKey::Named(name) => match st.find_field(name) {
-                    Some(f) => Ok((
-                        f.ty,
-                        f.offset,
-                        f.is_const.then(|| ConstFieldOrigin {
-                            struct_name: st.name.clone(),
-                            field: field.clone(),
-                        }),
-                    )),
-                    None => Err(CompileError::new(
-                        format!("no field `{name}` on type `{}`", st.name),
-                        field_span,
-                    )),
-                },
-                FieldKey::Index(index) => {
-                    let found = usize::try_from(*index)
-                        .ok()
-                        .and_then(|idx| st.fields.get(idx));
-                    match found {
-                        Some(f) => match &f.name {
-                            None => Ok((
-                                f.ty,
-                                f.offset,
-                                f.is_const.then(|| ConstFieldOrigin {
-                                    struct_name: st.name.clone(),
-                                    field: field.clone(),
-                                }),
-                            )),
-                            Some(name) => Err(CompileError::new(
-                                format!(
-                                    "field `{index}` on type `{}` is named `{name}`; access it by name",
-                                    st.name
-                                ),
-                                field_span,
-                            )),
-                        },
-                        None => Err(CompileError::new(
-                            format!("no field `{index}` on type `{}`", st.name),
-                            field_span,
-                        )),
-                    }
-                }
-            },
-            _ => Err(CompileError::new(
+        let Type::Struct(st) = self.types.get(ty) else {
+            return Err(CompileError::new(
                 format!(
                     "cannot access field `{field}` on type `{}`",
                     self.types.display(ty)
                 ),
                 field_span,
-            )),
-        }
+            ));
+        };
+        let found = match field {
+            FieldKey::Named(name) => st.find_field(name).ok_or_else(|| {
+                CompileError::new(
+                    format!("no field `{name}` on type `{}`", st.name),
+                    field_span,
+                )
+            })?,
+            FieldKey::Index(index) => {
+                let found = usize::try_from(*index)
+                    .ok()
+                    .and_then(|idx| st.fields.get(idx))
+                    .ok_or_else(|| {
+                        CompileError::new(
+                            format!("no field `{index}` on type `{}`", st.name),
+                            field_span,
+                        )
+                    })?;
+                if let Some(name) = &found.name {
+                    return Err(CompileError::new(
+                        format!(
+                            "field `{index}` on type `{}` is named `{name}`; access it by name",
+                            st.name
+                        ),
+                        field_span,
+                    ));
+                }
+                found
+            }
+        };
+        self.check_field_access(scope, ty, &field.to_string(), found.is_private, field_span)?;
+        let const_origin = found.is_const.then(|| ConstFieldOrigin {
+            struct_name: st.name.clone(),
+            field: field.clone(),
+        });
+        Ok((found.ty, found.offset, const_origin))
     }
 }
 

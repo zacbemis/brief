@@ -76,6 +76,30 @@ to the field's storage, not to data reached through references it contains.
 For example, you can read the length of a const `std.Vec(int)` field and update
 its elements, but you cannot resize or free it through that field.
 
+### Private items
+
+Everything is public unless marked `priv`. Put `priv` before `mod`, `type`,
+`fn`, `extern fn`, or a module alias (`priv mod Alias = Path`) to hide the item
+from code outside the module that declares it. Code in that module and in any
+module nested inside it can still use the item, and every instantiation of a
+parameterized module counts as the same module.
+
+```text
+mod Counter {
+    type t [priv count: int]
+
+    fn new(): t { t[0] }
+    fn tick(ref self: t) { self.count += 1 }
+    fn get(self: t): int { self.count }
+}
+```
+
+Type fields can be `priv` too (written `priv const ref name: T` when combined
+with other modifiers). Outside the module, a private field can't be read or
+written, and the type can't be built with `[...]`, because that sets every
+field. Contract functions (`fn @index`, ...) can't be `priv`, and `priv` isn't
+allowed on top-level items, which are visible to the whole program anyway.
+
 ### Numeric limits
 
 `@min(T)` and `@max(T)` give the smallest and largest representable values of a

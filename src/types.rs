@@ -83,6 +83,7 @@ pub struct StructField {
     pub ty: TypeId,
     pub offset: u32,
     pub is_const: bool,
+    pub is_private: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

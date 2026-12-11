@@ -482,3 +482,31 @@ mod std {
         TypeId::INT
     );
 }
+
+#[test]
+fn private_items_are_shared_across_files_of_the_same_module() {
+    let map = sources_from(&[
+        ("main.brf", "fn main(): int { Lib.public() }\n"),
+        ("lib_a.brf", "mod Lib { priv fn helper(): int { 1 } }\n"),
+        ("lib_b.brf", "mod Lib { fn public(): int { helper() } }\n"),
+    ]);
+    check_sources(&map).unwrap();
+
+    let err = check_multi_err(&[
+        ("main.brf", "fn main(): int { Lib.helper() }\n"),
+        ("lib.brf", "mod Lib { priv fn helper(): int { 1 } }\n"),
+    ]);
+    assert!(err.contains("`Lib.helper` is private"), "{err}");
+
+    let err = check_multi_err(&[
+        (
+            "main.brf",
+            "mod Lib { priv mod Inner {} }\nfn main(): int { 0 }\n",
+        ),
+        ("lib.brf", "mod Lib { mod Inner {} }\n"),
+    ]);
+    assert!(
+        err.contains("module `Inner` must be declared `priv` in every file or in none"),
+        "{err}"
+    );
+}

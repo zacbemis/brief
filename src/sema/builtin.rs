@@ -157,7 +157,7 @@ impl Checker<'_> {
                             )
                         })?;
                     let path = expr_to_path(expr)?;
-                    self.type_from_item(item, &path, expr.span, " or value")
+                    self.type_from_item(fn_scope.scope, item, &path, expr.span, " or value")
                 }
                 ExprKind::FieldAccess { .. }
                 | ExprKind::Call { .. }
@@ -173,7 +173,13 @@ impl Checker<'_> {
                         } else {
                             self.resolve_qualified_path(fn_scope.scope, &path)?
                         };
-                        return self.type_from_item(item, &path, path.span, " or value");
+                        return self.type_from_item(
+                            fn_scope.scope,
+                            item,
+                            &path,
+                            path.span,
+                            " or value",
+                        );
                     }
                     self.check_unevaluated_expr_type(fn_scope, expr, is_align)
                 }
