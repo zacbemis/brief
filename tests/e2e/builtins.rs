@@ -405,3 +405,55 @@ fn main(): int {
         0
     );
 }
+
+#[test]
+fn min_and_max_builtins_match_exact_primitive_bounds() {
+    assert_eq!(
+        compile_source_and_run(
+            "min_max_bounds",
+            "\
+mod Bounds(T: Any) {
+    fn lo(): T { @min(T) }
+    fn hi(): T { @max(T) }
+}
+
+fn main(): int {
+    // Integer bounds
+    if @min(byt) != 0 || @max(byt) != 255 { ret 1 }
+    if @min(sht) != -32768 || @max(sht) != 32767 { ret 2 }
+    if @min(usht) != 0 || @max(usht) != 65535 { ret 3 }
+    if @min(int) != -2147483648 || @max(int) != 2147483647 { ret 4 }
+    if @min(uint) != 0 || @max(uint) != 4294967295 { ret 5 }
+    if @min(lng) != -9223372036854775808 || @max(lng) != 9223372036854775807 { ret 6 }
+    if @min(ulng) != 0 || @max(ulng) != 18446744073709551615 { ret 7 }
+
+    // Floating-point bounds: verify sign, symmetry, and exact IEEE-754 bit patterns
+    let f_min: flt = @min(flt)
+    let f_max: flt = @max(flt)
+    if !(f_min < 0.0) || !(f_max > 0.0) || -f_min != f_max { ret 8 }
+    ref f_min_bits: uint = @cast(uint, f_min.adr)
+    ref f_max_bits: uint = @cast(uint, f_max.adr)
+    if f_min_bits != 4286578687 || f_max_bits != 2139095039 { ret 9 }
+
+    let d_min: dbl = @min(dbl)
+    let d_max: dbl = @max(dbl)
+    if !(d_min < 0.0) || !(d_max > 0.0) || -d_min != d_max { ret 10 }
+    ref d_min_bits: ulng = @cast(ulng, d_min.adr)
+    ref d_max_bits: ulng = @cast(ulng, d_max.adr)
+    if d_min_bits != 18442240474082181119 || d_max_bits != 9218868437227405311 { ret 11 }
+
+    // Parameterized module usage
+    if Bounds(sht).lo() != -32768 || Bounds(ulng).hi() != 18446744073709551615 { ret 12 }
+    if Bounds(flt).lo() != f_min || Bounds(dbl).hi() != d_max { ret 13 }
+
+    // Local shadowing a type name
+    let int: byt = 5
+    if @max(int) != 2147483647 || int != 5 { ret 14 }
+
+    0
+}
+",
+        ),
+        0
+    );
+}

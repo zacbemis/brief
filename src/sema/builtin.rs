@@ -20,6 +20,8 @@ impl Checker<'_> {
         match name {
             "size" => self.check_size_or_align_builtin(fn_scope, "size", false, args, expr_span),
             "align" => self.check_size_or_align_builtin(fn_scope, "align", true, args, expr_span),
+            "min" => self.check_min_or_max_builtin(fn_scope, "min", false, args, expr_span),
+            "max" => self.check_min_or_max_builtin(fn_scope, "max", true, args, expr_span),
             "convert" => self.check_convert_builtin(fn_scope, args, expr_span, reachable),
             "trap" => self.check_trap_builtin(args, expr_span),
             "cast" => self.check_cast_builtin(fn_scope, args, expr_span, reachable),
@@ -55,6 +57,68 @@ impl Checker<'_> {
             kind: TypedExprKind::IntLit(i128::from(value)),
             ty: TypeId::ULNG,
         })
+    }
+
+    fn check_min_or_max_builtin(
+        &mut self,
+        fn_scope: &FunctionScope,
+        builtin: &str,
+        is_max: bool,
+        args: &[BuiltinArg],
+        expr_span: Span,
+    ) -> Result<TypedExpr, CompileError> {
+        if args.len() != 1 {
+            return Err(CompileError::new(
+                format!("`@{builtin}` expects 1 argument, got {}", args.len()),
+                expr_span,
+            ));
+        }
+        let (target_ty, ty_span) = match &args[0] {
+            BuiltinArg::RefType { ty, span } => {
+                return Err(CompileError::new(
+                    format!(
+                        "`@{builtin}` requires a primitive numeric type, found `ref {}`",
+                        ty.display_name()
+                    ),
+                    *span,
+                ));
+            }
+            BuiltinArg::Expr(expr) => {
+                let ty_name = expr_to_type_name(expr)?;
+                (self.resolve_type(fn_scope.scope, &ty_name)?, expr.span)
+            }
+        };
+
+        let ty = self.types.get(target_ty);
+        if let Some((min, max)) = ty.int_bounds() {
+            return Ok(TypedExpr {
+                kind: TypedExprKind::IntLit(if is_max { max } else { min }),
+                ty: target_ty,
+            });
+        }
+        match target_ty {
+            TypeId::FLT => {
+                let val = if is_max { f32::MAX } else { f32::MIN };
+                Ok(TypedExpr {
+                    kind: TypedExprKind::FloatLit(u64::from(val.to_bits())),
+                    ty: TypeId::FLT,
+                })
+            }
+            TypeId::DBL => {
+                let val = if is_max { f64::MAX } else { f64::MIN };
+                Ok(TypedExpr {
+                    kind: TypedExprKind::FloatLit(val.to_bits()),
+                    ty: TypeId::DBL,
+                })
+            }
+            _ => Err(CompileError::new(
+                format!(
+                    "`@{builtin}` requires a primitive numeric type, found `{}`",
+                    self.types.display(target_ty)
+                ),
+                ty_span,
+            )),
+        }
     }
 
     fn resolve_size_or_align_target(

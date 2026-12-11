@@ -10,8 +10,7 @@ mod std {
 
         mod layout {
             fn array_size(count: ulng, elem_size: ulng): ulng {
-                let max_size: ulng = 18446744073709551615
-                if elem_size == 0 || count > max_size / elem_size {
+                if elem_size == 0 || count > @max(ulng) / elem_size {
                     ret 0
                 }
                 count * elem_size
@@ -80,8 +79,7 @@ mod std {
             let rounded_size: ulng = size
             if remainder != 0 {
                 let padding: ulng = alignment - remainder
-                let max_size: ulng = 18446744073709551615
-                if size > max_size - padding {
+                if size > @max(ulng) - padding {
                     ret null
                 }
                 rounded_size += padding

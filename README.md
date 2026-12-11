@@ -62,6 +62,12 @@ fn main(): int {
 
 More examples live in [`docs/examples/`](docs/examples/).
 
+### Numeric limits
+
+`@min(T)` and `@max(T)` give the smallest and largest representable values of a
+numeric type, such as `@max(int)`. For `flt` and `dbl`, these are the most
+negative and most positive finite values.
+
 ## Standard library
 
 `std` modules are embedded in `brief` and loaded automatically when referenced (`--no-std` disables auto-loading):

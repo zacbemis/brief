@@ -528,3 +528,157 @@ fn rejects_invalid_stack_allocations() {
         );
     }
 }
+
+#[test]
+fn checks_min_and_max_builtins_and_rejects_invalid_uses() {
+    let typed = compile(
+        r#"
+mod Bounds(T: Any) {
+    fn lo(): T { @min(T) }
+    fn hi(): T { @max(T) }
+}
+
+fn main(): int {
+    let b_lo: byt = @min(byt)
+    let b_hi: byt = @max(byt)
+    let s_lo: sht = @min(sht)
+    let s_hi: sht = @max(sht)
+    let us_lo: usht = @min(usht)
+    let us_hi: usht = @max(usht)
+    let i_lo: int = @min(int)
+    let i_hi: int = @max(int)
+    let ui_lo: uint = @min(uint)
+    let ui_hi: uint = @max(uint)
+    let l_lo: lng = @min(lng)
+    let l_hi: lng = @max(lng)
+    let ul_lo: ulng = @min(ulng)
+    let ul_hi: ulng = @max(ulng)
+    let f_lo: flt = @min(flt)
+    let f_hi: flt = @max(flt)
+    let d_lo: dbl = @min(dbl)
+    let d_hi: dbl = @max(dbl)
+
+    // Local variable shadowing a type name still resolves the type in `@min` / `@max`.
+    let int: byt = 1
+    let shadowed_lo: int = @min(int)
+    let shadowed_hi: int = @max(int)
+
+    let g_lo: sht = Bounds(sht).lo()
+    let g_hi: dbl = Bounds(dbl).hi()
+
+    if b_lo < b_hi
+        && s_lo < s_hi
+        && us_lo < us_hi
+        && i_lo < i_hi
+        && ui_lo < ui_hi
+        && l_lo < l_hi
+        && ul_lo < ul_hi
+        && f_lo < f_hi
+        && d_lo < d_hi
+        && shadowed_lo < shadowed_hi
+        && g_lo == s_lo
+        && g_hi == d_hi
+        && int == 1
+    {
+        0
+    } else {
+        1
+    }
+}
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        typed.functions[typed.main_id.index()].return_type,
+        TypeId::INT
+    );
+
+    for (name, src, expected) in [
+        (
+            "min_zero_args",
+            "fn main(): int { @min()\n 0 }",
+            "`@min` expects 1 argument, got 0",
+        ),
+        (
+            "max_zero_args",
+            "fn main(): int { @max()\n 0 }",
+            "`@max` expects 1 argument, got 0",
+        ),
+        (
+            "min_two_args",
+            "fn main(): int { @min(1, 2)\n 0 }",
+            "`@min` expects 1 argument, got 2",
+        ),
+        (
+            "max_two_args",
+            "fn main(): int { @max(int, int)\n 0 }",
+            "`@max` expects 1 argument, got 2",
+        ),
+        (
+            "min_bln",
+            "fn main(): int { @min(bln)\n 0 }",
+            "`@min` requires a primitive numeric type, found `bln`",
+        ),
+        (
+            "max_bln",
+            "fn main(): int { @max(bln)\n 0 }",
+            "`@max` requires a primitive numeric type, found `bln`",
+        ),
+        (
+            "min_chr",
+            "fn main(): int { @min(chr)\n 0 }",
+            "`@min` requires a primitive numeric type, found `chr`",
+        ),
+        (
+            "max_chr",
+            "fn main(): int { @max(chr)\n 0 }",
+            "`@max` requires a primitive numeric type, found `chr`",
+        ),
+        (
+            "min_unit",
+            "fn main(): int { @min([])\n 0 }",
+            "`@min` requires a primitive numeric type, found `[]`",
+        ),
+        (
+            "max_struct",
+            "type Point [ x: int ]\nfn main(): int { @max(Point)\n 0 }",
+            "`@max` requires a primitive numeric type, found `Point`",
+        ),
+        (
+            "min_ref_type",
+            "fn main(): int { @min(ref int)\n 0 }",
+            "`@min` requires a primitive numeric type, found `ref int`",
+        ),
+        (
+            "max_ref_type",
+            "fn main(): int { @max(ref dbl)\n 0 }",
+            "`@max` requires a primitive numeric type, found `ref dbl`",
+        ),
+        (
+            "min_expr_literal",
+            "fn main(): int { @min(1)\n 0 }",
+            "expected type",
+        ),
+        (
+            "max_local_var",
+            "fn main(): int { let x: int = 1\n @max(x)\n 0 }",
+            "unknown type `x`",
+        ),
+        (
+            "min_type_mismatch",
+            "fn main(): int { let x: ulng = @min(int)\n 0 }",
+            "expected `ulng`, found `int`",
+        ),
+        (
+            "max_param_module_non_numeric",
+            "mod Bounds(T: Any) { fn hi(): T { @max(T) } }\nfn main(): int { Bounds(bln).hi()\n 0 }",
+            "`@max` requires a primitive numeric type, found `bln`",
+        ),
+    ] {
+        let err = check_err(src);
+        assert!(
+            err.contains(expected),
+            "case `{name}`: expected `{expected}`, got: {err}"
+        );
+    }
+}
