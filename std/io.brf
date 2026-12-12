@@ -4,22 +4,22 @@ use std.Sys.LibC as C
 
 mod std {
     mod IO {
-        fn print(value: Str) {
+        fn print(value: Str.t) {
             for i: ulng in 0..value.len() {
                 C.putchar(@convert(int, value.byte_at(i)))
             }
         }
 
-        fn println(value: Str) {
+        fn println(value: Str.t) {
             print(value)
             C.putchar(10)
         }
 
-        fn eprint(value: Str) {
+        fn eprint(value: Str.t) {
             write_stderr(value.data, value.len())
         }
 
-        fn eprintln(value: Str) {
+        fn eprintln(value: Str.t) {
             eprint(value)
             let nl: byt = 10
             write_stderr(nl, 1)

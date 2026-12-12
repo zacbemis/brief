@@ -182,12 +182,12 @@ fn add(x: int, y: int): int {
         (
             "main_with_wrong_param_type",
             "fn main(x: int): int { x }",
-            "`main` parameter must have type `Arr(Str)`, got `int`",
+            "`main` parameter must have type `Arr(Str.t).t`, got `int`",
         ),
         (
             "main_with_too_many_params",
             "fn main(x: int, y: int): int { x + y }",
-            "`main` function can take at most 1 parameter (`args: Arr(Str)`)",
+            "`main` function can take at most 1 parameter (`args: Arr(Str.t).t`)",
         ),
         (
             "main_omitted_return_type",
@@ -463,7 +463,7 @@ fn checks_main_with_cli_args_and_rejects_invalid_signatures() {
 use std.Arr
 use std.Str
 
-fn main(args: Arr(Str)): int {
+fn main(args: Arr(Str.t).t): int {
     @convert(int, args.len())
 }
 ",
@@ -473,7 +473,7 @@ fn main(args: Arr(Str)): int {
 
     let typed_qualified = check_with_std(
         "\
-fn main(args: std.Arr(std.Str)): int {
+fn main(args: std.Arr(std.Str.t).t): int {
     @convert(int, args.len())
 }
 ",
@@ -484,18 +484,18 @@ fn main(args: std.Arr(std.Str)): int {
     for (name, src, expected) in [
         (
             "ref_arr_str_rejected",
-            "use std.Arr\nuse std.Str\nfn main(ref args: Arr(Str)): int { 0 }",
-            "`main` parameter must have type `Arr(Str)`, got `ref std.Arr(std.Str.t).t`",
+            "use std.Arr\nuse std.Str\nfn main(ref args: Arr(Str.t).t): int { 0 }",
+            "`main` parameter must have type `Arr(Str.t).t`, got `ref std.Arr(std.Str.t).t`",
         ),
         (
             "arr_int_rejected",
-            "use std.Arr\nfn main(args: Arr(int)): int { 0 }",
-            "`main` parameter must have type `Arr(Str)`, got `std.Arr(int).t`",
+            "use std.Arr\nfn main(args: Arr(int).t): int { 0 }",
+            "`main` parameter must have type `Arr(Str.t).t`, got `std.Arr(int).t`",
         ),
         (
             "two_params_rejected",
-            "use std.Arr\nuse std.Str\nfn main(args: Arr(Str), extra: int): int { extra }",
-            "`main` function can take at most 1 parameter (`args: Arr(Str)`)",
+            "use std.Arr\nuse std.Str\nfn main(args: Arr(Str.t).t, extra: int): int { extra }",
+            "`main` function can take at most 1 parameter (`args: Arr(Str.t).t`)",
         ),
     ] {
         let err = check_with_std(src).unwrap_err().message;

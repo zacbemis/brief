@@ -14,11 +14,11 @@ mod Custom: @Sequence(int) {
 
 fn count(n: int): int { n }
 fn bump(ref n: int) { n += 1 }
-fn first(ref a: Custom): ref int { a.at(0) }
+fn first(ref a: Custom.t): ref int { a.at(0) }
 
 fn main(): int {
-    let a: Custom = [1, 2, 3]
-    let empty: Custom = []
+    let a: Custom.t = [1, 2, 3]
+    let empty: Custom.t = []
     let unit: [] = []
     let n: ulng = a.count() + Custom.make().count()
     let m: ulng = @size(Custom.count(a)) + @align(a.count()) + @size(Custom.make().count())
@@ -43,7 +43,7 @@ mod Bag: @Sequence(int) {
     fn at(ref bag: t, index: ulng): ref int { bag.data.adr + index }
     fn len(ref bag: t): ulng { 1 }
 }
-fn make(): Bag { [] }
+fn make(): Bag.t { [] }
 "#;
     for (body, expected) in [
         ("[1]\n0", "cannot infer type for list literal"),
@@ -51,25 +51,25 @@ fn make(): Bag { [] }
             "let x: int = [1]\nx",
             "type `int` cannot be constructed from a list literal",
         ),
-        ("let xs: Bag = [true]\n0", "expected `int`, found `bln`"),
+        ("let xs: Bag.t = [true]\n0", "expected `int`, found `bln`"),
         (
-            "let xs: Bag = []\nxs.missing()",
+            "let xs: Bag.t = []\nxs.missing()",
             "no method `missing` for type `Bag.t`",
         ),
         (
-            "let xs: Bag = []\nxs.at()",
+            "let xs: Bag.t = []\nxs.at()",
             "function `at` expects 2 argument(s), got 1",
         ),
         (
-            "let xs: Bag = []\nxs.at(true)",
+            "let xs: Bag.t = []\nxs.at(true)",
             "expected `ulng`, found `bln`",
         ),
         (
-            "let xs: Bag = []\nxs.at(0).adr = null\n0",
+            "let xs: Bag.t = []\nxs.at(0).adr = null\n0",
             "cannot rebind temporary reference",
         ),
         (
-            "let xs: Bag = []\nxs.len() = 2\n0",
+            "let xs: Bag.t = []\nxs.len() = 2\n0",
             "invalid assignment target",
         ),
         (

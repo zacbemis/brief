@@ -62,7 +62,7 @@ fn main(): int {
     if !in_range || odds != 16 { ret 1 }
 
     // Records, modules, UFCS, and contracts
-    let p: Point = Point.new(10, 20)
+    let p: Point.t = Point.new(10, 20)
     p.shift(2, 3)
     let pair: Pair = Pair[12, 23]
     if p != Point.t[12, 23] || p.sum() != pair.0 + pair.1 { ret 2 }
@@ -78,9 +78,9 @@ fn main(): int {
     if x != 15 || y != 25 || r.adr != y.adr || empty.adr != null { ret 3 }
 
     // Sequence literals, indexing, and strings
-    let nums: Arr(int) = [10, 20, 30, 40, 50]
+    let nums: Arr(int).t = [10, 20, 30, 40, 50]
     nums.2 += 5
-    let name: Str = "brief"
+    let name: Str.t = "brief"
     if nums.2 != 35 || name != "brief" { ret 4 }
 
     0

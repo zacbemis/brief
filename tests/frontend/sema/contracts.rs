@@ -136,9 +136,9 @@ fn validates_required_signatures_even_without_operator_use() {
     let template = "mod M(T: Any): @Index(ulng, T) { type t[x: int] }";
     compile(&format!("{template}\nfn main(): int {{ 0 }}")).unwrap();
     for main in [
-        "fn main(): int { let m: M(int) = M(int).t[0]\n 0 }",
-        "fn invalid(m: M(int)) {}\nfn main(): int { 0 }",
-        "type Container[x: M(int)]\nfn main(): int { 0 }",
+        "fn main(): int { let m: M(int).t = M(int).t[0]\n 0 }",
+        "fn invalid(m: M(int).t) {}\nfn main(): int { 0 }",
+        "type Container[x: M(int).t]\nfn main(): int { 0 }",
     ] {
         let err = check_err(&format!("{template}\n{main}"));
         assert!(
@@ -153,16 +153,16 @@ fn resolves_merged_contracts_in_the_declaration_files_scope() {
     let mut files = SourceMap::new();
     files.add_file(
         "a.brf",
-        "use Keys.K\nmod M: @Index(K, int) {}\nmod Keys { mod K { type t[n: int] } }",
+        "use Keys.K\nmod M: @Index(K.t, int) {}\nmod Keys { mod K { type t[n: int] } }",
     );
     files.add_file(
         "b.brf",
-        "mod M {\n type t[x: int]\n fn @index(self: t, key: Keys.K): int { key.n + self.x }\n}\n\
-         fn main(): int { let m: M = M.t[1]\n m.(Keys.K.t[41]) }",
+        "mod M {\n type t[x: int]\n fn @index(self: t, key: Keys.K.t): int { key.n + self.x }\n}\n\
+         fn main(): int { let m: M.t = M.t[1]\n m.(Keys.K.t[41]) }",
     );
     check_sources(&files).unwrap();
 
-    files.add_file("c.brf", "mod M: @Index(Keys.K, int) {}");
+    files.add_file("c.brf", "mod M: @Index(Keys.K.t, int) {}");
     let err = files.format_error(&check_sources(&files).unwrap_err());
     assert!(
         err.contains("duplicate contract `@Index` on module `M`"),
@@ -192,8 +192,8 @@ mod ParamName(index: Any): @Index(ulng, index) {
 }
 
 fn main(): int {
-    let m: M(int) = [10]
-    let p: ParamName(int) = ParamName(int).t[5]
+    let m: M(int).t = [10]
+    let p: ParamName(int).t = ParamName(int).t[5]
     if m == [20] && !(m < [20]) {
         m.(0) + p.(0) + M(int).sequence() + M(int).index() + M(int).eq() + M(int).ord()
     } else {
@@ -219,12 +219,12 @@ mod M {
 "#;
     for (expr, expected) in [
         (
-            "let x: M = [1]",
+            "let x: M.t = [1]",
             "cannot be constructed from a list literal",
         ),
-        ("let x: M = []", "expected `M.t`, found `[]`"),
+        ("let x: M.t = []", "expected `M.t`, found `[]`"),
         (
-            "let x: M = \"x\"",
+            "let x: M.t = \"x\"",
             "cannot be constructed from a string literal",
         ),
         ("m == m", "cannot compare values of type `M.t`"),
@@ -233,7 +233,7 @@ mod M {
         ("m.0", "field `0` on type `M.t` is named `x`"),
     ] {
         let err = check_err(&format!(
-            "{module}\nfn main(): int {{ let m: M = M.t[0]\n{expr}\n0 }}"
+            "{module}\nfn main(): int {{ let m: M.t = M.t[0]\n{expr}\n0 }}"
         ));
         assert!(err.contains(expected), "{expr}: {err}");
     }
@@ -244,13 +244,13 @@ fn index_checks_access_mode_receiver_and_key() {
     let library = format!(
         "{STR}\n\
          mod Arr: @Index(ulng, int) {{ type t[ref data: int]\n fn @index(ref self: t, key: ulng): ref int {{ self.data.adr + key }} }}\n\
-         mod Map: @Index(std.Str, int) {{ type t[x: int]\n fn @index(self: t, key: std.Str): int {{ self.x }} }}\n\
-         fn make(): Arr {{ Arr.t[null] }}"
+         mod Map: @Index(std.Str.t, int) {{ type t[x: int]\n fn @index(self: t, key: std.Str.t): int {{ self.x }} }}\n\
+         fn make(): Arr.t {{ Arr.t[null] }}"
     );
     let vars = r#"
-    let a: Arr = make()
-    let s: std.Str = "hi"
-    let m: Map = Map.t[1]
+    let a: Arr.t = make()
+    let s: std.Str.t = "hi"
+    let m: Map.t = Map.t[1]
 "#;
     for (body, expected) in [
         ("s.(0) = 'a'", "invalid assignment target"),
@@ -283,7 +283,7 @@ mod Bag: @Sequence(int) & @Eq & @Ord {
     fn @eq(self: t, other: t): bln { self.len == other.len }
     fn @ord(self: t, other: t): int { @convert(int, self.len) - @convert(int, other.len) }
 }
-fn left_diverges_first(s: std.Str): int {
+fn left_diverges_first(s: std.Str.t): int {
     for {
         { ret 42
           "left" } == { if s == "stop" { break }
@@ -291,8 +291,8 @@ fn left_diverges_first(s: std.Str): int {
     }
 }
 fn main(): int {
-    let s: std.Str = "hi"
-    let v: Bag = [1, 2]
+    let s: std.Str.t = "hi"
+    let v: Bag.t = [1, 2]
     let ok: bln = s == "hi" && ("hi") == s && s != "z" && s < "z" && { "a" } <= s
         && v == [1, 2] && [1, 2] == v && [] < v && v > ([])
     if ok { 0 } else { 1 }

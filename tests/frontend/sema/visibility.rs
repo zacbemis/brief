@@ -115,7 +115,7 @@ mod Box(T: Any) {
     fn other(boxed: Box(lng).t): lng { boxed.value }
 }
 fn main(): int {
-    let boxed: Box(int) = Box(int).make(3)
+    let boxed: Box(int).t = Box(int).make(3)
     boxed.get() + Box(bln).cross() + @convert(int, Box(int).other(Box(lng).make(2)))
 }
 ",
@@ -153,7 +153,7 @@ mod Counter {
     fn new(): t { t[0] }
 }
 fn main(): int {
-    let counter: Counter = Counter.new()
+    let counter: Counter.t = Counter.new()
     0
 }
 ",

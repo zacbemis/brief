@@ -119,7 +119,7 @@ fn emits_primitive_widths_floats_conversions_and_strings() {
         "\
 use std.Str
 
-fn mix(a: byt, b: sht, c: usht, d: uint, e: lng, f: ulng, g: flt, h: dbl, s: Str): Str {
+fn mix(a: byt, b: sht, c: usht, d: uint, e: lng, f: ulng, g: flt, h: dbl, s: Str.t): Str.t {
     let x: byt = a + 1
     let y: ulng = f / 2
     let z: dbl = @convert(dbl, g) + h
@@ -129,7 +129,7 @@ fn mix(a: byt, b: sht, c: usht, d: uint, e: lng, f: ulng, g: flt, h: dbl, s: Str
 }
 
 fn main(): int {
-    let s: Str = mix(1, -1, 1, 1, -1, 4, 1.5, 2.5, \"hi\")
+    let s: Str.t = mix(1, -1, 1, 1, -1, 4, 1.5, 2.5, \"hi\")
     if s.eq(\"hi\") { 0 } else { 1 }
 }
 ",
@@ -166,14 +166,14 @@ fn escapes_string_data_and_avoids_redundant_aggregate_slots() {
         "\
 use std.Str
 
-fn str0(): Str {
-    let s: Str = \"hi\\n\\\"\\\\\"
+fn str0(): Str.t {
+    let s: Str.t = \"hi\\n\\\"\\\\\"
     s
 }
 
 fn main(): int {
-    let a: Str = str0()
-    let b: Str = a
+    let a: Str.t = str0()
+    let b: Str.t = a
     if b.eq(\"hi\\n\\\"\\\\\") { 0 } else { 1 }
 }
 ",
@@ -182,7 +182,7 @@ fn main(): int {
         qbe.contains("data $__brief_str_0 = align 1 { b \"hi\", b 10, b \"\\\"\\\\\", b 0 }\n"),
         "qbe:\n{qbe}"
     );
-    // `let s: Str = "..."` + tail `s` should need only a single `%l0` slot in `str0`.
+    // `let s: Str.t = "..."` + tail `s` should need only a single `%l0` slot in `str0`.
     let str0_fn = qbe
         .split("function :__brief_mty_3std_3Str_1t $__brief_fn_str0()")
         .nth(1)
@@ -201,7 +201,7 @@ fn emits_struct_types_topologically_and_direct_construction() {
 type Rect[
     tl: Point
     br: Point
-    label: std.Str
+    label: std.Str.t
     u: []
 ]
 type Point[x: int, y: int]
@@ -491,7 +491,7 @@ fn never_called(): int { 99 }
 fn main(): int {
     let s: ulng = @size(Padded)
     let a: ulng = @align(Padded)
-    let u: ulng = @size({ never_called() }) + @size({ let text: std.Str = \"never_interned\"\n text })
+    let u: ulng = @size({ never_called() }) + @size({ let text: std.Str.t = \"never_interned\"\n text })
     ref mem: byt = malloc(s)
     if mem.adr == null {
         @trap()
@@ -505,7 +505,7 @@ fn main(): int {
 ",
     );
 
-    // `@size(Padded)` = 16, `@align(Padded)` = 8, `@size(never_called())` = 4, `@size(Str)` = 16.
+    // `@size(Padded)` = 16, `@align(Padded)` = 8, `@size(never_called())` = 4, `@size(Str.t)` = 16.
     assert!(qbe.contains("storel 16, %l0\n"), "qbe:\n{qbe}");
     assert!(qbe.contains("storel 8, %l1\n"), "qbe:\n{qbe}");
     assert!(qbe.contains("add 4, 16\n"), "qbe:\n{qbe}");
@@ -616,7 +616,7 @@ mod Std {
         "\
 mod Std {
     mod Io {
-        fn greeting(): std.Str { \"hello\" }
+        fn greeting(): std.Str.t { \"hello\" }
     }
 }
 ",
@@ -718,7 +718,7 @@ fn emits_c_entry_wrapper_for_main_with_cli_args() {
 use std.Arr
 use std.Str
 
-fn main(args: Arr(Str)): int {
+fn main(args: Arr(Str.t).t): int {
     @convert(int, args.len())
 }
 "#,

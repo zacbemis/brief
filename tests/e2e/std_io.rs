@@ -23,7 +23,7 @@ fn main(): int {
     IO.print("hello")
     IO.print(" ")
     IO.println("world")
-    let utf8: Str = "café 🚀"
+    let utf8: Str.t = "café 🚀"
     IO.println(utf8)
     IO.print("a\0b")
     IO.flush()
@@ -56,7 +56,7 @@ fn main(): int {
     IO.eprint("err")
     IO.eprint(": ")
     IO.eprintln("failed")
-    let utf8: Str = "café 🚀"
+    let utf8: Str.t = "café 🚀"
     IO.eprintln(utf8)
     IO.eprint("x\0y")
     IO.flush()
@@ -184,7 +184,7 @@ fn tic_tac_toe_example_interactive_games_and_exhaustive_ai_proof() {
         r#"{prefix}
 
 fn verify_all(
-    ref board: Arr(int),
+    ref board: Arr(int).t,
     ai_turn: bln,
     ai_mark: int,
     human_mark: int,
@@ -223,7 +223,7 @@ fn verify_all(
 }}
 
 fn main(): int {{
-    let board: Arr(int) = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let board: Arr(int).t = [0, 0, 0, 0, 0, 0, 0, 0, 0]
     let ai_wins_second: int = 0
     let ties_second: int = 0
     let e1: int = verify_all(board, false, 2, 1, ai_wins_second, ties_second)

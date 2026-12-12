@@ -9,7 +9,7 @@ mod Alias = Item
 fn identity(T: type)(value: T): T { value }
 fn unused(T: type)(value: T): T { value }
 fn main(): int {
-    identity(Item)(Item.t[1])
+    identity(Item.t)(Item.t[1])
     identity(Alias.t)(Alias.t[2])
     identity([])([])
     identity(int)(42)
@@ -97,7 +97,7 @@ fn rejects_unbounded_type_expansion_in_generic_recursion() {
     let error = check_err(
         "
 mod Wrapper(T: Any) { type t [value: T] }
-fn grow(T: type)(): int { grow(Wrapper(T))() }
+fn grow(T: type)(): int { grow(Wrapper(T).t)() }
 fn main(): int { grow(int)() }
 ",
     );

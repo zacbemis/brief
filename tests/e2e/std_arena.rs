@@ -48,7 +48,7 @@ fn main(): int {
         node = Node[i, list.adr]
         list.adr = node.adr
     }
-    let xs: Arr(int) = arena.alloc_array(int)(5000)
+    let xs: Arr(int).t = arena.alloc_array(int)(5000)
     for i: ulng in 0..5000 {
         xs.(i) = @convert(int, i) * 3
     }

@@ -23,7 +23,7 @@ mod Tagged: @StrLiteral {
 }
 
 fn main(): int {
-    let value: Tagged = "é\0🚀"
+    let value: Tagged.t = "é\0🚀"
     if value.first == 195 && value.length_with_tag == 8 { 0 } else { 1 }
 }
 "#,
@@ -38,23 +38,23 @@ fn constructs_literals_and_reads_unicode_scalars() {
         r#"
 use std.Str
 
-fn greeting(): Str { "hello" }
+fn greeting(): Str.t { "hello" }
 
 fn main(): int {
-    let empty: Str = Str.empty()
-    let literal_empty: Str = ""
+    let empty: Str.t = Str.empty()
+    let literal_empty: Str.t = ""
     let data: byt = 42
-    let zero: Str = Str.from(data, 0)
+    let zero: Str.t = Str.from(data, 0)
     if empty.data.adr != null || !empty.is_empty() || empty.len() != 0 || empty.count() != 0 { ret 1 }
     if literal_empty.data.adr != null || !literal_empty.eq(empty) || zero.data.adr != null { ret 2 }
     if greeting().len() != 5 || greeting().is_empty() || greeting().at(1) != 'e' { ret 3 }
 
-    let escaped: Str = "a\0b\n\t\r\\\""
+    let escaped: Str.t = "a\0b\n\t\r\\\""
     if escaped.len() != 8 || escaped.count() != 8 || escaped.byte_at(1) != 0 { ret 4 }
     if escaped.at(1) != '\0' || escaped.byte_at(3) != 10 || escaped.byte_at(4) != 9 { ret 5 }
     if escaped.byte_at(5) != 13 || escaped.byte_at(6) != 92 || escaped.byte_at(7) != 34 { ret 6 }
 
-    let text: Str = "café €🚀"
+    let text: Str.t = "café €🚀"
     if text.len() != 13 || text.count() != 7 || text.data.adr == null { ret 7 }
     if text.at(0) != 'c' || text.at(3) != 'é' || text.at(4) != ' ' || text.at(5) != '€' || text.at(6) != '🚀' { ret 8 }
     if text.byte_at(3) != 195 || text.byte_at(4) != 169 || text.byte_at(12) != 128 { ret 9 }
@@ -78,28 +78,28 @@ use std.Vec
 use std.memory
 
 fn main(): int {
-    let empty: Str = Str.from(null, 0)
+    let empty: Str.t = Str.from(null, 0)
     let zero: byt = 255
-    let empty_buffer: Str = Str.from(zero, 0)
+    let empty_buffer: Str.t = Str.from(zero, 0)
     if !empty.is_empty() || empty.data.adr != null || empty_buffer.data.adr != null { ret 1 }
 
     // Scalar boundaries: U+0080, U+07FF, U+0800, U+D7FF, U+E000, U+FFFF,
     // U+10000, and U+10FFFF.
-    let raw_boundaries: Arr(byt) = [194, 128, 223, 191, 224, 160, 128, 237, 159, 191,
+    let raw_boundaries: Arr(byt).t = [194, 128, 223, 191, 224, 160, 128, 237, 159, 191,
         238, 128, 128, 239, 191, 191, 240, 144, 128, 128, 244, 143, 191, 191]
-    let boundaries: Str = Str.from(raw_boundaries.0, raw_boundaries.len())
+    let boundaries: Str.t = Str.from(raw_boundaries.0, raw_boundaries.len())
     if boundaries.count() != 8 || boundaries.len() != 24 { ret 2 }
     if !boundaries.eq("\u{80}\u{7FF}\u{800}\u{D7FF}\u{E000}\u{FFFF}\u{10000}\u{10FFFF}") { ret 3 }
     if boundaries.at(0) != '\u{80}' || boundaries.at(2) != '\u{800}' || boundaries.at(7) != '\u{10FFFF}' { ret 4 }
 
     ref raw: byt = memory.alloc(3)
-    let buffer: Arr(byt) = Arr(byt).from(raw, 3)
+    let buffer: Arr(byt).t = Arr(byt).from(raw, 3)
     buffer.0 = 65
     buffer.1 = 0
     buffer.2 = 66
-    let runtime: Str = Str.from(raw, buffer.len())
-    let literals: Arr(Str) = ["a", "A\0B"]
-    let strings: Vec(Str) = ["a", "b"]
+    let runtime: Str.t = Str.from(raw, buffer.len())
+    let literals: Arr(Str.t).t = ["a", "A\0B"]
+    let strings: Vec(Str.t).t = ["a", "b"]
     strings.add(runtime)
     let ok: bln = runtime.data.adr == raw.adr && runtime == literals.1
         && strings.0 == "a" && strings.1 == "b" && strings.2 == "A\0B"
@@ -127,20 +127,20 @@ use std.Str
 use std.Arr
 
 fn main(): int {
-    let text: Str = "café 🚀"
-    let full: Str = text.slice(0, text.len())
-    let middle: Str = text.slice(3, 5)
-    let empty: Str = text.slice(5, 5)
-    let empty_end: Str = text.slice(text.len(), text.len())
+    let text: Str.t = "café 🚀"
+    let full: Str.t = text.slice(0, text.len())
+    let middle: Str.t = text.slice(3, 5)
+    let empty: Str.t = text.slice(5, 5)
+    let empty_end: Str.t = text.slice(text.len(), text.len())
     if !full.eq(text) || full.data.adr != text.data.adr { ret 1 }
     if !middle.eq("é") || middle.data.adr != text.data.adr + 3 || !text.slice(6, 10).eq("🚀") { ret 2 }
     if empty.data.adr != null || empty_end.data.adr != null || !Str.empty().slice(0, 0).is_empty() { ret 3 }
 
-    let raw: Arr(byt) = [97, 0, 98]
-    let bytes: Str = Str.from(raw.0, raw.len())
+    let raw: Arr(byt).t = [97, 0, 98]
+    let bytes: Str.t = Str.from(raw.0, raw.len())
     if !bytes.eq("a\0b") || bytes.eq("a") || bytes.eq("a\0c") || bytes.cmp("a\0b") != 0 { ret 4 }
     if bytes.cmp("a\0c") != -1 || bytes.cmp("a\0a") != 1 || bytes.cmp("a") != 1 { ret 5 }
-    let prefix: Str = "a"
+    let prefix: Str.t = "a"
     if prefix.cmp("a\0") != -1 || prefix.cmp("") != 1 || empty.cmp("") != 0 { ret 6 }
     if middle.cmp("z") != 1 || prefix.cmp("é") != -1 || middle.cmp("ê") != -1 { ret 7 }
 
@@ -170,7 +170,7 @@ fn traps_on_invalid_bounds_boundaries_and_null_data() {
         ("from_null", "Str.from(null, 1)"),
     ] {
         let source =
-            format!("use std.Str\nfn main(): int {{ let text: Str = \"é🚀\"\n{action}\n0 }}");
+            format!("use std.Str\nfn main(): int {{ let text: Str.t = \"é🚀\"\n{action}\n0 }}");
         assert!(compile_sources_expect_signal(name, &source, &[Path::new(STR_SOURCE)]) > 0);
     }
 }
@@ -192,8 +192,8 @@ fn traps_on_invalid_runtime_utf8() {
         ("truncated", "65, 240, 159, 154"),
     ] {
         let source = format!(
-            "use std.Str\nuse std.Arr\nfn main(): int {{ let raw: Arr(byt) = [{bytes}]\n\
-             let text: Str = Str.from(raw.0, raw.len())\n0 }}"
+            "use std.Str\nuse std.Arr\nfn main(): int {{ let raw: Arr(byt).t = [{bytes}]\n\
+             let text: Str.t = Str.from(raw.0, raw.len())\n0 }}"
         );
         assert!(
             compile_sources_expect_signal(
@@ -209,7 +209,7 @@ fn traps_on_invalid_runtime_utf8() {
 fn rejects_byte_lists_as_str_literals() {
     let err = compile_sources_expect_err(
         "std_str_no_sequence",
-        "use std.Str\nfn main(): int { let s: Str = [65]\n0 }",
+        "use std.Str\nfn main(): int { let s: Str.t = [65]\n0 }",
         &[Path::new(STR_SOURCE)],
     );
     assert!(

@@ -28,11 +28,11 @@ Query operations take the collection by value (`self: t`); operations that chang
 - `fn add_all(ref dst: t, ref src: t)` — add every element of `src` to `dst` (safe when `dst` and `src` alias)
 
 ### Traversal (`Vec`, `Set`, `Map`)
-- `fn values(self: t): Arr(T)` — `Vec` and `Map`: mutable, non-owning view of their values, valid until the next change to length or backing storage
+- `fn values(self: t): Arr(T).t` — `Vec` and `Map`: mutable, non-owning view of their values, valid until the next change to length or backing storage
 - `fn key_at(self: t, index: ulng): K` — `Map`: copy of the key paired with `values().(index)` (traps when out of bounds)
 - `fn value_at(self: t, index: ulng): T` — `Set`: copy of the element at `index` (traps when out of bounds)
 
-Traverse by index with `for i: ulng in 0..c.len()`. `Set` and `Map` keep elements in insertion order until a removal, which moves the last element into the removed position. Key access returns a shallow copy rather than a reference into the table. Any data a key borrows (such as the bytes of a `Str`) must stay alive and unchanged while the key is stored.
+Traverse by index with `for i: ulng in 0..c.len()`. `Set` and `Map` keep elements in insertion order until a removal, which moves the last element into the removed position. Key access returns a shallow copy rather than a reference into the table. Any data a key borrows (such as the bytes of a `Str.t`) must stay alive and unchanged while the key is stored.
 
 ### Ordered / Removable-Next (`Vec`, later `Heap`, `Queue`)
 - `fn peek(self: t): ref T` — inspect the next element to be taken without removing it (traps when empty)
@@ -60,7 +60,7 @@ Traverse by index with `for i: ulng in 0..c.len()`. `Set` and `Map` keep element
 
 ### Construction from contiguous data (`Arr`, `Vec`, `Set`)
 - `fn from(ref data: T, length: ulng): t` — `Arr` wraps the storage; `Vec` and `Set` copy it (`length == 0` gives the empty collection; traps on `null` with `length > 0`)
-- `@Sequence(T)` — list literals: `let s: Set(int) = [1, 2, 2]`
+- `@Sequence(T)` — list literals: `let s: Set(int).t = [1, 2, 2]`
 
 ### Non-Owning Views (`Arr`)
 - `fn empty(): t` — empty view (`t[null, 0]`)

@@ -5,7 +5,7 @@ mod std {
     mod Sys {
         mod CString {
             // The caller owns the returned buffer. Embedded NUL bytes are not representable.
-            fn alloc(value: Str): ref byt {
+            fn alloc(value: Str.t): ref byt {
                 let len: ulng = value.len()
                 if len == @max(ulng) {
                     ret null

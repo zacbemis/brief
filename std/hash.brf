@@ -289,7 +289,7 @@ mod std {
             self.table.key_at(index)
         }
 
-        fn values(self: t): Arr(V) {
+        fn values(self: t): Arr(V).t {
             self.values.values()
         }
 

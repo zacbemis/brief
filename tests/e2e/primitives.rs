@@ -237,34 +237,34 @@ fn string_aggregate_copy_and_call_abi() {
             "\
 use std.Str
 
-fn id_str(s: Str): Str {
-    let copy: Str = s
+fn id_str(s: Str.t): Str.t {
+    let copy: Str.t = s
     s = \"mutated_param\"
     copy
 }
 
-fn pick_str(flag: bln, a: Str, b: Str): Str {
+fn pick_str(flag: bln, a: Str.t, b: Str.t): Str.t {
     if flag { a } else { b }
 }
 
-fn many_str_args(a: Str, b: Str, c: Str, d: Str, e: Str): bln {
+fn many_str_args(a: Str.t, b: Str.t, c: Str.t, d: Str.t, e: Str.t): bln {
     a.eq(\"one\") && b.eq(\"two\") && c.eq(\"three\") && d.eq(\"four\") && e.eq(\"five\")
 }
 
 fn main(): int {
     let ok: int = 0
 
-    let orig: Str = \"keep\"
-    let ret_val: Str = id_str(orig)
+    let orig: Str.t = \"keep\"
+    let ret_val: Str.t = id_str(orig)
     if orig.eq(\"keep\") && ret_val.eq(\"keep\") {
         ok += 1
     }
 
-    let cur: Str = \"first\"
+    let cur: Str.t = \"first\"
     cur = pick_str(false, cur, \"second\")
     if cur.eq(\"second\") { ok += 1 }
 
-    let s: Str = \"before\"
+    let s: Str.t = \"before\"
     let same: bln = s.eq({
         s = \"after\"
         \"before\"
@@ -614,11 +614,11 @@ fn ieee754_signed_zero_double_rounding_ultof_sticky_bit_and_qbe_stoui_range() {
 use std.Str
 
 fn swap_str_coalesce(flag: bln): bln {
-    let a: Str = \"alpha\"
-    let b: Str = \"beta\"
-    let c: Str = \"gamma\"
+    let a: Str.t = \"alpha\"
+    let b: Str.t = \"beta\"
+    let c: Str.t = \"gamma\"
     if flag {
-        let tmp: Str = a
+        let tmp: Str.t = a
         a = b
         b = c
         c = tmp
@@ -701,7 +701,7 @@ fn str_recursion_loops_diverging_if_short_circuit_and_abi_sixth_arg_spill() {
             "\
 use std.Str
 
-fn countdown_str(n: int): Str {
+fn countdown_str(n: int): Str.t {
     if n <= 0 {
         \"done\"
     } else {
@@ -709,7 +709,7 @@ fn countdown_str(n: int): Str {
     }
 }
 
-fn spill_sixth_str(a: int, b: int, c: int, d: int, e: int, s: Str, g: int): int {
+fn spill_sixth_str(a: int, b: int, c: int, d: int, e: int, s: Str.t, g: int): int {
     if a == 1 && b == 2 && c == 3 && d == 4 && e == 5 && s.eq(\"sixth_arg\") && g == 7 {
         1
     } else {
@@ -718,7 +718,7 @@ fn spill_sixth_str(a: int, b: int, c: int, d: int, e: int, s: Str, g: int): int 
 }
 
 fn diverging_if_str(flag: bln): int {
-    let s: Str = if flag {
+    let s: Str.t = if flag {
         ret 42
     } else {
         \"kept\"
@@ -731,7 +731,7 @@ fn main(): int {
 
     if countdown_str(25).eq(\"done\") { ok += 1 }
 
-    let cur: Str = \"init\"
+    let cur: Str.t = \"init\"
     for i: int in 0..1000 {
         if i % 2 == 0 {
             cur = \"even\"
@@ -750,9 +750,9 @@ fn main(): int {
     let sc2: bln = true || Str.eq({ side += 1\n \"a\" }, \"a\")
     if !sc1 && sc2 && side == 0 { ok += 1 }
 
-    let bs: Str = \"\\\\\"
-    let end_bs: Str = \"a\\\\\"
-    let quoted: Str = \"\\\"hi\\\"\"
+    let bs: Str.t = \"\\\\\"
+    let end_bs: Str.t = \"a\\\\\"
+    let quoted: Str.t = \"\\\"hi\\\"\"
     if !bs.eq(\"\") && !end_bs.eq(\"a\") && quoted.eq(\"\\\"hi\\\"\") { ok += 1 }
 
     ok

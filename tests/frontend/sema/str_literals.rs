@@ -17,11 +17,11 @@ mod str: @StrLiteral {
     fn @str_literal(ref data: byt, length: ulng): t { t[data] }
 }
 
-fn make(flag: bln): Text { if flag { "é" } else { "" } }
-fn read(value: Text): int { @convert(int, value.length) }
+fn make(flag: bln): Text.t { if flag { "é" } else { "" } }
+fn read(value: Text.t): int { @convert(int, value.length) }
 fn main(): int {
-    let value: Text = "x"
-    let bytes: str = ""
+    let value: Text.t = "x"
+    let bytes: str.t = ""
     value = make(false)
     read("y") + read(value)
 }
@@ -34,8 +34,8 @@ fn main(): int {
 fn allows_str_as_a_user_defined_name_and_str_references_in_externs() {
     compile(&format!(
         "{STR}\n\
-         extern fn inspect(ref s: std.Str): int\n\
-         extern fn read_text(): ref std.Str\n\
+         extern fn inspect(ref s: std.Str.t): int\n\
+         extern fn read_text(): ref std.Str.t\n\
          fn str(): int {{ inspect(read_text()) }}\n\
          fn main(): int {{ str() }}"
     ))
@@ -58,17 +58,13 @@ fn rejects_missing_context_or_constructor() {
         );
     }
 
-    for (ty, display) in [
-        ("int", "int"),
-        ("Record", "Record"),
-        ("std.Arr(byt)", "std.Arr(byt).t"),
-    ] {
+    for ty in ["int", "Record", "std.Arr(byt).t"] {
         let error = check_err(&format!(
             "{ARR}\ntype Record[n: int]\nfn main(): int {{ let value: {ty} = \"\"\n0 }}"
         ));
         assert!(
             error.contains(&format!(
-                "type `{display}` cannot be constructed from a string literal"
+                "type `{ty}` cannot be constructed from a string literal"
             )),
             "{error}"
         );
@@ -99,19 +95,19 @@ fn rejects_incompatible_str_literal_signatures() {
 fn does_not_give_std_str_special_extern_abi_or_list_literals() {
     for (source, expected) in [
         (
-            "fn main(): int { let s: std.Str = [65]\n 0 }",
+            "fn main(): int { let s: std.Str.t = [65]\n 0 }",
             "type `std.Str.t` cannot be constructed from a list literal",
         ),
         (
-            "fn main(): int { let s: std.Str = []\n 0 }",
+            "fn main(): int { let s: std.Str.t = []\n 0 }",
             "expected `std.Str.t`, found `[]`",
         ),
         (
-            "extern fn inspect(s: std.Str): int\nfn main(): int { 0 }",
+            "extern fn inspect(s: std.Str.t): int\nfn main(): int { 0 }",
             "record type `std.Str.t` cannot be passed by value",
         ),
         (
-            "extern fn read_text(): std.Str\nfn main(): int { 0 }",
+            "extern fn read_text(): std.Str.t\nfn main(): int { 0 }",
             "record type `std.Str.t` cannot be returned by value",
         ),
     ] {

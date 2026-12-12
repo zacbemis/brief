@@ -15,7 +15,7 @@ use std.Map
 use std.Str
 
 fn main(): int {
-    let ages: Map(Str, int) = Map(Str, int).new()
+    let ages: Map(Str.t, int).t = Map(Str.t, int).new()
     if ages.len() != 0 || !ages.is_empty() || ages.cap() != 0 || ages.has("ann") { ret 1 }
 
     ages.add("ann", 31)
@@ -56,7 +56,7 @@ use std.Set
 use std.Str
 
 fn main(): int {
-    let seen: Set(int) = [3, 1, 3, 2, 1]
+    let seen: Set(int).t = [3, 1, 3, 2, 1]
     if seen.len() != 3 || !seen.has(1) || !seen.has(2) || !seen.has(3) || seen.has(4) { ret 1 }
     if seen.value_at(0) != 3 || seen.value_at(1) != 1 || seen.value_at(2) != 2 { ret 2 }
 
@@ -65,9 +65,9 @@ fn main(): int {
     if seen.len() != 4 || !seen.has(-5) { ret 3 }
     if seen.remove(3) != 3 || seen.has(3) || seen.len() != 3 { ret 4 }
 
-    let empty: Set(Str) = []
+    let empty: Set(Str.t).t = []
     if !empty.is_empty() || empty.cap() != 0 { ret 5 }
-    let words: Set(Str) = ["a", "b", "a"]
+    let words: Set(Str.t).t = ["a", "b", "a"]
     if words.len() != 2 || !words.has("b") { ret 6 }
 
     seen.free()
@@ -87,8 +87,8 @@ use std.Map
 use std.Set
 
 fn main(): int {
-    let map: Map(lng, bln) = Map(lng, bln).with_capacity(10)
-    let set: Set(lng) = Set(lng).with_capacity(10)
+    let map: Map(lng, bln).t = Map(lng, bln).with_capacity(10)
+    let set: Set(lng).t = Set(lng).with_capacity(10)
     if map.cap() < 10 || set.cap() < 10 { ret 1 }
     let reserved: ulng = map.cap()
     for i: lng in 0..@convert(lng, reserved) {
@@ -105,8 +105,8 @@ fn main(): int {
     set.reserve_exact(100)
     if map.cap() < map.len() + 100 || set.cap() < set.len() + 100 { ret 4 }
 
-    let map_copy: Map(lng, bln) = map.clone()
-    let set_copy: Set(lng) = set.clone()
+    let map_copy: Map(lng, bln).t = map.clone()
+    let set_copy: Set(lng).t = set.clone()
     map.clear()
     set.clear()
     if map.len() != 0 || set.len() != 0 || map.has(0) || set.has(0) || map.cap() == 0 { ret 5 }
@@ -163,11 +163,11 @@ mod Point: @Eq & @Hash {
 }
 
 fn main(): int {
-    let letters: Set(Letter.t) = [Letter.t[65], Letter.t[97], Letter.t[66]]
+    let letters: Set(Letter.t).t = [Letter.t[65], Letter.t[97], Letter.t[66]]
     if letters.len() != 2 || !letters.has(Letter.t[98]) { ret 1 }
     if letters.remove(Letter.t[97]).code != 65 { ret 2 }
 
-    let grid: Map(Point.t, int) = Map(Point.t, int).new()
+    let grid: Map(Point.t, int).t = Map(Point.t, int).new()
     for x: int in 0..20 {
         for y: int in 0..20 {
             grid.add(Point.t[x, y], x * 100 + y)
@@ -216,10 +216,10 @@ mod Bucketed: @Eq & @Hash {{
 }}
 
 fn main(): int {{
-    let map: Map({key_ty}, lng) = Map({key_ty}, lng).new()
-    let set: Set({key_ty}) = Set({key_ty}).new()
-    let present: Vec(bln) = Vec(bln).new()
-    let shadow: Vec(lng) = Vec(lng).new()
+    let map: Map({key_ty}, lng).t = Map({key_ty}, lng).new()
+    let set: Set({key_ty}).t = Set({key_ty}).new()
+    let present: Vec(bln).t = Vec(bln).new()
+    let shadow: Vec(lng).t = Vec(lng).new()
     let range: int = {range}
     for 0..range {{
         present.add(false)
@@ -285,12 +285,12 @@ fn rejects_key_types_without_hash() {
     for (name, decl, expected) in [
         (
             "float",
-            "let m: Map(dbl, int) = Map(dbl, int).new()",
+            "let m: Map(dbl, int).t = Map(dbl, int).new()",
             "`dbl` does not satisfy `@Hash` required by type parameter `K` of `std.Map`",
         ),
         (
             "struct",
-            "let s: Set(Plain) = Set(Plain).new()",
+            "let s: Set(Plain).t = Set(Plain).new()",
             "`Plain` does not satisfy `@Hash` required by type parameter `T` of `std.Set`",
         ),
         (
@@ -327,9 +327,9 @@ use std.Map
 use std.Set
 
 fn main(): int {{
-    let map: Map(int, int) = Map(int, int).new()
+    let map: Map(int, int).t = Map(int, int).new()
     map.add(1, 10)
-    let set: Set(int) = [1]
+    let set: Set(int).t = [1]
     {operation}
 }}
 "#,

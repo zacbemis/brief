@@ -56,29 +56,29 @@ mod Outer(T: Any) {
 }
 
 mod IntVec = Vec(int)
-mod BoxedPoint = Box(Point)
+mod BoxedPoint = Box(Point.t)
 use Vec(int) as SameIntVec
 use Geo.Point
-use Box(Outer(int).Inner(lng)) as BoxedInner
+use Box(Outer(int).Inner(lng).t) as BoxedInner
 
-fn make_point(a: int): Point {
+fn make_point(a: int): Point.t {
     Point.t[a, a]
 }
 
 fn main(): int {
-    let a: IntVec = SameIntVec.empty()
-    let b: Vec(int) = a
-    let boxed: BoxedPoint = BoxedPoint.wrap(make_point(1))
-    let qualified: Geo.Point = boxed.value
-    let nested: Vec(Box(int)) = Vec(Box(int)).empty()
-    let inner: Outer(int).Inner(lng) = Outer(int).Inner(lng).t[1, 2]
-    let boxed_inner: BoxedInner = BoxedInner.wrap(inner)
+    let a: IntVec.t = SameIntVec.empty()
+    let b: Vec(int).t = a
+    let boxed: BoxedPoint.t = BoxedPoint.wrap(make_point(1))
+    let qualified: Geo.Point.t = boxed.value
+    let nested: Vec(Box(int).t).t = Vec(Box(int).t).empty()
+    let inner: Outer(int).Inner(lng).t = Outer(int).Inner(lng).t[1, 2]
+    let boxed_inner: BoxedInner.t = BoxedInner.wrap(inner)
     let empty_box: Box([]).t = Box([]).wrap([])
     let n: Node(int).t = Node(int).t[1, null]
     let x: int = 5
     // Value call inside @size must not be confused with parameterized module instantiation.
-    let s: ulng = @size(make_point(x).x) + @size(Vec(int)) + @align(Vec(int).t)
-        + @size(Point) + @align(Geo.Point) + @size(Outer(int).Inner(lng)) + @size(Outer(int).Inner(lng).t)
+    let s: ulng = @size(make_point(x).x) + @size(Vec(int).t) + @align(Vec(int).t)
+        + @size(Point.t) + @align(Geo.Point.t) + @size(Outer(int).Inner(lng).t)
     let _u: [] = empty_box.value
     @convert(int, b.len + Vec(int).elem_size() + Vec(int).elem_align() + s) + n.value
 }
@@ -127,6 +127,16 @@ fn rejects_parameterized_module_arity_and_type_arg_errors() {
             "primitive type `int` does not take type arguments",
         ),
         (
+            "param_module_with_t_as_type",
+            "mod Vec(T: Any) { type t [ x: T ] }\nfn main(): int { let v: Vec(int) = Vec(int).t[1]\n 0 }",
+            "`Vec(int)` is a module, not a type",
+        ),
+        (
+            "module_alias_as_type_argument",
+            "mod A { type t [x: int] }\nmod Alias = A\nmod Box(T: Any) {}\nuse Box(Alias) as Bad\nfn main(): int { 0 }",
+            "`Alias` is a module, not a type",
+        ),
+        (
             "param_module_as_type",
             "mod Vec(T: Any) { type other [ x: T ] }\nfn main(): int { let v: Vec(int) = 0\n 0 }",
             "`Vec(int)` is a module, not a type",
@@ -143,7 +153,7 @@ fn rejects_parameterized_module_arity_and_type_arg_errors() {
         ),
         (
             "size_of_param_module",
-            "mod Vec(T: Any) { type other [ x: T ] }\nfn main(): int { @convert(int, @size(Vec(int))) }",
+            "mod Vec(T: Any) { type t [ x: T ] }\nfn main(): int { @convert(int, @size(Vec(int))) }",
             "`Vec(int)` is a module, not a type or value",
         ),
         (

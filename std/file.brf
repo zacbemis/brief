@@ -11,7 +11,7 @@ mod std {
             ref handle: byt
         ]
 
-        fn open(path: Str, mode: Str): t {
+        fn open(path: Str.t, mode: Str.t): t {
             if path.is_empty() || mode.is_empty() {
                 ret t[null]
             }
@@ -34,26 +34,26 @@ mod std {
             self.handle.adr != null
         }
 
-        fn read(ref self: t, buffer: Arr(byt)): ulng {
+        fn read(ref self: t, buffer: Arr(byt).t): ulng {
             if self.handle.adr == null || buffer.length == 0 || buffer.data.adr == null {
                 ret 0
             }
             C.fread(buffer.data, 1, buffer.length, self.handle)
         }
 
-        fn write(ref self: t, buffer: Arr(byt)): ulng {
+        fn write(ref self: t, buffer: Arr(byt).t): ulng {
             if self.handle.adr == null || buffer.length == 0 || buffer.data.adr == null {
                 ret 0
             }
             C.fwrite(buffer.data, 1, buffer.length, self.handle)
         }
 
-        fn write_str(ref self: t, value: Str): ulng {
+        fn write_str(ref self: t, value: Str.t): ulng {
             write(self, Arr(byt).from(value.data, value.len()))
         }
 
-        fn read_all(ref self: t): Vec(byt) {
-            let out: Vec(byt) = Vec(byt).new()
+        fn read_all(ref self: t): Vec(byt).t {
+            let out: Vec(byt).t = Vec(byt).new()
             if self.handle.adr == null {
                 ret out
             }

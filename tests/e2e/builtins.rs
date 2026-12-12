@@ -43,7 +43,7 @@ fn main(): int {
     if @size([]) != 0 || @align([]) != 1 { ret 13 }
 
     // Reference types and struct layouts (empty, unpadded, padded, module-qualified).
-    if @size(Str) != 16 || @align(Str) != 8 { ret 12 }
+    if @size(Str.t) != 16 || @align(Str.t) != 8 { ret 12 }
     if @size(ref byt) != 8 || @align(ref byt) != 8 { ret 14 }
     if @size(ref Geo.Point) != 8 || @align(ref Geo.Point) != 8 { ret 15 }
     if @size(Empty) != 0 || @align(Empty) != 1 { ret 16 }
@@ -216,13 +216,13 @@ fn main(): int {
     ref bytes: byt = @stack(byt, 5)
     ref doubles: dbl = @stack(dbl, 2)
     ref points: Point = @stack(Point, 2)
-    ref strings: Str = @stack(Str, 2)
+    ref strings: Str.t = @stack(Str.t, 2)
 
     ref last_int: int = ints.adr + 2
     ref last_byte: byt = bytes.adr + 4
     ref last_double: dbl = doubles.adr + 1
     ref last_point: Point = points.adr + 1
-    ref last_string: Str = strings.adr + 1
+    ref last_string: Str.t = strings.adr + 1
 
     ints = 12
     last_int = 42

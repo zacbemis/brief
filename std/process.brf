@@ -7,7 +7,7 @@ use std.Sys.LibC as C
 
 mod std {
     mod Process {
-        fn run(args: Arr(Str)): int {
+        fn run(args: Arr(Str.t).t): int {
             if args.is_empty() || args.0.is_empty() {
                 ret -1
             }

@@ -76,7 +76,7 @@ mod std {
             last(self)
         }
 
-        fn values(self: t): Arr(T) {
+        fn values(self: t): Arr(T).t {
             Arr(T).from(self.data, self.length)
         }
 
