@@ -39,7 +39,7 @@ type Node [
 ]
 
 fn main(): int {
-    let arena: Arena.t = Arena.new()
+    let arena: Arena = Arena.new()
 
     // Far more than one 4 KiB chunk, so the list spans several chunks.
     ref list: Node = null
@@ -81,7 +81,7 @@ fn bumps_contiguously_and_reuses_storage_after_reset() {
 use std.Arena
 
 fn main(): int {
-    let arena: Arena.t = Arena.with_capacity(64)
+    let arena: Arena = Arena.with_capacity(64)
     ref first: byt = Arena.alloc(arena, 3, 1)
     ref second: byt = Arena.alloc(arena, 5, 1)
     if first.adr == null || second.adr != first.adr + 3 { ret 1 }
@@ -107,7 +107,7 @@ fn main(): int {
     if arena.alloc_array(lng)(0).len() != 0 { ret 7 }
     arena.free()
 
-    let lazy: Arena.t = Arena.new()
+    let lazy: Arena = Arena.new()
     lazy.reset()
     lazy.free()
     0
@@ -127,7 +127,7 @@ use std.Arena
 extern fn is_aligned(ref ptr: byt, align: ulng): int
 
 fn main(): int {
-    let arena: Arena.t = Arena.new()
+    let arena: Arena = Arena.new()
     let align: ulng = 1
     for align <= 4096 {
         // An odd-sized allocation first forces padding before the aligned one.
@@ -175,7 +175,7 @@ fn invalid_requests_trap() {
 use std.Arena
 
 fn main(): int {{
-    let arena: Arena.t = Arena.new()
+    let arena: Arena = Arena.new()
     let max: ulng = 18446744073709551615
     // Multiplication by @size(int) would wrap to 4.
     let wrap_count: ulng = 4611686018427387905
@@ -199,12 +199,12 @@ fn hides_chunk_internals() {
         (
             "head",
             "arena.head.adr == null",
-            "field `head` of `std.Arena.t` is private",
+            "field `head` of `std.Arena` is private",
         ),
         (
             "used",
             "arena.used == 0",
-            "field `used` of `std.Arena.t` is private",
+            "field `used` of `std.Arena` is private",
         ),
         (
             "align_up",
@@ -217,7 +217,7 @@ fn hides_chunk_internals() {
 use std.Arena
 
 fn main(): int {{
-    let arena: Arena.t = Arena.new()
+    let arena: Arena = Arena.new()
     if {operation} {{ ret 1 }}
     0
 }}

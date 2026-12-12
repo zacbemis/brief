@@ -41,18 +41,18 @@ fn constructs_frees_and_reuses_storage() {
 use std.Vec
 use std.Vec(int) as IntVec
 
-fn is_unallocated(ref v: IntVec.t): bln {
+fn is_unallocated(ref v: IntVec): bln {
     IntVec.is_empty(v) && IntVec.len(v) == 0 && IntVec.cap(v) == 0 && v.data.adr == null
 }
 
 fn main(): int {
-    let empty: IntVec.t = Vec(int).new()
-    let zero: IntVec.t = IntVec.with_capacity(0)
+    let empty: IntVec = Vec(int).new()
+    let zero: IntVec = IntVec.with_capacity(0)
     if !is_unallocated(empty) || !is_unallocated(zero) { ret 1 }
     IntVec.free(empty)
     if !is_unallocated(empty) { ret 2 }
 
-    let v: IntVec.t = IntVec.with_capacity(3)
+    let v: IntVec = IntVec.with_capacity(3)
     if !IntVec.is_empty(v) || IntVec.len(v) != 0 || IntVec.cap(v) != 3 || v.data.adr == null { ret 3 }
     IntVec.add(v, 42)
     if IntVec.is_empty(v) || IntVec.len(v) != 1 || IntVec.cap(v) != 3 { ret 4 }
@@ -79,7 +79,7 @@ fn grows_geometrically_and_takes_in_lifo_order() {
 use std.Vec(int) as IntVec
 
 fn main(): int {
-    let v: IntVec.t = IntVec.new()
+    let v: IntVec = IntVec.new()
     let expected_cap: ulng = 4
     for i: ulng in 0..32 {
         if i == expected_cap { expected_cap *= 2 }
@@ -109,7 +109,7 @@ fn returns_writable_element_references() {
 use std.Vec(int) as IntVec
 
 fn main(): int {
-    let v: IntVec.t = IntVec.with_capacity(3)
+    let v: IntVec = IntVec.with_capacity(3)
     IntVec.add(v, 1)
     IntVec.add(v, 2)
     IntVec.add(v, 3)
@@ -137,7 +137,7 @@ fn reserves_truncates_clears_and_shrinks() {
 use std.Vec(int) as IntVec
 
 fn main(): int {
-    let v: IntVec.t = IntVec.new()
+    let v: IntVec = IntVec.new()
     IntVec.reserve(v, 0)
     IntVec.reserve_exact(v, 0)
     IntVec.shrink_to_fit(v)
@@ -190,7 +190,7 @@ fn inserts_and_removes_at_each_position() {
 use std.Vec(int) as IntVec
 
 fn main(): int {
-    let v: IntVec.t = IntVec.new()
+    let v: IntVec = IntVec.new()
     IntVec.insert(v, 0, 20)
     if IntVec.len(v) != 1 || IntVec.first(v) != 20 { ret 1 }
     IntVec.insert(v, 0, 10)
@@ -229,7 +229,7 @@ fn swaps_and_reverses_empty_singleton_even_and_odd_lengths() {
 use std.Vec(int) as IntVec
 
 fn main(): int {
-    let v: IntVec.t = IntVec.new()
+    let v: IntVec = IntVec.new()
     IntVec.reverse(v)
     if !IntVec.is_empty(v) || v.data.adr != null { ret 1 }
     IntVec.add(v, 1)
@@ -269,8 +269,8 @@ fn adds_all_from_disjoint_empty_and_aliased_vectors() {
 use std.Vec(int) as IntVec
 
 fn main(): int {
-    let dst: IntVec.t = IntVec.with_capacity(1)
-    let src: IntVec.t = IntVec.with_capacity(3)
+    let dst: IntVec = IntVec.with_capacity(1)
+    let src: IntVec = IntVec.with_capacity(3)
     IntVec.add(dst, 10)
     IntVec.add_all(dst, src)
     IntVec.add_all(src, src)
@@ -311,14 +311,14 @@ fn clones_elements_into_independent_storage_at_exact_capacity() {
 use std.Vec(int) as IntVec
 
 fn main(): int {
-    let original: IntVec.t = IntVec.with_capacity(8)
-    let empty: IntVec.t = IntVec.clone(original)
+    let original: IntVec = IntVec.with_capacity(8)
+    let empty: IntVec = IntVec.clone(original)
     if !IntVec.is_empty(empty) || IntVec.cap(empty) != 0 || empty.data.adr != null { ret 1 }
     if IntVec.cap(original) != 8 || original.data.adr == null { ret 2 }
     for i: ulng in 0..3 {
         IntVec.add(original, @convert(int, i) + 1)
     }
-    let copy: IntVec.t = IntVec.clone(original)
+    let copy: IntVec = IntVec.clone(original)
     if IntVec.len(copy) != 3 || IntVec.cap(copy) != 3 || copy.data.adr == original.data.adr { ret 3 }
     for i: ulng in 0..3 {
         if copy.(i) != original.(i) { ret 4 }
@@ -344,8 +344,8 @@ use std.Vec(byt) as Bytes
 use std.Vec(dbl) as Doubles
 
 fn main(): int {
-    let bytes: Bytes.t = Bytes.new()
-    let doubles: Doubles.t = Doubles.new()
+    let bytes: Bytes = Bytes.new()
+    let doubles: Doubles = Doubles.new()
     for i: ulng in 0..9 {
         Bytes.add(bytes, @convert(byt, 240 + i))
         Doubles.add(doubles, @convert(dbl, i) + 0.25)
@@ -380,7 +380,7 @@ use std.Str
 use std.Vec(Str) as Strings
 
 fn main(): int {
-    let points: Points.t = Points.with_capacity(1)
+    let points: Points = Points.with_capacity(1)
     Points.add(points, Point[10, 20])
     Points.insert(points, 0, Point[30, 40])
     points.1.x += 5
@@ -395,11 +395,11 @@ fn main(): int {
     if last.x != 50 || last.y != 60 || !Points.is_empty(points) { ret 3 }
     Points.free(points)
 
-    let strings: Strings.t = Strings.with_capacity(2)
+    let strings: Strings = Strings.with_capacity(2)
     Strings.add(strings, "start")
     Strings.add(strings, "end")
     Strings.insert(strings, 1, "middle")
-    let copy: Strings.t = Strings.clone(strings)
+    let copy: Strings = Strings.clone(strings)
     Strings.reverse(copy)
     if !Strings.first(copy).eq("end") || !copy.1.eq("middle") { ret 4 }
     if !Strings.last(copy).eq("start") || !Strings.first(strings).eq("start") { ret 5 }
@@ -424,10 +424,10 @@ use std.Arr
 use std.Vec(int) as IntVec
 
 fn main(): int {
-    let v: IntVec.t = IntVec.with_capacity(5)
+    let v: IntVec = IntVec.with_capacity(5)
     IntVec.add(v, 2)
     IntVec.add(v, 3)
-    let view: Arr(int).t = Arr(int).from(v.data, v.length)
+    let view: Arr(int) = Arr(int).from(v.data, v.length)
     if Arr(int).len(view) != 2 || Arr(int).first(view) != 2 { ret 1 }
     Arr(int).last(view) += 39
     if IntVec.last(v) != 42 { ret 2 }
@@ -514,14 +514,14 @@ use std.Vec
 use std.Str
 
 mod Geo {
-    type t [ x: int, y: int ]
-    fn new(x: int, y: int): t { t[x, y] }
-    fn sum(p: t): int { p.x + p.y }
-    fn scale(ref p: t, factor: int) {
+    type Geo [ x: int, y: int ]
+    fn new(x: int, y: int): Geo { Geo[x, y] }
+    fn sum(p: Geo): int { p.x + p.y }
+    fn scale(ref p: Geo, factor: int) {
         p.x *= factor
         p.y *= factor
     }
-    fn pick(ref v: Vec(t)): ref t { v.0 }
+    fn pick(ref v: Vec(Geo)): ref Geo { v.0 }
 }
 mod Shadow { fn double(): int { 3 } }
 fn double(n: int): int { n * 2 }
@@ -534,7 +534,7 @@ fn pick(ref v: Vec(Geo), ref hits: int): ref Geo {
 
 fn main(): int {
     let p: Geo = Geo.new(1, 2)
-    let q: Geo = Geo.t[3, 4]
+    let q: Geo = Geo[3, 4]
     let v: Vec(Geo) = [p, q]
     v.0.x += 5
     v.0.scale(2)
@@ -613,8 +613,8 @@ fn invalid_operations_trap() {
 use std.Vec(int) as IntVec
 
 fn main(): int {{
-    let empty: IntVec.t = IntVec.new()
-    let single: IntVec.t = IntVec.with_capacity(3)
+    let empty: IntVec = IntVec.new()
+    let single: IntVec = IntVec.with_capacity(3)
     IntVec.add(single, 42)
     let max: ulng = 18446744073709551615
     // Multiplication by @size(int) would wrap to 4.
@@ -643,7 +643,7 @@ type Empty[]
 use std.Vec({element}) as ZeroVec
 
 fn main(): int {{
-    let v: ZeroVec.t = ZeroVec.new()
+    let v: ZeroVec = ZeroVec.new()
     0
 }}
 "#,

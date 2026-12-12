@@ -117,8 +117,11 @@ enum TypeResolution {
     Pending,
 }
 
-pub(super) struct ModuleScope {
+pub(super) struct ModuleScope<'a> {
     pub(super) parent: Option<ModuleId>,
+    // The declaration name, independent of aliases, qualification and type arguments.
+    name: &'a str,
+    associated_type: Option<TypeId>,
     pub(super) qualified_name: String,
     declared_files: HashSet<FileId>,
     declared_contracts: HashSet<ContractKind>,
@@ -128,6 +131,22 @@ pub(super) struct ModuleScope {
     // Set for instantiations of a parameterized module.
     template: Option<ParamModuleId>,
     pub(super) instantiation_depth: u32,
+}
+
+impl ModuleScope<'_> {
+    // Inside Box(T), `Box` names this instance and `Box(U)` names another
+    // specialization. The local type declaration must not hide the module.
+    fn lexical_item(&self, id: ModuleId, name: &str, args: &[TypeName]) -> Option<DeclItem> {
+        if self.name == name && self.associated_type.is_some() {
+            if !args.is_empty()
+                && let Some(pid) = self.template
+            {
+                return Some(DeclItem::ParamModule(pid));
+            }
+            return Some(DeclItem::Module(id));
+        }
+        self.items.get(name).copied()
+    }
 }
 
 struct ParamModuleTemplate<'a> {
@@ -183,7 +202,7 @@ pub fn check_programs(programs: &[Program]) -> Result<TypedProgram, CompileError
 pub(super) struct Checker<'a> {
     programs: &'a [Program],
     pub(super) types: TypeTable,
-    pub(super) modules: Vec<ModuleScope>,
+    pub(super) modules: Vec<ModuleScope<'a>>,
     param_modules: Vec<ParamModuleTemplate<'a>>,
     param_instantiations: HashMap<(ParamModuleId, Vec<TypeId>), ModuleId>,
     use_entries: Vec<UseEntry<'a>>,
@@ -225,6 +244,8 @@ impl<'a> Checker<'a> {
             types: TypeTable::new(),
             modules: vec![ModuleScope {
                 parent: None,
+                name: "",
+                associated_type: None,
                 qualified_name: String::new(),
                 declared_files: HashSet::new(),
                 declared_contracts: HashSet::new(),
@@ -379,9 +400,7 @@ impl<'a> Checker<'a> {
         let &DeclItem::Module(str_mod) = self.modules[std_mod.index()].items.get("Str")? else {
             return None;
         };
-        let &DeclItem::Type(str_ty) = self.modules[str_mod.index()].items.get("t")? else {
-            return None;
-        };
+        let str_ty = self.modules[str_mod.index()].associated_type?;
         let &DeclItem::Func(FunctionItem::Concrete(Callee::Defined(str_from))) =
             self.modules[str_mod.index()].items.get("from")?
         else {
@@ -401,9 +420,7 @@ impl<'a> Checker<'a> {
             return None;
         };
         let &arr_mod = self.param_instantiations.get(&(arr_pid, vec![str_ty]))?;
-        let &DeclItem::Type(arr_str_ty) = self.modules[arr_mod.index()].items.get("t")? else {
-            return None;
-        };
+        let arr_str_ty = self.modules[arr_mod.index()].associated_type?;
         let &DeclItem::Func(FunctionItem::Concrete(Callee::Defined(arr_from))) =
             self.modules[arr_mod.index()].items.get("from")?
         else {
@@ -590,6 +607,8 @@ impl<'a> Checker<'a> {
                     let child_id = ModuleId(self.modules.len() as u32);
                     self.modules.push(ModuleScope {
                         parent: Some(module),
+                        name: &sub.name,
+                        associated_type: None,
                         qualified_name,
                         declared_files: HashSet::from([sub.name_span.file]),
                         declared_contracts: HashSet::new(),
@@ -621,12 +640,20 @@ impl<'a> Checker<'a> {
             self.check_decl_name(module, &decl.name, decl.name_span, DeclKind::Type)?;
             self.declare_visibility(module, &decl.name, decl.visibility)?;
             self.check_private_fields_allowed(module, decl.fields.iter().map(|f| f.visibility))?;
-            let qualified_name = self.qualify_name(module, &decl.name);
+            let owner = &self.modules[module.index()];
+            let is_associated = decl.name == owner.name;
+            let qualified_name = if is_associated {
+                owner.qualified_name.clone()
+            } else {
+                self.qualify_name(module, &decl.name)
+            };
             let id = self.types.add_struct(qualified_name.clone());
             self.type_owner.insert(id, module);
-            self.modules[module.index()]
-                .items
-                .insert(decl.name.clone(), DeclItem::Type(id));
+            let owner = &mut self.modules[module.index()];
+            if is_associated {
+                owner.associated_type = Some(id);
+            }
+            owner.items.insert(decl.name.clone(), DeclItem::Type(id));
             let entry_idx = self.type_entries.len();
             self.struct_index_by_id.insert(id, entry_idx);
             self.type_entries.push(TypeEntry {
@@ -1062,15 +1089,18 @@ impl<'a> Checker<'a> {
     fn lookup_for_use(
         &self,
         scope: ScopeCtx,
-        name: &str,
+        segment: &PathSegment,
         pending_uses: &HashMap<ScopeCtx, HashSet<String>>,
         pending_aliases: &HashMap<ModuleId, HashSet<String>>,
         next_unvalidated_alias: usize,
     ) -> UseLookup {
+        let name = segment.name.as_str();
         let mut cur = Some(scope.module);
         while let Some(mod_id) = cur {
             let cur_scope = ScopeCtx::new(mod_id, scope.file);
-            if let Some(&item) = self.modules[mod_id.index()].items.get(name) {
+            if let Some(item) =
+                self.modules[mod_id.index()].lexical_item(mod_id, name, &segment.type_args)
+            {
                 return UseLookup::Found(item);
             }
             if self.has_pending_alias(mod_id, name, pending_aliases, next_unvalidated_alias) {
@@ -1151,7 +1181,7 @@ impl<'a> Checker<'a> {
                     }
                     let item = match self.lookup_for_use(
                         scope,
-                        &last.name,
+                        last,
                         pending_uses,
                         pending_aliases,
                         next_unvalidated_alias,
@@ -1236,7 +1266,7 @@ impl<'a> Checker<'a> {
         let first = &segments[0];
         let mut cur_mod = match self.lookup_for_use(
             scope,
-            &first.name,
+            first,
             pending_uses,
             pending_aliases,
             next_unvalidated_alias,
@@ -1377,7 +1407,7 @@ impl<'a> Checker<'a> {
         let (target_item, qualifier) = if path.segments.len() == 1 {
             match self.lookup_for_use(
                 scope,
-                &last.name,
+                last,
                 pending_uses,
                 pending_aliases,
                 next_unvalidated_alias,
@@ -1576,6 +1606,8 @@ impl<'a> Checker<'a> {
 
         self.modules.push(ModuleScope {
             parent: Some(template_parent),
+            name: &decl.name,
+            associated_type: None,
             qualified_name,
             declared_files: HashSet::from([template_file]),
             declared_contracts: HashSet::new(),
@@ -1585,7 +1617,7 @@ impl<'a> Checker<'a> {
             template: Some(pid),
             instantiation_depth: next_depth,
         });
-        // Register before populating body to support recursive references (e.g. Node(T).t).
+        // Register before populating body to support recursive references (e.g. Node(T)).
         self.param_instantiations.insert(key, inst_mod);
 
         self.active_instantiation_depth += 1;
@@ -1696,13 +1728,17 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn lookup_unqualified(&self, scope: ScopeCtx, name: &str) -> Option<DeclItem> {
+        self.lookup_with_args(scope, name, &[])
+    }
+
+    fn lookup_with_args(&self, scope: ScopeCtx, name: &str, args: &[TypeName]) -> Option<DeclItem> {
         if let Some(ty) = self.lookup_type_parameter(scope, name) {
             return Some(DeclItem::Type(ty));
         }
         let mut cur = Some(scope.module);
         while let Some(mod_id) = cur {
             let mod_scope = &self.modules[mod_id.index()];
-            if let Some(&item) = mod_scope.items.get(name) {
+            if let Some(item) = mod_scope.lexical_item(mod_id, name, args) {
                 return Some(item);
             }
             if let Some(&used) = self
@@ -1778,7 +1814,7 @@ impl<'a> Checker<'a> {
     ) -> Result<DeclItem, CompileError> {
         debug_assert!(path.segments.len() >= 2);
         let first = &path.segments[0];
-        let mut cur_mod = match self.lookup_unqualified(scope, &first.name) {
+        let mut cur_mod = match self.lookup_with_args(scope, &first.name, &first.type_args) {
             Some(DeclItem::Module(id)) => {
                 if !first.type_args.is_empty() {
                     return Err(CompileError::new(

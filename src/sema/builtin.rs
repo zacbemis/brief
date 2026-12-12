@@ -166,15 +166,7 @@ impl Checker<'_> {
                 | ExprKind::MethodCall { .. } => {
                     if self.is_namespace_expr(fn_scope, expr)? {
                         let path = expr_to_path(expr)?;
-                        let item = if path.segments.len() == 1 {
-                            let seg = &path.segments[0];
-                            let item = self
-                                .lookup_unqualified(fn_scope.scope, &seg.name)
-                                .expect("builtin module candidate");
-                            self.resolve_item_type_args(fn_scope.scope, None, seg, item)?
-                        } else {
-                            self.resolve_qualified_path(fn_scope.scope, &path)?
-                        };
+                        let item = self.resolve_type_path_item(fn_scope.scope, &path)?;
                         return self.type_from_item(
                             fn_scope.scope,
                             item,

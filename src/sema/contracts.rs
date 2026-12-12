@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use crate::diag::{CompileError, Span};
-use crate::sema::{Checker, DeclItem, ModuleId, ScopeCtx};
+use crate::sema::{Checker, ModuleId, ScopeCtx};
 use crate::syntax::ast::{ContractDecl, ModuleDecl};
 use crate::types::{Callee, Type, TypeId};
 
@@ -123,10 +123,10 @@ fn duplicate(module: &str, decl: &ContractDecl) -> CompileError {
     )
 }
 
-fn missing_type(module: &str, decl: &ContractDecl) -> CompileError {
+fn missing_type(module: &str, name: &str, decl: &ContractDecl) -> CompileError {
     CompileError::new(
         format!(
-            "module `{module}` declaring contract `@{}` must define `type t`",
+            "module `{module}` declaring contract `@{}` must define `type {name}`",
             decl.name
         ),
         decl.span,
@@ -146,7 +146,7 @@ fn undeclared_contract_func(module: &str, kind: ContractKind, span: Span) -> Com
 
 impl<'a> Checker<'a> {
     /// Whether values of `ty` support the operation a bound promises: built-in for
-    /// primitives, otherwise the contract declared by the module owning `ty` as its `t`.
+    /// primitives, otherwise the contract declared by the module with the same name as `ty`.
     /// Declarations suffice here; their signatures are validated with the module itself.
     pub(super) fn satisfies_bound(&self, ty: TypeId, kind: ContractKind) -> bool {
         let builtin = match kind {
@@ -162,8 +162,7 @@ impl<'a> Checker<'a> {
         builtin
             || self.type_owner.get(&ty).is_some_and(|&owner| {
                 let scope = &self.modules[owner.index()];
-                scope.items.get("t") == Some(&DeclItem::Type(ty))
-                    && scope.declared_contracts.contains(&kind)
+                scope.associated_type == Some(ty) && scope.declared_contracts.contains(&kind)
             })
     }
 
@@ -178,9 +177,9 @@ impl<'a> Checker<'a> {
             }
         }
         if let Some(decl) = module.contracts.first()
-            && !module.types.iter().any(|ty| ty.name == "t")
+            && !module.types.iter().any(|ty| ty.name == module.name)
         {
-            return Err(missing_type(&module.name, decl));
+            return Err(missing_type(&module.name, &module.name, decl));
         }
         let mut defined_funcs = HashSet::new();
         for func in &module.functions {
@@ -266,15 +265,14 @@ impl<'a> Checker<'a> {
         use ContractKind::*;
         let ContractEntry { module, kind, decl } = entry;
         let scope = ScopeCtx::new(module, decl.span.file);
-        let Some(&DeclItem::Type(ty)) = self.modules[module.index()].items.get("t") else {
-            return Err(missing_type(
-                &self.modules[module.index()].qualified_name,
-                decl,
-            ));
+        let owner = &self.modules[module.index()];
+        let Some(ty) = owner.associated_type else {
+            return Err(missing_type(&owner.qualified_name, owner.name, decl));
         };
         let args = self.resolve_type_args(scope, &decl.type_args)?;
         let module = &self.modules[module.index()];
         let name = &module.qualified_name;
+        let receiver = module.name;
 
         let expected = match kind {
             Sequence => {
@@ -287,17 +285,19 @@ impl<'a> Checker<'a> {
                         decl.type_args[0].span,
                     ));
                 }
-                format!("fn @sequence(ref data: {elem}, length: ulng): t")
+                format!("fn @sequence(ref data: {elem}, length: ulng): {receiver}")
             }
-            StrLiteral => "fn @str_literal(ref data: byt, length: ulng): t".into(),
+            StrLiteral => format!("fn @str_literal(ref data: byt, length: ulng): {receiver}"),
             Index => {
                 let key = self.types.display(args[0]);
                 let elem = self.types.display(args[1]);
-                format!("fn @index(self: t or ref t, key: {key}): {elem} or ref {elem}")
+                format!(
+                    "fn @index(self: {receiver} or ref {receiver}, key: {key}): {elem} or ref {elem}"
+                )
             }
-            Eq => "fn @eq(self: t, other: t): bln".into(),
-            Ord => "fn @ord(self: t, other: t): int".into(),
-            Hash => "fn @hash(self: t): ulng".into(),
+            Eq => format!("fn @eq(self: {receiver}, other: {receiver}): bln"),
+            Ord => format!("fn @ord(self: {receiver}, other: {receiver}): int"),
+            Hash => format!("fn @hash(self: {receiver}): ulng"),
         };
         // Hash tables compare keys with `==` after matching hashes.
         if kind == Hash && !module.declared_contracts.contains(&Eq) {

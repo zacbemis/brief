@@ -83,7 +83,31 @@ impl Parser {
 
     fn parse_postfix(&mut self) -> Result<Expr, CompileError> {
         let mut expr = self.parse_primary()?;
-        while self.peek().kind == TokenKind::Dot {
+        loop {
+            // A constructor path may end in a type argument group, as in `Box(int)[1]`.
+            if self.peek().kind == TokenKind::LBracket
+                && (self.paren_depth > 0 || !self.peek().newline_before)
+                && matches!(
+                    expr.kind,
+                    ExprKind::Ident(_)
+                        | ExprKind::Call { .. }
+                        | ExprKind::MethodCall { .. }
+                        | ExprKind::FieldAccess {
+                            field: FieldKey::Named(_),
+                            ..
+                        }
+                )
+            {
+                let path = expr_to_path(&expr)?;
+                let (args, close) = self.parse_struct_lit_args()?;
+                expr = Expr {
+                    span: path.span.merge(close),
+                    kind: ExprKind::StructLit { path, args },
+                };
+            }
+            if self.peek().kind != TokenKind::Dot {
+                break;
+            }
             self.pos += 1;
             match &self.peek().kind {
                 TokenKind::LParen => {
@@ -129,15 +153,6 @@ impl Parser {
                         },
                         span,
                     };
-                    if same_line_or_grouped && self.peek().kind == TokenKind::LBracket {
-                        let path = expr_to_path(&expr)?;
-                        let (args, close) = self.parse_struct_lit_args()?;
-                        let span = path.span.merge(close);
-                        expr = Expr {
-                            kind: ExprKind::StructLit { path, args },
-                            span,
-                        };
-                    }
                 }
                 TokenKind::IntLit(index) => {
                     let index = *index;
@@ -298,11 +313,7 @@ impl Parser {
                 };
                 let span = token.span;
                 let same_line_or_grouped = self.paren_depth > 0 || !self.peek().newline_before;
-                // Only treat `(` or `[` as a call or struct constructor when on the same line
-                // (or inside parens), so `x\n(y + 1)` and `x\n[]` stay separate expressions.
-                if !same_line_or_grouped
-                    || !matches!(self.peek().kind, TokenKind::LParen | TokenKind::LBracket)
-                {
+                if !same_line_or_grouped || self.peek().kind != TokenKind::LParen {
                     return Ok(Expr {
                         kind: ExprKind::Ident(name),
                         span,
@@ -316,22 +327,14 @@ impl Parser {
                     }],
                     span,
                 };
-                if self.peek().kind == TokenKind::LParen {
-                    let (groups, end) = self.parse_arg_groups()?;
-                    Ok(Expr {
-                        kind: ExprKind::Call {
-                            callee: path,
-                            groups,
-                        },
-                        span: span.merge(end),
-                    })
-                } else {
-                    let (args, close) = self.parse_struct_lit_args()?;
-                    Ok(Expr {
-                        kind: ExprKind::StructLit { path, args },
-                        span: span.merge(close),
-                    })
-                }
+                let (groups, end) = self.parse_arg_groups()?;
+                Ok(Expr {
+                    kind: ExprKind::Call {
+                        callee: path,
+                        groups,
+                    },
+                    span: span.merge(end),
+                })
             }
             TokenKind::LParen => {
                 let open_span = self.peek().span;

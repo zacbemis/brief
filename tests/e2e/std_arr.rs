@@ -50,11 +50,11 @@ use std.Arr
 use std.Arr(int) as IntArr
 
 fn main(): int {
-    let empty: IntArr.t = IntArr.empty()
+    let empty: IntArr = IntArr.empty()
     if IntArr.len(empty) != 0 || !IntArr.is_empty(empty) || empty.data.adr != null { ret 1 }
 
     ref raw: int = @stack(int, 4)
-    let values: IntArr.t = Arr(int).from(raw, 4)
+    let values: IntArr = Arr(int).from(raw, 4)
     if IntArr.len(values) != 4 || IntArr.is_empty(values) || values.data.adr != raw.adr { ret 2 }
     IntArr.fill(values, 10)
     for i: ulng in 0..4 {
@@ -69,12 +69,12 @@ fn main(): int {
     if values.0 != 17 || values.3 != 38 { ret 5 }
 
     let local: int = 5
-    let single: IntArr.t = IntArr.from(local, 1)
+    let single: IntArr = IntArr.from(local, 1)
     IntArr.first(single) += 1
     if local != 6 || IntArr.last(single).adr != local.adr { ret 6 }
-    let zero_length: IntArr.t = IntArr.from(local, 0)
+    let zero_length: IntArr = IntArr.from(local, 0)
     if !IntArr.is_empty(zero_length) || zero_length.data.adr != null { ret 7 }
-    let zero_stack: IntArr.t = IntArr.from(@stack(int, 0), 0)
+    let zero_stack: IntArr = IntArr.from(@stack(int, 0), 0)
     if !IntArr.is_empty(zero_stack) || zero_stack.data.adr != null { ret 8 }
     0
 }
@@ -93,8 +93,8 @@ use std.Arr(dbl) as Doubles
 fn check(count: ulng): int {
     ref byte_data: byt = @stack(byt, count)
     ref double_data: dbl = @stack(dbl, count)
-    let bytes: Bytes.t = Bytes.from(byte_data, count)
-    let doubles: Doubles.t = Doubles.from(double_data, count)
+    let bytes: Bytes = Bytes.from(byte_data, count)
+    let doubles: Doubles = Doubles.from(double_data, count)
     if Bytes.len(bytes) != count || Doubles.len(doubles) != count { ret 1 }
 
     Bytes.fill(bytes, 250)
@@ -138,7 +138,7 @@ use std.Str
 mod StrArr = std.Arr(Str)
 
 fn main(): int {
-    let points: Points.t = Points.from(@stack(Point, 2), 2)
+    let points: Points = Points.from(@stack(Point, 2), 2)
     Points.fill(points, Point[10, 20])
     points.1.x += 5
     points.1.y = 42
@@ -147,11 +147,11 @@ fn main(): int {
     ref last: Point = Points.last(points)
     if first.x != 15 || first.y != 42 || last.x != 10 || last.y != 20 { ret 1 }
 
-    let strings: StrArr.t = StrArr.from(@stack(Str, 3), 3)
+    let strings: StrArr = StrArr.from(@stack(Str, 3), 3)
     StrArr.fill(strings, "middle")
     StrArr.first(strings) = "start"
     StrArr.last(strings) = "end"
-    let copy: StrArr.t = StrArr.from(@stack(Str, 3), 3)
+    let copy: StrArr = StrArr.from(@stack(Str, 3), 3)
     StrArr.copy_from(copy, strings)
     StrArr.reverse(copy)
     if !StrArr.first(copy).eq("end") || !copy.1.eq("middle") { ret 2 }
@@ -172,14 +172,14 @@ fn slices_share_storage_and_canonicalize_empty_ranges() {
         r#"
 use std.Arr(int) as IntArr
 
-fn is_canonical_empty(ref values: IntArr.t): bln {
+fn is_canonical_empty(ref values: IntArr): bln {
     IntArr.is_empty(values) && values.data.adr == null
 }
 
 fn main(): int {
-    let values: IntArr.t = IntArr.from(@stack(int, 5), 5)
+    let values: IntArr = IntArr.from(@stack(int, 5), 5)
     IntArr.fill(values, 19)
-    let middle: IntArr.t = IntArr.slice(values, 1, 4)
+    let middle: IntArr = IntArr.slice(values, 1, 4)
     if IntArr.len(middle) != 3 || middle.data.adr != values.1.adr { ret 1 }
     IntArr.fill(middle, 42)
     if values.0 != 19 || values.4 != 19 { ret 2 }
@@ -189,9 +189,9 @@ fn main(): int {
     values.2 = 55
     if middle.1 != 55 { ret 4 }
 
-    let at_start: IntArr.t = IntArr.slice(values, 0, 0)
-    let at_middle: IntArr.t = IntArr.slice(values, 2, 2)
-    let at_end: IntArr.t = IntArr.slice(values, 5, 5)
+    let at_start: IntArr = IntArr.slice(values, 0, 0)
+    let at_middle: IntArr = IntArr.slice(values, 2, 2)
+    let at_end: IntArr = IntArr.slice(values, 5, 5)
     if !is_canonical_empty(at_start) { ret 5 }
     if !is_canonical_empty(at_middle) { ret 6 }
     if !is_canonical_empty(at_end) { ret 7 }
@@ -208,27 +208,27 @@ fn copies_disjoint_identical_and_overlapping_views() {
         r#"
 use std.Arr(int) as IntArr
 
-fn seed(ref values: IntArr.t) {
+fn seed(ref values: IntArr) {
     for i: ulng in 0..IntArr.len(values) {
         values.(i) = @convert(int, i) + 1
     }
 }
 
 fn main(): int {
-    let values: IntArr.t = IntArr.from(@stack(int, 5), 5)
-    let copy: IntArr.t = IntArr.from(@stack(int, 5), 5)
+    let values: IntArr = IntArr.from(@stack(int, 5), 5)
+    let copy: IntArr = IntArr.from(@stack(int, 5), 5)
     seed(values)
     IntArr.copy_from(copy, values)
-    let same: IntArr.t = IntArr.slice(copy, 0, 5)
+    let same: IntArr = IntArr.slice(copy, 0, 5)
     IntArr.copy_from(copy, same)
     for i: ulng in 0..5 {
         if copy.(i) != @convert(int, i) + 1 { ret 1 }
     }
-    let empty: IntArr.t = IntArr.empty()
+    let empty: IntArr = IntArr.empty()
     IntArr.copy_from(empty, empty)
 
-    let left: IntArr.t = IntArr.slice(values, 0, 4)
-    let right: IntArr.t = IntArr.slice(values, 1, 5)
+    let left: IntArr = IntArr.slice(values, 0, 4)
+    let right: IntArr = IntArr.slice(values, 1, 5)
     IntArr.copy_from(left, right)
     for i: ulng in 0..4 {
         if values.(i) != @convert(int, i) + 2 { ret 2 }
@@ -255,16 +255,16 @@ fn swaps_elements_and_reverses_views_of_varying_lengths() {
 use std.Arr(int) as IntArr
 
 fn main(): int {
-    let empty: IntArr.t = IntArr.empty()
+    let empty: IntArr = IntArr.empty()
     IntArr.reverse(empty)
     if !IntArr.is_empty(empty) || empty.data.adr != null { ret 1 }
     let item: int = 42
-    let single: IntArr.t = IntArr.from(item, 1)
+    let single: IntArr = IntArr.from(item, 1)
     IntArr.swap(single, 0, 0)
     IntArr.reverse(single)
     if item != 42 { ret 2 }
 
-    let odd: IntArr.t = IntArr.from(@stack(int, 5), 5)
+    let odd: IntArr = IntArr.from(@stack(int, 5), 5)
     for i: ulng in 0..5 {
         odd.(i) = @convert(int, i) + 1
     }
@@ -273,7 +273,7 @@ fn main(): int {
         if odd.(i) != 5 - @convert(int, i) { ret 3 }
     }
 
-    let even: IntArr.t = IntArr.slice(odd, 0, 4)
+    let even: IntArr = IntArr.slice(odd, 0, 4)
     IntArr.reverse(even)
     for i: ulng in 0..4 {
         if even.(i) != @convert(int, i) + 2 { ret 4 }
@@ -298,7 +298,7 @@ fn main(): int {
     ref raw: byt = mem.alloc_zeroed(4, @size(int))
     if raw.adr == null { ret 1 }
     ref data: int = @cast(int, raw.adr)
-    let values: IntArr.t = IntArr.from(data, 4)
+    let values: IntArr = IntArr.from(data, 4)
     if IntArr.len(values) != 4 || IntArr.last(values) != 0 { ret 2 }
     IntArr.fill(values, 5)
     values.2 += 40
@@ -339,8 +339,8 @@ use std.Arr(int) as IntArr
 
 fn main(): int {{
     let item: int = 42
-    let single: IntArr.t = IntArr.from(item, 1)
-    let empty: IntArr.t = IntArr.empty()
+    let single: IntArr = IntArr.from(item, 1)
+    let empty: IntArr = IntArr.empty()
     {operation}
     0
 }}
@@ -367,7 +367,7 @@ type Empty[]
 use std.Arr({element}) as ZeroArr
 
 fn main(): int {{
-    let empty: ZeroArr.t = ZeroArr.empty()
+    let empty: ZeroArr = ZeroArr.empty()
     0
 }}
 "#,

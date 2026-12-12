@@ -5,11 +5,11 @@ fn uses_the_owning_modules_constructor_and_methods() {
     compile(
         r#"
 mod Custom: @Sequence(int) {
-    type t [ ref data: int, count: ulng ]
-    fn @sequence(ref data: int, count: ulng): t { t[data, count] }
-    fn make(): t { t[null, 0] }
-    fn count(value: t): ulng { value.count }
-    fn at(ref value: t, index: ulng): ref int { value.data.adr + index }
+    type Custom [ ref data: int, count: ulng ]
+    fn @sequence(ref data: int, count: ulng): Custom { Custom[data, count] }
+    fn make(): Custom { Custom[null, 0] }
+    fn count(value: Custom): ulng { value.count }
+    fn at(ref value: Custom, index: ulng): ref int { value.data.adr + index }
 }
 
 fn count(n: int): int { n }
@@ -37,11 +37,11 @@ fn main(): int {
 fn rejects_invalid_lists_and_receivers() {
     let collection = r#"
 mod Bag: @Sequence(int) {
-    type t [ ref data: int ]
-    fn from(ref data: int, length: ulng): t { t[data] }
-    fn @sequence(ref data: int, length: ulng): t { from(data, length) }
-    fn at(ref bag: t, index: ulng): ref int { bag.data.adr + index }
-    fn len(ref bag: t): ulng { 1 }
+    type Bag [ ref data: int ]
+    fn from(ref data: int, length: ulng): Bag { Bag[data] }
+    fn @sequence(ref data: int, length: ulng): Bag { from(data, length) }
+    fn at(ref bag: Bag, index: ulng): ref int { bag.data.adr + index }
+    fn len(ref bag: Bag): ulng { 1 }
 }
 fn make(): Bag { [] }
 "#;
@@ -54,7 +54,7 @@ fn make(): Bag { [] }
         ("let xs: Bag = [true]\n0", "expected `int`, found `bln`"),
         (
             "let xs: Bag = []\nxs.missing()",
-            "no method `missing` for type `Bag.t`",
+            "no method `missing` for type `Bag`",
         ),
         (
             "let xs: Bag = []\nxs.at()",
@@ -94,13 +94,13 @@ fn make(): Bag { [] }
     }
 
     for signature in [
-        "fn @sequence(data: int, length: ulng): t { t[data] }",
-        "fn @sequence(ref data: int, length: int): t { t[data] }",
+        "fn @sequence(data: int, length: ulng): Bag { Bag[data] }",
+        "fn @sequence(ref data: int, length: int): Bag { Bag[data] }",
         "fn @sequence(ref data: int, length: ulng): int { data }",
-        "fn @sequence(ref data: int): t { t[data] }",
+        "fn @sequence(ref data: int): Bag { Bag[data] }",
     ] {
         let error = check_err(&format!(
-            "mod Bag: @Sequence(int) {{ type t [ x: int ]\n {signature} }}\nfn main(): int {{ 0 }}"
+            "mod Bag: @Sequence(int) {{ type Bag [ x: int ]\n {signature} }}\nfn main(): int {{ 0 }}"
         ));
         assert!(
             error.contains("module `Bag` contract `@Sequence` requires `fn @sequence("),

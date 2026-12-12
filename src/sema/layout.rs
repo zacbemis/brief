@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::diag::{CompileError, Span};
 use crate::sema::place::ConstFieldOrigin;
-use crate::sema::{Checker, DeclItem, ScopeCtx};
+use crate::sema::{Checker, DeclItem, ModuleId, ScopeCtx};
 use crate::syntax::ast::{FieldKey, Path, TypeName, TypeNameKind};
 use crate::types::{StructField, Type, TypeId};
 
@@ -211,8 +211,7 @@ impl Checker<'_> {
         match &ty.kind {
             TypeNameKind::Unit => Ok(TypeId::UNIT),
             TypeNameKind::Path(path) => {
-                let item = if path.segments.len() == 1 {
-                    let seg = &path.segments[0];
+                if let [seg] = path.segments.as_slice() {
                     let name = &seg.name;
                     if let Some(prim) = self.types.lookup_primitive(name) {
                         if !seg.type_args.is_empty() {
@@ -229,16 +228,38 @@ impl Checker<'_> {
                             ty.span,
                         ));
                     }
-                    let item = self.lookup_unqualified(scope, name).ok_or_else(|| {
-                        CompileError::new(format!("unknown type `{name}`"), ty.span)
-                    })?;
-                    self.resolve_item_type_args(scope, None, seg, item)?
-                } else {
-                    self.resolve_qualified_path(scope, path)?
-                };
+                }
+                let item = self.resolve_type_path_item(scope, path)?;
                 self.type_from_item(scope, item, path, ty.span, "")
             }
         }
+    }
+
+    pub(super) fn resolve_type_path_item(
+        &mut self,
+        scope: ScopeCtx,
+        path: &Path,
+    ) -> Result<DeclItem, CompileError> {
+        let [seg] = path.segments.as_slice() else {
+            return self.resolve_qualified_path(scope, path);
+        };
+        let item = self
+            .lookup_with_args(scope, &seg.name, &seg.type_args)
+            .ok_or_else(|| CompileError::new(format!("unknown type `{}`", seg.name), path.span))?;
+        self.resolve_item_type_args(scope, None, seg, item)
+    }
+
+    pub(super) fn module_type(
+        &self,
+        scope: ScopeCtx,
+        module: ModuleId,
+        span: Span,
+    ) -> Result<Option<TypeId>, CompileError> {
+        let owner = &self.modules[module.index()];
+        if owner.associated_type.is_some() {
+            self.check_item_access(scope, module, owner.name, span)?;
+        }
+        Ok(owner.associated_type)
     }
 
     pub(super) fn type_from_item(
@@ -252,8 +273,7 @@ impl Checker<'_> {
         let kind = match item {
             DeclItem::Type(id) => return Ok(id),
             DeclItem::Module(module) => {
-                if let Some(&DeclItem::Type(id)) = self.modules[module.index()].items.get("t") {
-                    self.check_item_access(scope, module, "t", span)?;
+                if let Some(id) = self.module_type(scope, module, span)? {
                     return Ok(id);
                 }
                 "module"

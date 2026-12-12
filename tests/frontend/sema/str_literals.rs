@@ -8,13 +8,13 @@ fn uses_the_expected_types_owning_module_constructor() {
     compile(
         r#"
 mod Text: @StrLiteral {
-    type t [ length: ulng ]
-    fn @str_literal(ref data: byt, length: ulng): t { t[length] }
+    type Text [ length: ulng ]
+    fn @str_literal(ref data: byt, length: ulng): Text { Text[length] }
 }
 
 mod str: @StrLiteral {
-    type t [ ref bytes: byt ]
-    fn @str_literal(ref data: byt, length: ulng): t { t[data] }
+    type str [ ref bytes: byt ]
+    fn @str_literal(ref data: byt, length: ulng): str { str[data] }
 }
 
 fn make(flag: bln): Text { if flag { "é" } else { "" } }
@@ -58,17 +58,13 @@ fn rejects_missing_context_or_constructor() {
         );
     }
 
-    for (ty, display) in [
-        ("int", "int"),
-        ("Record", "Record"),
-        ("std.Arr(byt)", "std.Arr(byt).t"),
-    ] {
+    for ty in ["int", "Record", "std.Arr(byt)"] {
         let error = check_err(&format!(
             "{ARR}\ntype Record[n: int]\nfn main(): int {{ let value: {ty} = \"\"\n0 }}"
         ));
         assert!(
             error.contains(&format!(
-                "type `{display}` cannot be constructed from a string literal"
+                "type `{ty}` cannot be constructed from a string literal"
             )),
             "{error}"
         );
@@ -78,14 +74,14 @@ fn rejects_missing_context_or_constructor() {
 #[test]
 fn rejects_incompatible_str_literal_signatures() {
     for signature in [
-        "fn @str_literal(data: byt, length: ulng): t { t[length] }",
-        "fn @str_literal(ref data: int, length: ulng): t { t[length] }",
-        "fn @str_literal(ref data: byt, length: int): t { t[0] }",
+        "fn @str_literal(data: byt, length: ulng): Text { Text[length] }",
+        "fn @str_literal(ref data: int, length: ulng): Text { Text[length] }",
+        "fn @str_literal(ref data: byt, length: int): Text { Text[0] }",
         "fn @str_literal(ref data: byt, length: ulng): ulng { length }",
-        "fn @str_literal(ref data: byt): t { t[0] }",
+        "fn @str_literal(ref data: byt): Text { Text[0] }",
     ] {
         let error = check_err(&format!(
-            "mod Text: @StrLiteral {{ type t[length: ulng]\n{signature} }}\n\
+            "mod Text: @StrLiteral {{ type Text[length: ulng]\n{signature} }}\n\
              fn main(): int {{ 0 }}"
         ));
         assert!(
@@ -100,19 +96,19 @@ fn does_not_give_std_str_special_extern_abi_or_list_literals() {
     for (source, expected) in [
         (
             "fn main(): int { let s: std.Str = [65]\n 0 }",
-            "type `std.Str.t` cannot be constructed from a list literal",
+            "type `std.Str` cannot be constructed from a list literal",
         ),
         (
             "fn main(): int { let s: std.Str = []\n 0 }",
-            "expected `std.Str.t`, found `[]`",
+            "expected `std.Str`, found `[]`",
         ),
         (
             "extern fn inspect(s: std.Str): int\nfn main(): int { 0 }",
-            "record type `std.Str.t` cannot be passed by value",
+            "record type `std.Str` cannot be passed by value",
         ),
         (
             "extern fn read_text(): std.Str\nfn main(): int { 0 }",
-            "record type `std.Str.t` cannot be returned by value",
+            "record type `std.Str` cannot be returned by value",
         ),
     ] {
         let error = check_err(&format!("{source}\n{STR}"));

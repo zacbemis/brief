@@ -23,32 +23,32 @@ type Entry[
 type History: #none | #more[Entry]
 
 mod Balance {
-    type t
+    type Balance
 
-    fn getBalance(t): lng
+    fn getBalance(Balance): lng
 }
 
 mod BalanceCollection(B: Balance) {
-    type t[
-        values: Vec(B.t)
+    type BalanceCollection[
+        values: Vec(B)
     ]
 
-    fn new() -> t[
-        Vec(B.t).new()
+    fn new() -> BalanceCollection[
+        Vec(B).new()
     ]
 
-    fn add(self: t, balance: B.t) ->
+    fn add(self: BalanceCollection, balance: B) ->
         self.values.add(balance)
 
-    fn count(self: t) ->
+    fn count(self: BalanceCollection) ->
         self.values.len()
 
-    fn total(self: t) ->
+    fn total(self: BalanceCollection) ->
         self.values.fold(0, (sum, balance) -> sum + balance.getBalance())
 }
 
 mod Account: Balance {
-    type t[
+    type Account[
         const id: int
         owner: str
         kind: Kind
@@ -57,14 +57,14 @@ mod Account: Balance {
         history: History = #none
     ]
 
-    fn new(id: int, owner: str, kind: Kind) -> t[
+    fn new(id: int, owner: str, kind: Kind) -> Account[
         id, owner, kind
     ]
 
-    fn getBalance(self: t) ->
+    fn getBalance(self: Account) ->
         self.balance
 
-    fn record(self: t, label: str, amount: lng) {
+    fn record(self: Account, label: str, amount: lng) {
         self.balance += amount
 
         self.history = #more[Entry[
@@ -75,7 +75,7 @@ mod Account: Balance {
         ]]
     }
 
-    fn deposit(self: t, amount: lng, label: str) {
+    fn deposit(self: Account, amount: lng, label: str) {
         if amount <= 0 -> ret #!badAmount[amount]
         if self.frozen -> ret #!frozen[self.id]
 
@@ -83,7 +83,7 @@ mod Account: Balance {
         #ok
     }
 
-    fn withdraw(self: t, amount: lng, label: str) {
+    fn withdraw(self: Account, amount: lng, label: str) {
         if amount <= 0 -> ret #!badAmount[amount]
         if self.frozen -> ret #!frozen[self.id]
 
@@ -101,18 +101,18 @@ mod Account: Balance {
 mod AccountCollection = BalanceCollection(Account)
 
 mod Bank {
-    type t[
+    type Bank[
         const name: str
-        const accounts: AccountCollection.t = AccountCollection.new()
+        const accounts: AccountCollection = AccountCollection.new()
         nextId: int = 0
     ]
 
-    fn new(name: str) -> t[name]
+    fn new(name: str) -> Bank[name]
 
-    fn nextAccountId(self: t) ->
+    fn nextAccountId(self: Bank) ->
         self.nextId
 
-    fn open(self: t, account: Account.t) {
+    fn open(self: Bank, account: Account) {
         if account.id != self.nextId ->
             ret #!badAccountId[account.id]
 
@@ -122,13 +122,13 @@ mod Bank {
         #ok
     }
 
-    priv fn find_id(self: t, id: int) {
+    priv fn find_id(self: Bank, id: int) {
         self.accounts.values
             .find(.id == id)
             .case #none -> #!noAccount[id]
     }
 
-    fn transfer(self: t, from: int, to: int, amount: lng) {
+    fn transfer(self: Bank, from: int, to: int, amount: lng) {
         if from == to -> ret #!sameAccount
 
         let source = self.find_id(from)?
@@ -151,7 +151,7 @@ mod Bank {
         #ok
     }
 
-    fn interest(self: t, yearlyBps: int) {
+    fn interest(self: Bank, yearlyBps: int) {
         for account in self.accounts.values {
             case account.kind {
                 #savings {
@@ -166,7 +166,7 @@ mod Bank {
         }
     }
 
-    fn report(self: t) {
+    fn report(self: Bank) {
         print("== {self.name}")
 
         let checking: lng = 0
@@ -226,7 +226,7 @@ fn printHistory(history: History) {
     }
 }
 
-fn statement(account: Account.t) {
+fn statement(account: Account) {
     print("  statement for #{account.id} {account.owner}")
     printHistory(account.history)
 }
@@ -248,7 +248,7 @@ fn explain(e: BankError) {
     }
 }
 
-fn attempt(bank: Bank.t, from: int, to: int, amount: lng) {
+fn attempt(bank: Bank, from: int, to: int, amount: lng) {
     let label = "transfer {money(amount)} #{from} -> #{to}"
 
     case bank.transfer(from, to, amount) {

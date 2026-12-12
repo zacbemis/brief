@@ -6,7 +6,7 @@ use std.Arr(int) as IntArr
 use std.Arr(Point) as Points
 use std.memory as mem
 
-fn selection_sort(ref values: IntArr.t) {
+fn selection_sort(ref values: IntArr) {
     let n: ulng = IntArr.len(values)
     for i: ulng in 0..n {
         let smallest: ulng = i
@@ -19,16 +19,16 @@ fn selection_sort(ref values: IntArr.t) {
     }
 }
 
-fn rotate_left(ref values: IntArr.t, split: ulng) {
-    let left: IntArr.t = IntArr.slice(values, 0, split)
-    let right: IntArr.t = IntArr.slice(values, split, IntArr.len(values))
+fn rotate_left(ref values: IntArr, split: ulng) {
+    let left: IntArr = IntArr.slice(values, 0, split)
+    let right: IntArr = IntArr.slice(values, split, IntArr.len(values))
     IntArr.reverse(left)
     IntArr.reverse(right)
     IntArr.reverse(values)
 }
 
 fn check_translation(): int {
-    let source: Points.t = Points.from(@stack(Point, 3), 3)
+    let source: Points = Points.from(@stack(Point, 3), 3)
     source.0 = Point[1, 2]
     source.1 = Point[-3, 4]
     source.2 = Point[2, -1]
@@ -36,7 +36,7 @@ fn check_translation(): int {
     let n: ulng = Points.len(source)
     ref raw: byt = mem.alloc_array(n, @size(Point))
     if raw.adr == null { ret 3 }
-    let translated: Points.t = Points.from(@cast(Point, raw.adr), n)
+    let translated: Points = Points.from(@cast(Point, raw.adr), n)
     Points.copy_from(translated, source)
 
     let sum_x: int = 0
@@ -55,7 +55,7 @@ fn check_translation(): int {
 }
 
 fn main(): int {
-    let values: IntArr.t = IntArr.from(@stack(int, 5), 5)
+    let values: IntArr = IntArr.from(@stack(int, 5), 5)
     values.0 = 4
     values.1 = 1
     values.2 = 5

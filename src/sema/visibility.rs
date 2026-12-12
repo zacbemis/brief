@@ -92,8 +92,14 @@ impl Checker<'_> {
         {
             return Ok(());
         }
+        let owner = &self.modules[module.index()];
+        let qualified_name = if owner.name == name && owner.associated_type.is_some() {
+            owner.qualified_name.clone()
+        } else {
+            self.qualify_name(module, name)
+        };
         Err(CompileError::new(
-            format!("`{}` is private", self.qualify_name(module, name)),
+            format!("`{qualified_name}` is private"),
             span,
         ))
     }

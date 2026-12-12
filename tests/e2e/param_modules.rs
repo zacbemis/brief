@@ -10,17 +10,17 @@ fn generic_vec_backed_by_std_memory() {
 use std.memory as mem
 
 mod Vec(T: Any) {
-    type t [
+    type Vec [
         ref data: T
         len: ulng
         capacity: ulng
     ]
 
-    fn new(): t {
-        t[null, 0, 0]
+    fn new(): Vec {
+        Vec[null, 0, 0]
     }
 
-    fn push(ref v: t, value: T): bln {
+    fn push(ref v: Vec, value: T): bln {
         if v.len == v.capacity {
             let next_cap: ulng = if v.capacity == 0 { 2 } else { v.capacity * 2 }
             ref grown: byt = mem.realloc_array(@cast(byt, v.data.adr), next_cap, @size(T))
@@ -36,12 +36,12 @@ mod Vec(T: Any) {
         true
     }
 
-    fn get(ref v: t, index: ulng): ref T {
+    fn get(ref v: Vec, index: ulng): ref T {
         ref slot: T = v.data.adr + index
         slot
     }
 
-    fn free(ref v: t) {
+    fn free(ref v: Vec) {
         if v.data.adr != null {
             mem.free(@cast(byt, v.data.adr))
             v.data.adr = null
@@ -52,17 +52,17 @@ mod Vec(T: Any) {
 }
 
 mod Point {
-    type t [
+    type Point [
         x: int
         y: int
     ]
 }
 
 mod IntVec = Vec(int)
-use Vec(Point.t) as PointVec
+use Vec(Point) as PointVec
 
 fn main(): int {
-    let iv: IntVec.t = Vec(int).new()
+    let iv: IntVec = Vec(int).new()
     for i: int in 1..6 {
         if !IntVec.push(iv, i * 10) {
             ret 1
@@ -80,15 +80,15 @@ fn main(): int {
         ret 3
     }
 
-    let pv: PointVec.t = PointVec.new()
-    if !PointVec.push(pv, Point.t[10, 20]) { ret 4 }
-    if !PointVec.push(pv, Point.t[30, 40]) { ret 5 }
-    if !PointVec.push(pv, Point.t[50, 60]) { ret 6 }
-    ref mid: Point.t = PointVec.get(pv, 1)
+    let pv: PointVec = PointVec.new()
+    if !PointVec.push(pv, Point[10, 20]) { ret 4 }
+    if !PointVec.push(pv, Point[30, 40]) { ret 5 }
+    if !PointVec.push(pv, Point[50, 60]) { ret 6 }
+    ref mid: Point = PointVec.get(pv, 1)
     mid.x += 7
     let p_sum: int = 0
     for i: ulng in 0..pv.len {
-        ref p: Point.t = Vec(Point.t).get(pv, i)
+        ref p: Point = Vec(Point).get(pv, i)
         p_sum += p.x + p.y
     }
     PointVec.free(pv)
@@ -96,7 +96,7 @@ fn main(): int {
         ret 7
     }
 
-    let dv: Vec(dbl).t = Vec(dbl).new()
+    let dv: Vec(dbl) = Vec(dbl).new()
     if !Vec(dbl).push(dv, 1.5) { ret 8 }
     if !Vec(dbl).push(dv, 2.5) { ret 9 }
     let d_sum: dbl = Vec(dbl).get(dv, 0) + Vec(dbl).get(dv, 1)
@@ -118,25 +118,25 @@ fn main(): int {
 fn multi_param_nested_and_recursive_parameterized_modules() {
     let source = r#"
 mod Pair(A: Any, B: Any) {
-    type t [
+    type Pair [
         first: A
         second: B
     ]
 
-    fn make(a: A, b: B): t {
-        t[a, b]
+    fn make(a: A, b: B): Pair {
+        Pair[a, b]
     }
 }
 
 mod Outer(T: Any) {
     mod Inner(U: Any) {
-        type t [
+        type Inner [
             left: T
             right: U
         ]
 
-        fn build(a: T, b: U): t {
-            t[a, b]
+        fn build(a: T, b: U): Inner {
+            Inner[a, b]
         }
 
         fn total_size(): ulng {
@@ -146,14 +146,14 @@ mod Outer(T: Any) {
 }
 
 mod Node(T: Any) {
-    type t [
+    type Node [
         value: T
-        ref next: Node(T).t
+        ref next: Node(T)
     ]
 
-    fn sum_list(ref head: t): int {
+    fn sum_list(ref head: Node): int {
         let acc: int = 0
-        ref cur: t = head
+        ref cur: Node = head
         for cur.adr != null {
             acc += @convert(int, cur.value)
             cur.adr = cur.next.adr
@@ -169,12 +169,12 @@ mod Convert(T: Any) {
 }
 
 fn main(): int {
-    let p: Pair(int, byt).t = Pair(int, byt).make(100, 23)
+    let p: Pair(int, byt) = Pair(int, byt).make(100, 23)
     if p.first + @convert(int, p.second) != 123 {
         ret 1
     }
 
-    let nested: Outer(int).Inner(lng).t = Outer(int).Inner(lng).build(12, 30)
+    let nested: Outer(int).Inner(lng) = Outer(int).Inner(lng).build(12, 30)
     if nested.left + @convert(int, nested.right) != 42 {
         ret 2
     }
@@ -182,9 +182,9 @@ fn main(): int {
         ret 3
     }
 
-    let n3: Node(sht).t = Node(sht).t[30, null]
-    let n2: Node(sht).t = Node(sht).t[20, n3]
-    let n1: Node(sht).t = Node(sht).t[10, n2]
+    let n3: Node(sht) = Node(sht)[30, null]
+    let n2: Node(sht) = Node(sht)[20, n3]
+    let n1: Node(sht) = Node(sht)[10, n2]
     if Node(sht).sum_list(n1) != 60 {
         ret 4
     }
@@ -218,15 +218,15 @@ use LibSecret as S
 
 mod Containers {
     mod Box(T: Any) {
-        type t [
+        type Box [
             value: T
         ]
 
-        fn wrap(v: T): t {
-            t[v]
+        fn wrap(v: T): Box {
+            Box[v]
         }
 
-        fn unwrap_plus(b: t): int {
+        fn unwrap_plus(b: Box): int {
             @convert(int, b.value) + S.offset()
         }
     }
@@ -247,13 +247,13 @@ use Containers.IntBox
 use Containers.Box(int) as SameBox
 use Containers.Box as GenericBox
 
-fn accept_int_box(b: IntBox.t): int {
+fn accept_int_box(b: IntBox): int {
     SameBox.unwrap_plus(b)
 }
 
 fn main(): int {
-    let b1: Containers.Box(int).t = GenericBox(int).wrap(37)
-    let b2: IntBox.t = b1
+    let b1: Containers.Box(int) = GenericBox(int).wrap(37)
+    let b2: IntBox = b1
     let res: int = accept_int_box(b2)
     // `S.offset()` inside `Containers.Box` must use `containers.brf`'s `Secret` (5), not 999.
     if res != 42 || S.offset() != 999 {

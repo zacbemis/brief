@@ -1,71 +1,71 @@
 mod std {
     mod Arr(T: Any): @Sequence(T) & @Index(ulng, T) {
-        type t [
+        type Arr [
             ref data: T
             length: ulng
         ]
 
-        fn empty(): t {
-            t[null, 0]
+        fn empty(): Arr {
+            Arr[null, 0]
         }
 
-        fn from(ref data: T, length: ulng): t {
+        fn from(ref data: T, length: ulng): Arr {
             if length == 0 {
                 ret empty()
             }
             if data.adr == null {
                 @trap()
             }
-            t[data, length]
+            Arr[data, length]
         }
 
-        fn @sequence(ref data: T, length: ulng): t {
+        fn @sequence(ref data: T, length: ulng): Arr {
             from(data, length)
         }
 
-        fn @index(self: t, index: ulng): ref T {
+        fn @index(self: Arr, index: ulng): ref T {
             if index >= self.length {
                 @trap()
             }
             self.data.adr + index
         }
 
-        fn len(self: t): ulng {
+        fn len(self: Arr): ulng {
             self.length
         }
 
-        fn is_empty(self: t): bln {
+        fn is_empty(self: Arr): bln {
             self.length == 0
         }
 
-        fn first(self: t): ref T {
+        fn first(self: Arr): ref T {
             self.0
         }
 
-        fn last(self: t): ref T {
+        fn last(self: Arr): ref T {
             if self.length == 0 {
                 @trap()
             }
             self.(self.length - 1)
         }
 
-        fn fill(self: t, value: T) {
+        fn fill(self: Arr, value: T) {
             for i: ulng in 0..self.length {
                 self.(i) = value
             }
         }
 
-        fn slice(self: t, start: ulng, end: ulng): t {
+        fn slice(self: Arr, start: ulng, end: ulng): Arr {
             if start > end || end > self.length {
                 @trap()
             }
             if start == end {
                 ret empty()
             }
-            t[self.data.adr + start, end - start]
+            Arr[self.data.adr + start, end - start]
         }
 
-        fn copy_from(dst: t, src: t) {
+        fn copy_from(dst: Arr, src: Arr) {
             if dst.length != src.length {
                 @trap()
             }
@@ -86,7 +86,7 @@ mod std {
             }
         }
 
-        fn swap(self: t, a: ulng, b: ulng) {
+        fn swap(self: Arr, a: ulng, b: ulng) {
             if a >= self.length || b >= self.length {
                 @trap()
             }
@@ -98,7 +98,7 @@ mod std {
             self.(b) = tmp
         }
 
-        fn reverse(self: t) {
+        fn reverse(self: Arr) {
             if self.length < 2 {
                 ret
             }

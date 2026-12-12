@@ -239,59 +239,32 @@ impl Checker<'_> {
             };
         }
 
-        let struct_ty = if path.segments.len() == 1 {
-            if self.types.lookup_primitive(&first.name).is_some() {
-                return Err(CompileError::new(
-                    format!(
-                        "cannot construct primitive type `{}` with `[...]`",
-                        first.name
-                    ),
-                    first.span,
-                ));
-            }
-            match self.lookup_unqualified(fn_scope.scope, &first.name) {
-                Some(DeclItem::Type(id)) => id,
-                Some(DeclItem::Module(_) | DeclItem::ParamModule(_)) => {
-                    return Err(CompileError::new(
-                        format!("cannot construct module `{}` with `[...]`", first.name),
-                        first.span,
-                    ));
-                }
-                Some(DeclItem::Func(_)) => {
-                    return Err(CompileError::new(
-                        format!("cannot construct function `{}` with `[...]`", first.name),
-                        first.span,
-                    ));
-                }
-                None => {
-                    return Err(CompileError::new(
-                        format!("unknown type `{}`", first.name),
-                        first.span,
-                    ));
-                }
-            }
-        } else {
-            match self.resolve_qualified_path(fn_scope.scope, path)? {
-                DeclItem::Type(id) => id,
-                DeclItem::Module(_) | DeclItem::ParamModule(_) => {
-                    return Err(CompileError::new(
-                        format!(
-                            "cannot construct module `{}` with `[...]`",
-                            path.display_name()
-                        ),
-                        path.span,
-                    ));
-                }
-                DeclItem::Func(_) => {
-                    return Err(CompileError::new(
-                        format!(
-                            "cannot construct function `{}` with `[...]`",
-                            path.display_name()
-                        ),
-                        path.span,
-                    ));
-                }
-            }
+        if path.segments.len() == 1 && self.types.lookup_primitive(&first.name).is_some() {
+            return Err(CompileError::new(
+                format!(
+                    "cannot construct primitive type `{}` with `[...]`",
+                    first.name
+                ),
+                first.span,
+            ));
+        }
+        let item = self.resolve_type_path_item(fn_scope.scope, path)?;
+        let cannot_construct = |kind: &str| {
+            CompileError::new(
+                format!(
+                    "cannot construct {kind} `{}` with `[...]`",
+                    path.display_name()
+                ),
+                path.span,
+            )
+        };
+        let struct_ty = match item {
+            DeclItem::Type(id) => id,
+            DeclItem::Module(module) => self
+                .module_type(fn_scope.scope, module, path.span)?
+                .ok_or_else(|| cannot_construct("module"))?,
+            DeclItem::ParamModule(_) => return Err(cannot_construct("module")),
+            DeclItem::Func(_) => return Err(cannot_construct("function")),
         };
 
         let Some(st) = self.types.get(struct_ty).as_struct() else {

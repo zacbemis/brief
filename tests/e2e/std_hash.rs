@@ -146,37 +146,37 @@ use std.Set
 
 // Case-insensitive ASCII letters: equal keys must hash equally.
 mod Letter: @Eq & @Hash {
-    type t [code: byt]
+    type Letter [code: byt]
 
-    fn lower(self: t): byt {
+    fn lower(self: Letter): byt {
         if self.code >= 65 && self.code <= 90 { self.code + 32 } else { self.code }
     }
-    fn @eq(self: t, other: t): bln { lower(self) == lower(other) }
-    fn @hash(self: t): ulng { @hash(lower(self)) }
+    fn @eq(self: Letter, other: Letter): bln { lower(self) == lower(other) }
+    fn @hash(self: Letter): ulng { @hash(lower(self)) }
 }
 
 mod Point: @Eq & @Hash {
-    type t [x: int, y: int]
+    type Point [x: int, y: int]
 
-    fn @eq(self: t, other: t): bln { self.x == other.x && self.y == other.y }
-    fn @hash(self: t): ulng { @hash(self.x) * 31 + @hash(self.y) }
+    fn @eq(self: Point, other: Point): bln { self.x == other.x && self.y == other.y }
+    fn @hash(self: Point): ulng { @hash(self.x) * 31 + @hash(self.y) }
 }
 
 fn main(): int {
-    let letters: Set(Letter.t) = [Letter.t[65], Letter.t[97], Letter.t[66]]
-    if letters.len() != 2 || !letters.has(Letter.t[98]) { ret 1 }
-    if letters.remove(Letter.t[97]).code != 65 { ret 2 }
+    let letters: Set(Letter) = [Letter[65], Letter[97], Letter[66]]
+    if letters.len() != 2 || !letters.has(Letter[98]) { ret 1 }
+    if letters.remove(Letter[97]).code != 65 { ret 2 }
 
-    let grid: Map(Point.t, int) = Map(Point.t, int).new()
+    let grid: Map(Point, int) = Map(Point, int).new()
     for x: int in 0..20 {
         for y: int in 0..20 {
-            grid.add(Point.t[x, y], x * 100 + y)
+            grid.add(Point[x, y], x * 100 + y)
         }
     }
-    if grid.len() != 400 || grid.(Point.t[7, 3]) != 703 || grid.has(Point.t[3, 20]) { ret 3 }
-    let first: Point.t = grid.key_at(0)
+    if grid.len() != 400 || grid.(Point[7, 3]) != 703 || grid.has(Point[3, 20]) { ret 3 }
+    let first: Point = grid.key_at(0)
     first.x = 30
-    if grid.key_at(0).x != 0 || !grid.has(Point.t[0, 0]) || grid.has(first) { ret 4 }
+    if grid.key_at(0).x != 0 || !grid.has(Point[0, 0]) || grid.has(first) { ret 4 }
 
     letters.free()
     grid.free()
@@ -194,8 +194,8 @@ fn randomized_operations_match_shadow_table() {
         ("std_hash_random_int", "int", "{k}", "", 3000, 200_000),
         (
             "std_hash_random_colliding",
-            "Bucketed.t",
-            "Bucketed.t[{k}]",
+            "Bucketed",
+            "Bucketed[{k}]",
             ".v",
             300,
             40_000,
@@ -210,9 +210,9 @@ use std.Set
 use std.Vec
 
 mod Bucketed: @Eq & @Hash {{
-    type t [v: int]
-    fn @eq(self: t, other: t): bln {{ self.v == other.v }}
-    fn @hash(self: t): ulng {{ @convert(ulng, self.v % 7) }}
+    type Bucketed [v: int]
+    fn @eq(self: Bucketed, other: Bucketed): bln {{ self.v == other.v }}
+    fn @hash(self: Bucketed): ulng {{ @convert(ulng, self.v % 7) }}
 }}
 
 fn main(): int {{

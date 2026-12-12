@@ -9,7 +9,7 @@ fn main(): int {
     let new_len: ulng = 5
     ref raw: byt = mem.alloc_array(old_len, @size(int))
     if raw.adr == null { ret 1 }
-    let values: IntArr.t = IntArr.from(@cast(int, raw.adr), old_len)
+    let values: IntArr = IntArr.from(@cast(int, raw.adr), old_len)
     for i: ulng in 0..IntArr.len(values) {
         values.(i) = 10 + @convert(int, i)
     }
@@ -20,8 +20,8 @@ fn main(): int {
         ret 2
     }
     // Reallocation may move the buffer. Use a fresh view, not `values`.
-    let grown: IntArr.t = IntArr.from(@cast(int, grown_raw.adr), new_len)
-    let tail: IntArr.t = IntArr.slice(grown, old_len, new_len)
+    let grown: IntArr = IntArr.from(@cast(int, grown_raw.adr), new_len)
+    let tail: IntArr = IntArr.slice(grown, old_len, new_len)
     IntArr.fill(tail, -1)
 
     ref zeroed: byt = mem.alloc_zeroed(new_len, @size(int))
@@ -29,13 +29,13 @@ fn main(): int {
         mem.free(grown_raw)
         ret 3
     }
-    let heap_copy: IntArr.t = IntArr.from(@cast(int, zeroed.adr), new_len)
+    let heap_copy: IntArr = IntArr.from(@cast(int, zeroed.adr), new_len)
     let result: int = 0
     for i: ulng in 0..new_len {
         if heap_copy.(i) != 0 { result = 4 }
     }
 
-    let stack_copy: IntArr.t = IntArr.from(@stack(int, new_len), new_len)
+    let stack_copy: IntArr = IntArr.from(@stack(int, new_len), new_len)
     IntArr.copy_from(stack_copy, grown)
     IntArr.copy_from(heap_copy, stack_copy)
     for i: ulng in 0..new_len {

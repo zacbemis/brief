@@ -102,20 +102,20 @@ fn indexes_by_string_keys_and_prefers_positional_fields_for_numeric_shorthand() 
 use std.Str
 
 mod Map(K: Any, T: Any): @Index(K, T) {
-    type t[key: K, value: T]
-    fn @index(self: t, key: K): T { self.value }
+    type Map[key: K, value: T]
+    fn @index(self: Map, key: K): T { self.value }
 }
 
 mod Record: @Index(ulng, int) {
-    type t[int, value: int]
-    fn @index(self: t, key: ulng): int { self.value + @convert(int, key) }
+    type Record[int, value: int]
+    fn @index(self: Record, key: ulng): int { self.value + @convert(int, key) }
 }
 
-fn make(): Record { Record.t[1, 42] }
+fn make(): Record { Record[1, 42] }
 
 fn main(): int {
     let key: Str = "hello"
-    let m: Map(Str, int) = Map(Str, int).t[key, 42]
+    let m: Map(Str, int) = Map(Str, int)[key, 42]
     if m.("hello") != 42 || m.(key) != 42 { ret 1 }
     let r: Record = make()
     r.0 = 7

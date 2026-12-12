@@ -8,14 +8,14 @@ fn checks_valid_parameterized_modules_aliases_and_builtins() {
     let program = compile(
         r#"
 mod Vec(T: Any) {
-    type t [
+    type Vec [
         ref data: T
         len: ulng
         capacity: ulng
     ]
 
-    fn empty(): t {
-        t[null, 0, 0]
+    fn empty(): Vec {
+        Vec[null, 0, 0]
     }
 
     fn elem_size(): ulng {
@@ -28,30 +28,30 @@ mod Vec(T: Any) {
 }
 
 mod Box(T: Any) {
-    type t [
+    type Box [
         value: T
     ]
 
-    fn wrap(v: T): t {
-        t[v]
+    fn wrap(v: T): Box {
+        Box[v]
     }
 }
 
 mod Node(T: Any) {
-    type t [
+    type Node [
         value: T
-        ref next: Node(T).t
+        ref next: Node(T)
     ]
 }
 
 mod Geo {
     mod Point {
-        type t [ x: int, y: int ]
+        type Point [ x: int, y: int ]
     }
 }
 mod Outer(T: Any) {
     mod Inner(U: Any) {
-        type t [ x: T, y: U ]
+        type Inner [ x: T, y: U ]
     }
 }
 
@@ -62,7 +62,7 @@ use Geo.Point
 use Box(Outer(int).Inner(lng)) as BoxedInner
 
 fn make_point(a: int): Point {
-    Point.t[a, a]
+    Point[a, a]
 }
 
 fn main(): int {
@@ -71,14 +71,14 @@ fn main(): int {
     let boxed: BoxedPoint = BoxedPoint.wrap(make_point(1))
     let qualified: Geo.Point = boxed.value
     let nested: Vec(Box(int)) = Vec(Box(int)).empty()
-    let inner: Outer(int).Inner(lng) = Outer(int).Inner(lng).t[1, 2]
+    let inner: Outer(int).Inner(lng) = Outer(int).Inner(lng)[1, 2]
     let boxed_inner: BoxedInner = BoxedInner.wrap(inner)
-    let empty_box: Box([]).t = Box([]).wrap([])
-    let n: Node(int).t = Node(int).t[1, null]
+    let empty_box: Box([]) = Box([]).wrap([])
+    let n: Node(int) = Node(int)[1, null]
     let x: int = 5
     // Value call inside @size must not be confused with parameterized module instantiation.
-    let s: ulng = @size(make_point(x).x) + @size(Vec(int)) + @align(Vec(int).t)
-        + @size(Point) + @align(Geo.Point) + @size(Outer(int).Inner(lng)) + @size(Outer(int).Inner(lng).t)
+    let s: ulng = @size(make_point(x).x) + @size(Vec(int)) + @align(Vec(int))
+        + @size(Point) + @align(Geo.Point) + @size(Outer(int).Inner(lng)) + @align(BoxedInner)
     let _u: [] = empty_box.value
     @convert(int, b.len + Vec(int).elem_size() + Vec(int).elem_align() + s) + n.value
 }
@@ -86,6 +86,32 @@ fn main(): int {
     )
     .unwrap();
     assert!(program.functions.len() >= 4);
+}
+
+#[test]
+fn same_named_type_keeps_the_module_available_inside_its_body() {
+    compile(
+        r#"
+mod Box(T: Any) {
+    type Box [value: T]
+    type t [other: int]
+    mod IntBox = Box(int)
+
+    fn make(x: T): Box { Box[x] }
+    fn copy(x: Box): Box { Box.make(x.value) }
+    fn number(x: int): IntBox { Box(int)[x] }
+}
+use Box as Wrapper
+mod Bytes = Wrapper(byt)
+fn main(): int {
+    let b: Bytes = Wrapper(byt)[1]
+    let other: Bytes.t = Bytes.t[2]
+    let n: Box(int) = Bytes.number(other.other)
+    n.value + @convert(int, Bytes.copy(b).value)
+}
+"#,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -125,6 +151,16 @@ fn rejects_parameterized_module_arity_and_type_arg_errors() {
             "type_args_on_primitive",
             "fn main(): int { let x: int(byt) = 1\n x }",
             "primitive type `int` does not take type arguments",
+        ),
+        (
+            "ordinary_t_does_not_bind_the_module_name",
+            "mod Vec(T: Any) { type t [x: T] }\nfn main(): int { let v: Vec(int) = Vec(int).t[1]\n 0 }",
+            "`Vec(int)` is a module, not a type",
+        ),
+        (
+            "same_named_parameter_is_not_a_type_declaration",
+            "mod A(A: Any) {}\nfn main(): int { let x: A(int) = 1\n 0 }",
+            "`A(int)` is a module, not a type",
         ),
         (
             "param_module_as_type",

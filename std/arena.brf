@@ -9,17 +9,17 @@ mod std {
         ]
 
         // `used` is the next free offset in `head`; it is meaningless while `head` is null.
-        type t [
+        type Arena [
             priv ref head: chunk
             priv used: ulng
         ]
 
-        fn new(): t {
-            t[null, 0]
+        fn new(): Arena {
+            Arena[null, 0]
         }
 
-        fn with_capacity(capacity: ulng): t {
-            let arena: t = new()
+        fn with_capacity(capacity: ulng): Arena {
+            let arena: Arena = new()
             if capacity > 0 {
                 if capacity > @max(ulng) - @size(chunk) {
                     @trap()
@@ -30,7 +30,7 @@ mod std {
             arena
         }
 
-        fn alloc(ref self: t, size: ulng, align: ulng): ref byt {
+        fn alloc(ref self: Arena, size: ulng, align: ulng): ref byt {
             if !memory.layout.is_power_of_two(align) {
                 @trap()
             }
@@ -49,7 +49,7 @@ mod std {
             @cast(byt, self.head.adr) + start
         }
 
-        fn alloc_zeroed(ref self: t, size: ulng, align: ulng): ref byt {
+        fn alloc_zeroed(ref self: Arena, size: ulng, align: ulng): ref byt {
             ref raw: byt = alloc(self, size, align)
             for i: ulng in 0..size {
                 ref slot: byt = raw.adr + i
@@ -58,11 +58,11 @@ mod std {
             raw
         }
 
-        fn create(T: type)(ref self: t): ref T {
+        fn create(T: type)(ref self: Arena): ref T {
             @cast(T, alloc(self, @size(T), @align(T)).adr)
         }
 
-        fn alloc_array(T: type)(ref self: t, count: ulng): Arr(T) {
+        fn alloc_array(T: type)(ref self: Arena, count: ulng): Arr(T) {
             if count == 0 {
                 ret Arr(T).empty()
             }
@@ -75,7 +75,7 @@ mod std {
 
         // Keeps the newest (largest) chunk for reuse and releases the rest.
         // Every reference previously handed out by the arena becomes invalid.
-        fn reset(ref self: t) {
+        fn reset(ref self: Arena) {
             if self.head.adr == null {
                 ret
             }
@@ -84,7 +84,7 @@ mod std {
             self.used = @size(chunk)
         }
 
-        fn free(ref self: t) {
+        fn free(ref self: Arena) {
             free_chunks(self.head)
             self.head.adr = null
             self.used = 0
@@ -100,7 +100,7 @@ mod std {
         }
 
         // Pushes a chunk that fits `size` bytes at `align` and returns their offset.
-        priv fn add_chunk(ref self: t, size: ulng, align: ulng): ulng {
+        priv fn add_chunk(ref self: Arena, size: ulng, align: ulng): ulng {
             // Matches malloc's alignment; larger requests get a chunk aligned to match.
             let chunk_align: ulng = 16
             if align > chunk_align {
@@ -127,7 +127,7 @@ mod std {
             start
         }
 
-        priv fn push_chunk(ref self: t, size: ulng, align: ulng) {
+        priv fn push_chunk(ref self: Arena, size: ulng, align: ulng) {
             ref raw: byt = memory.alloc_aligned(size, align)
             if raw.adr == null {
                 @trap()

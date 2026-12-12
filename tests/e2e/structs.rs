@@ -522,17 +522,17 @@ use std.Str
 use std.Vec
 
 mod Account {
-    type t [
+    type Account [
         const id: int
         const owner: Str
         balance: lng
     ]
 
-    fn new(id: int, owner: Str, balance: lng): t {
-        t[id, owner, balance]
+    fn new(id: int, owner: Str, balance: lng): Account {
+        Account[id, owner, balance]
     }
 
-    fn deposit(ref self: t, amount: lng) {
+    fn deposit(ref self: Account, amount: lng) {
         self.balance += amount
     }
 }
@@ -548,12 +548,12 @@ type Node [
 ]
 
 mod Box(T: Any) {
-    type t [
+    type Box [
         const value: T
     ]
 
-    fn new(v: T): t { t[v] }
-    fn get(self: t): T { self.value }
+    fn new(v: T): Box { Box[v] }
+    fn get(self: Box): T { self.value }
 }
 
 fn main(): int {

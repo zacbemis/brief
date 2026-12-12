@@ -2,13 +2,13 @@ use super::{check_err, compile};
 
 const BANK: &str = "
 mod Bank {
-    type t [
+    type Bank [
         id: int
         priv balance: lng
     ]
     priv type Ledger [count: int]
     priv mod Audit {
-        fn check(account: t): bln { account.balance >= 0 }
+        fn check(account: Bank): bln { account.balance >= 0 }
         priv fn secret(): int { 7 }
         fn reveal(): int { secret() }
     }
@@ -16,20 +16,20 @@ mod Bank {
     priv mod Hidden = Shown
     priv extern fn abs(x: int): int
 
-    fn open(id: int): t { t[id, 0] }
-    fn deposit(ref self: t, amount: lng) {
+    fn open(id: int): Bank { Bank[id, 0] }
+    fn deposit(ref self: Bank, amount: lng) {
         self.balance += amount
         if !Audit.check(self) { @trap() }
     }
-    fn balance(self: t): lng { self.balance }
-    priv fn fee(self: t): lng { 1 }
+    fn balance(self: Bank): lng { self.balance }
+    priv fn fee(self: Bank): lng { 1 }
     fn ledger(): int {
         let ledger: Ledger = Ledger[Audit.reveal() + Hidden.f() + abs(-1)]
         ledger.count
     }
 
     mod Child {
-        fn peek(account: t): lng { account.balance + account.fee() + fee(account) }
+        fn peek(account: Bank): lng { account.balance + account.fee() + fee(account) }
     }
 }
 ";
@@ -42,7 +42,7 @@ fn with_bank(main: &str) -> String {
 fn private_items_are_visible_inside_their_module_and_nested_modules() {
     compile(&with_bank(
         "
-    let account: Bank.t = Bank.open(1)
+    let account: Bank = Bank.open(1)
     account.deposit(41)
     @convert(int, account.balance() + Bank.Child.peek(account)) + Bank.ledger() + account.id
 ",
@@ -55,15 +55,15 @@ fn rejects_access_to_private_items_from_outside_their_module() {
     for (main, expected) in [
         (
             "@convert(int, Bank.open(1).balance)",
-            "field `balance` of `Bank.t` is private",
+            "field `balance` of `Bank` is private",
         ),
         (
-            "let account: Bank.t = Bank.open(1)\n account.balance = 5\n 0",
-            "field `balance` of `Bank.t` is private",
+            "let account: Bank = Bank.open(1)\n account.balance = 5\n 0",
+            "field `balance` of `Bank` is private",
         ),
         (
-            "let account: Bank.t = Bank.t[1, 2]\n 0",
-            "cannot construct `Bank.t` here because field `balance` is private",
+            "let account: Bank = Bank[1, 2]\n 0",
+            "cannot construct `Bank` here because field `balance` is private",
         ),
         (
             "@convert(int, Bank.fee(Bank.open(1)))",
@@ -107,12 +107,12 @@ fn parameterized_module_instances_share_private_access() {
     compile(
         "
 mod Box(T: Any) {
-    type t [priv value: T, priv T]
-    fn make(value: T): t { t[value, value] }
-    fn get(self: t): T { self.1 }
-    priv fn helper(self: t): T { self.value }
+    type Box [priv value: T, priv T]
+    fn make(value: T): Box { Box[value, value] }
+    fn get(self: Box): T { self.1 }
+    priv fn helper(self: Box): T { self.value }
     fn cross(): int { Box(int).make(5).helper() }
-    fn other(boxed: Box(lng).t): lng { boxed.value }
+    fn other(boxed: Box(lng)): lng { boxed.value }
 }
 fn main(): int {
     let boxed: Box(int) = Box(int).make(3)
@@ -125,17 +125,17 @@ fn main(): int {
     for (main, expected) in [
         (
             "Box(int).make(1).value",
-            "field `value` of `Box(int).t` is private",
+            "field `value` of `Box(int)` is private",
         ),
-        ("Box(int).make(1).1", "field `1` of `Box(int).t` is private"),
+        ("Box(int).make(1).1", "field `1` of `Box(int)` is private"),
         ("Box(int).make(1).helper()", "`Box(int).helper` is private"),
     ] {
         let error = check_err(&format!(
             "
 mod Box(T: Any) {{
-    type t [priv value: T, priv T]
-    fn make(value: T): t {{ t[value, value] }}
-    priv fn helper(self: t): T {{ self.value }}
+    type Box [priv value: T, priv T]
+    fn make(value: T): Box {{ Box[value, value] }}
+    priv fn helper(self: Box): T {{ self.value }}
 }}
 fn main(): int {{ {main} }}
 "
@@ -149,8 +149,8 @@ fn private_module_type_cannot_be_named_through_its_module() {
     let error = check_err(
         "
 mod Counter {
-    priv type t [count: int]
-    fn new(): t { t[0] }
+    priv type Counter [count: int]
+    fn new(): Counter { Counter[0] }
 }
 fn main(): int {
     let counter: Counter = Counter.new()
@@ -158,7 +158,7 @@ fn main(): int {
 }
 ",
     );
-    assert!(error.contains("`Counter.t` is private"), "{error}");
+    assert!(error.contains("`Counter` is private"), "{error}");
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn rejects_misplaced_or_inconsistent_priv() {
             "`priv` has no effect at the top level",
         ),
         (
-            "mod M { type t [value: int]\n priv fn @eq(self: t, other: t): bln { true } }\nfn main(): int { 0 }",
+            "mod M { type M [value: int]\n priv fn @eq(self: M, other: M): bln { true } }\nfn main(): int { 0 }",
             "contract functions cannot be `priv`",
         ),
     ] {

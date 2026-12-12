@@ -26,8 +26,12 @@ fn validates_contract_names_arity_and_required_type() {
             "duplicate contract `@Eq` on module `M`",
         ),
         (
+            "mod M: @Eq { type t [x: int] }",
+            "module `M` declaring contract `@Eq` must define `type M`",
+        ),
+        (
             "mod M: @Eq {}",
-            "module `M` declaring contract `@Eq` must define `type t`",
+            "module `M` declaring contract `@Eq` must define `type M`",
         ),
         ("mod M(T: Any): @Foo {}", "unknown contract `@Foo`"),
         (
@@ -40,10 +44,10 @@ fn validates_contract_names_arity_and_required_type() {
         ),
         (
             "mod M(T: Any): @Ord {}",
-            "module `M` declaring contract `@Ord` must define `type t`",
+            "module `M` declaring contract `@Ord` must define `type M`",
         ),
         (
-            "mod M: @Sequence([]) { type t[x: int] }",
+            "mod M: @Sequence([]) { type M[x: int] }",
             "cannot use zero-sized element type `[]`",
         ),
         (
@@ -51,27 +55,27 @@ fn validates_contract_names_arity_and_required_type() {
             "contract function `@eq` must be defined inside a module",
         ),
         (
-            "mod M: @Eq { type t[x: int]\n fn @bogus() {} }",
+            "mod M: @Eq { type M[x: int]\n fn @bogus() {} }",
             "unknown contract function `@bogus`",
         ),
         (
-            "mod M(T: Any): @Eq { type t[x: T]\n fn @bogus() {} }",
+            "mod M(T: Any): @Eq { type M[x: T]\n fn @bogus() {} }",
             "unknown contract function `@bogus`",
         ),
         (
-            "mod M: @Eq { type t[x: int]\n fn @eq(a: t, b: t): bln { true }\n fn @eq(a: t, b: t): bln { false } }",
+            "mod M: @Eq { type M[x: int]\n fn @eq(a: M, b: M): bln { true }\n fn @eq(a: M, b: M): bln { false } }",
             "duplicate contract function `@eq` in module `M`",
         ),
         (
-            "mod M(T: Any): @Eq { type t[x: T]\n fn @eq(a: t, b: t): bln { true }\n fn @eq(a: t, b: t): bln { false } }",
+            "mod M(T: Any): @Eq { type M[x: T]\n fn @eq(a: M, b: M): bln { true }\n fn @eq(a: M, b: M): bln { false } }",
             "duplicate contract function `@eq` in module `M`",
         ),
         (
-            "mod M { type t[x: int]\n fn @eq(a: t, b: t): bln { true } }",
+            "mod M { type M[x: int]\n fn @eq(a: M, b: M): bln { true } }",
             "contract function `@eq` requires module `M` to declare `@Eq`",
         ),
         (
-            "mod M(T: Any) { type t[x: T]\n fn @ord(a: t, b: t): int { 0 } }",
+            "mod M(T: Any) { type M[x: T]\n fn @ord(a: M, b: M): int { 0 } }",
             "contract function `@ord` requires module `M` to declare `@Ord`",
         ),
     ] {
@@ -86,17 +90,17 @@ fn validates_required_signatures_even_without_operator_use() {
         (
             "Sequence(int)",
             "@sequence",
-            "fn @sequence(ref data: byt, len: ulng): t { t[0] }",
+            "fn @sequence(ref data: byt, len: ulng): M { M[0] }",
         ),
         (
             "StrLiteral",
             "@str_literal",
-            "fn @str_literal(ref data: byt, len: int): t { t[len] }",
+            "fn @str_literal(ref data: byt, len: int): M { M[len] }",
         ),
         (
             "Index(int, int)",
             "@index",
-            "fn @index(self: t, key: ulng): int { self.val }",
+            "fn @index(self: M, key: ulng): int { self.val }",
         ),
         (
             "Index(int, int)",
@@ -106,37 +110,37 @@ fn validates_required_signatures_even_without_operator_use() {
         (
             "Index(int, int)",
             "@index",
-            "fn @index(ref self: t, key: int): chr { 'a' }",
+            "fn @index(ref self: M, key: int): chr { 'a' }",
         ),
-        ("Eq", "@eq", "fn @eq(ref self: t, other: t): bln { true }"),
-        ("Ord", "@ord", "fn @ord(self: t, other: t): ulng { 0 }"),
-        ("Hash", "@hash", "fn @hash(self: t): int { 0 }"),
+        ("Eq", "@eq", "fn @eq(ref self: M, other: M): bln { true }"),
+        ("Ord", "@ord", "fn @ord(self: M, other: M): ulng { 0 }"),
+        ("Hash", "@hash", "fn @hash(self: M): int { 0 }"),
         (
             "Hash",
             "@hash",
-            "fn @hash(self: t, seed: ulng): ulng { seed }",
+            "fn @hash(self: M, seed: ulng): ulng { seed }",
         ),
     ] {
         let name = contract.split('(').next().unwrap();
         // `@Hash` also requires `@Eq`; supply it so only the hash signature is under test.
         let (contract, eq_impl) = if name == "Hash" {
-            ("Eq & @Hash", "fn @eq(self: t, other: t): bln { true }")
+            ("Eq & @Hash", "fn @eq(self: M, other: M): bln { true }")
         } else {
             (contract, "")
         };
         for impl_ in ["", wrong] {
             let err = check_err(&format!(
-                "mod M: @{contract} {{ type t[val: int]\n {eq_impl}\n {impl_} }}\nfn main(): int {{ 0 }}"
+                "mod M: @{contract} {{ type M[val: int]\n {eq_impl}\n {impl_} }}\nfn main(): int {{ 0 }}"
             ));
             let expected = format!("module `M` contract `@{name}` requires `fn {function}(");
             assert!(err.contains(&expected), "{err}");
         }
     }
 
-    let template = "mod M(T: Any): @Index(ulng, T) { type t[x: int] }";
+    let template = "mod M(T: Any): @Index(ulng, T) { type M[x: int] }";
     compile(&format!("{template}\nfn main(): int {{ 0 }}")).unwrap();
     for main in [
-        "fn main(): int { let m: M(int) = M(int).t[0]\n 0 }",
+        "fn main(): int { let m: M(int) = M(int)[0]\n 0 }",
         "fn invalid(m: M(int)) {}\nfn main(): int { 0 }",
         "type Container[x: M(int)]\nfn main(): int { 0 }",
     ] {
@@ -153,12 +157,12 @@ fn resolves_merged_contracts_in_the_declaration_files_scope() {
     let mut files = SourceMap::new();
     files.add_file(
         "a.brf",
-        "use Keys.K\nmod M: @Index(K, int) {}\nmod Keys { mod K { type t[n: int] } }",
+        "use Keys.K\nmod M: @Index(K, int) {}\nmod Keys { mod K { type K[n: int] } }",
     );
     files.add_file(
         "b.brf",
-        "mod M {\n type t[x: int]\n fn @index(self: t, key: Keys.K): int { key.n + self.x }\n}\n\
-         fn main(): int { let m: M = M.t[1]\n m.(Keys.K.t[41]) }",
+        "mod M {\n type M[x: int]\n fn @index(self: M, key: Keys.K): int { key.n + self.x }\n}\n\
+         fn main(): int { let m: M = M[1]\n m.(Keys.K[41]) }",
     );
     check_sources(&files).unwrap();
 
@@ -175,25 +179,25 @@ fn contract_functions_do_not_collide_with_ordinary_names_or_type_params() {
     compile(
         r#"
 mod M(T: Any): @Sequence(T) & @Index(ulng, T) & @Eq & @Ord {
-    type t[x: T]
+    type M[x: T]
     fn sequence(): int { 1 }
     fn index(): int { 2 }
     fn eq(): int { 3 }
     fn ord(): int { 4 }
-    fn @sequence(ref data: T, length: ulng): t { t[data] }
-    fn @index(self: t, key: ulng): T { self.x }
-    fn @eq(self: t, other: t): bln { true }
-    fn @ord(self: t, other: t): int { 0 }
+    fn @sequence(ref data: T, length: ulng): M { M[data] }
+    fn @index(self: M, key: ulng): T { self.x }
+    fn @eq(self: M, other: M): bln { true }
+    fn @ord(self: M, other: M): int { 0 }
 }
 
 mod ParamName(index: Any): @Index(ulng, index) {
-    type t[x: index]
-    fn @index(self: t, key: ulng): index { self.x }
+    type ParamName[x: index]
+    fn @index(self: ParamName, key: ulng): index { self.x }
 }
 
 fn main(): int {
     let m: M(int) = [10]
-    let p: ParamName(int) = ParamName(int).t[5]
+    let p: ParamName(int) = ParamName(int)[5]
     if m == [20] && !(m < [20]) {
         m.(0) + p.(0) + M(int).sequence() + M(int).index() + M(int).eq() + M(int).ord()
     } else {
@@ -209,12 +213,12 @@ fn main(): int {
 fn function_names_alone_do_not_enable_contract_syntax() {
     let module = r#"
 mod M {
-    type t[x: int]
-    fn sequence(ref data: int, len: ulng): t { t[42] }
-    fn str_literal(ref data: byt, len: ulng): t { t[42] }
-    fn eq(self: t, other: t): bln { true }
-    fn ord(self: t, other: t): int { 0 }
-    fn index(self: t, key: ulng): int { self.x }
+    type M[x: int]
+    fn sequence(ref data: int, len: ulng): M { M[42] }
+    fn str_literal(ref data: byt, len: ulng): M { M[42] }
+    fn eq(self: M, other: M): bln { true }
+    fn ord(self: M, other: M): int { 0 }
+    fn index(self: M, key: ulng): int { self.x }
 }
 "#;
     for (expr, expected) in [
@@ -222,18 +226,18 @@ mod M {
             "let x: M = [1]",
             "cannot be constructed from a list literal",
         ),
-        ("let x: M = []", "expected `M.t`, found `[]`"),
+        ("let x: M = []", "expected `M`, found `[]`"),
         (
             "let x: M = \"x\"",
             "cannot be constructed from a string literal",
         ),
-        ("m == m", "cannot compare values of type `M.t`"),
-        ("m < m", "cannot order values of type `M.t`"),
-        ("m.(0)", "type `M.t` does not implement `@Index`"),
-        ("m.0", "field `0` on type `M.t` is named `x`"),
+        ("m == m", "cannot compare values of type `M`"),
+        ("m < m", "cannot order values of type `M`"),
+        ("m.(0)", "type `M` does not implement `@Index`"),
+        ("m.0", "field `0` on type `M` is named `x`"),
     ] {
         let err = check_err(&format!(
-            "{module}\nfn main(): int {{ let m: M = M.t[0]\n{expr}\n0 }}"
+            "{module}\nfn main(): int {{ let m: M = M[0]\n{expr}\n0 }}"
         ));
         assert!(err.contains(expected), "{expr}: {err}");
     }
@@ -243,14 +247,14 @@ mod M {
 fn index_checks_access_mode_receiver_and_key() {
     let library = format!(
         "{STR}\n\
-         mod Arr: @Index(ulng, int) {{ type t[ref data: int]\n fn @index(ref self: t, key: ulng): ref int {{ self.data.adr + key }} }}\n\
-         mod Map: @Index(std.Str, int) {{ type t[x: int]\n fn @index(self: t, key: std.Str): int {{ self.x }} }}\n\
-         fn make(): Arr {{ Arr.t[null] }}"
+         mod Arr: @Index(ulng, int) {{ type Arr[ref data: int]\n fn @index(ref self: Arr, key: ulng): ref int {{ self.data.adr + key }} }}\n\
+         mod Map: @Index(std.Str, int) {{ type Map[x: int]\n fn @index(self: Map, key: std.Str): int {{ self.x }} }}\n\
+         fn make(): Arr {{ Arr[null] }}"
     );
     let vars = r#"
     let a: Arr = make()
     let s: std.Str = "hi"
-    let m: Map = Map.t[1]
+    let m: Map = Map[1]
 "#;
     for (body, expected) in [
         ("s.(0) = 'a'", "invalid assignment target"),
@@ -265,7 +269,7 @@ fn index_checks_access_mode_receiver_and_key() {
         ("make().(0)", "cannot create reference to temporary value"),
         ("make().0", "cannot create reference to temporary value"),
         ("a.(true)", "expected `ulng`, found `bln`"),
-        ("m.0", "expected `std.Str.t`, found `int`"),
+        ("m.0", "expected `std.Str`, found `int`"),
     ] {
         let err = check_err(&format!(
             "{library}\nfn main(): int {{ {vars}\n{body}\n0 }}"
@@ -278,10 +282,10 @@ fn index_checks_access_mode_receiver_and_key() {
 fn comparisons_infer_literals_on_either_side() {
     let extra = r#"
 mod Bag: @Sequence(int) & @Eq & @Ord {
-    type t[len: ulng]
-    fn @sequence(ref data: int, length: ulng): t { t[length] }
-    fn @eq(self: t, other: t): bln { self.len == other.len }
-    fn @ord(self: t, other: t): int { @convert(int, self.len) - @convert(int, other.len) }
+    type Bag[len: ulng]
+    fn @sequence(ref data: int, length: ulng): Bag { Bag[length] }
+    fn @eq(self: Bag, other: Bag): bln { self.len == other.len }
+    fn @ord(self: Bag, other: Bag): int { @convert(int, self.len) - @convert(int, other.len) }
 }
 fn left_diverges_first(s: std.Str): int {
     for {
@@ -311,7 +315,7 @@ fn main(): int {
 #[test]
 fn hash_contract_requires_eq_and_feeds_the_hash_builtin() {
     let err = check_err(
-        "mod M: @Hash { type t [v: int]\n fn @hash(self: t): ulng { 0 } }\nfn main(): int { 0 }",
+        "mod M: @Hash { type M [v: int]\n fn @hash(self: M): ulng { 0 } }\nfn main(): int { 0 }",
     );
     assert!(
         err.contains("module `M` contract `@Hash` requires `@Eq` as well"),
@@ -321,12 +325,12 @@ fn hash_contract_requires_eq_and_feeds_the_hash_builtin() {
     compile(
         "
 mod Point: @Eq & @Hash {
-    type t [x: int, y: int]
-    fn @eq(self: t, other: t): bln { self.x == other.x && self.y == other.y }
-    fn @hash(self: t): ulng { @hash(self.x) * 31 + @hash(self.y) }
+    type Point [x: int, y: int]
+    fn @eq(self: Point, other: Point): bln { self.x == other.x && self.y == other.y }
+    fn @hash(self: Point): ulng { @hash(self.x) * 31 + @hash(self.y) }
 }
 fn main(): int {
-    if @hash(Point.t[1, 2]) == @hash(Point.t[1, 2]) { 0 } else { 1 }
+    if @hash(Point[1, 2]) == @hash(Point[1, 2]) { 0 } else { 1 }
 }
 ",
     )
@@ -339,16 +343,16 @@ fn type_parameter_bounds_are_checked_at_instantiation() {
 mod Keyed(K: @Hash, V: Any) { fn id(key: K): K { key } }
 mod Sorted(T: @Ord & @Eq) { fn lt(a: T, b: T): bln { a < b } }
 mod Tagged: @Eq & @Hash {
-    type t [tag: int]
-    fn @eq(self: t, other: t): bln { self.tag == other.tag }
-    fn @hash(self: t): ulng { @hash(self.tag) }
+    type Tagged [tag: int]
+    fn @eq(self: Tagged, other: Tagged): bln { self.tag == other.tag }
+    fn @hash(self: Tagged): ulng { @hash(self.tag) }
 }
 type Plain [v: int]
 ";
     compile(&format!(
         "{source}fn main(): int {{
     let a: int = Keyed(int, Plain).id(1)
-    let b: Tagged.t = Keyed(Tagged.t, dbl).id(Tagged.t[2])
+    let b: Tagged = Keyed(Tagged, dbl).id(Tagged[2])
     if Sorted(chr).lt('a', 'b') && Sorted(ulng).lt(1, 2) {{ a + b.tag }} else {{ 0 }}
 }}
 "
@@ -365,8 +369,8 @@ type Plain [v: int]
             "`Plain` does not satisfy `@Hash` required by type parameter `K` of `Keyed`",
         ),
         (
-            "if Sorted(Tagged.t).lt(Tagged.t[1], Tagged.t[2]) { 1 } else { 0 }",
-            "`Tagged.t` does not satisfy `@Ord` required by type parameter `T` of `Sorted`",
+            "if Sorted(Tagged).lt(Tagged[1], Tagged[2]) { 1 } else { 0 }",
+            "`Tagged` does not satisfy `@Ord` required by type parameter `T` of `Sorted`",
         ),
         (
             "if Sorted(bln).lt(true, false) { 1 } else { 0 }",

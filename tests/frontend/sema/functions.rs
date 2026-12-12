@@ -4,13 +4,13 @@ use super::{check_err, compile};
 fn generic_functions_share_specializations_and_erase_type_arguments() {
     let typed = compile(
         "
-mod Item { type t [value: int] }
+mod Item { type Item [value: int] }
 mod Alias = Item
 fn identity(T: type)(value: T): T { value }
 fn unused(T: type)(value: T): T { value }
 fn main(): int {
-    identity(Item)(Item.t[1])
-    identity(Alias.t)(Alias.t[2])
+    identity(Item)(Item[1])
+    identity(Alias)(Alias[2])
     identity([])([])
     identity(int)(42)
 }
@@ -26,7 +26,7 @@ fn main(): int {
     assert_eq!(
         instances,
         [
-            ("identity(Item.t)", 1),
+            ("identity(Item)", 1),
             ("identity([])", 1),
             ("identity(int)", 1)
         ]
@@ -96,7 +96,7 @@ fn rejects_invalid_parameter_groups_before_instantiation() {
 fn rejects_unbounded_type_expansion_in_generic_recursion() {
     let error = check_err(
         "
-mod Wrapper(T: Any) { type t [value: T] }
+mod Wrapper(T: Any) { type Wrapper [value: T] }
 fn grow(T: type)(): int { grow(Wrapper(T))() }
 fn main(): int { grow(int)() }
 ",

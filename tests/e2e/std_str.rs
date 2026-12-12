@@ -15,10 +15,10 @@ fn dispatches_to_a_user_defined_literal_constructor_without_the_stdlib() {
         "custom_string_literal",
         r#"
 mod Tagged: @StrLiteral {
-    type t [ first: byt, length_with_tag: ulng ]
+    type Tagged [ first: byt, length_with_tag: ulng ]
 
-    fn @str_literal(ref data: byt, length: ulng): t {
-        t[data, length + 1]
+    fn @str_literal(ref data: byt, length: ulng): Tagged {
+        Tagged[data, length + 1]
     }
 }
 

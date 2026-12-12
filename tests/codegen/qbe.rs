@@ -135,7 +135,7 @@ fn main(): int {
 ",
     );
     assert!(
-        qbe.contains("type :__brief_mty_3std_3Str_1t = { l, l }\n"),
+        qbe.contains("type :__brief_mty_3std_3Str = { l, l }\n"),
         "qbe:\n{qbe}"
     );
     assert!(
@@ -149,7 +149,7 @@ fn main(): int {
         "qbe:\n{qbe}"
     );
     assert!(
-        qbe.contains("function :__brief_mty_3std_3Str_1t $__brief_fn_mix(ub %p0, sh %p1, uh %p2, w %p3, l %p4, l %p5, s %p6, d %p7, :__brief_mty_3std_3Str_1t %p8)"),
+        qbe.contains("function :__brief_mty_3std_3Str $__brief_fn_mix(ub %p0, sh %p1, uh %p2, w %p3, l %p4, l %p5, s %p6, d %p7, :__brief_mty_3std_3Str %p8)"),
         "qbe:\n{qbe}"
     );
     assert!(qbe.contains("extub"), "qbe:\n{qbe}");
@@ -184,7 +184,7 @@ fn main(): int {
     );
     // `let s: Str = "..."` + tail `s` should need only a single `%l0` slot in `str0`.
     let str0_fn = qbe
-        .split("function :__brief_mty_3std_3Str_1t $__brief_fn_str0()")
+        .split("function :__brief_mty_3std_3Str $__brief_fn_str0()")
         .nth(1)
         .unwrap()
         .split("\n}\n")
@@ -226,13 +226,13 @@ fn main(): int {
     // `std.Str`, `Point`, and `Rect` are emitted in dependency order;
     // zero-sized `Empty` and `u: []` omitted from QBE aggregate definitions.
     let str_pos = qbe
-        .find("type :__brief_mty_3std_3Str_1t = { l, l }\n")
+        .find("type :__brief_mty_3std_3Str = { l, l }\n")
         .expect("Str type");
     let point_pos = qbe
         .find("type :__brief_ty_Point = { w, w }\n")
         .expect("Point type");
     let rect_pos = qbe
-        .find("type :__brief_ty_Rect = { :__brief_ty_Point, :__brief_ty_Point, :__brief_mty_3std_3Str_1t }\n")
+        .find("type :__brief_ty_Rect = { :__brief_ty_Point, :__brief_ty_Point, :__brief_mty_3std_3Str }\n")
         .expect("Rect type");
     assert!(str_pos < rect_pos && point_pos < rect_pos, "qbe:\n{qbe}");
     assert!(!qbe.contains(":__brief_ty_Empty"), "qbe:\n{qbe}");
@@ -630,7 +630,7 @@ mod Std {
         "qbe:\n{qbe}"
     );
     assert!(
-        qbe.contains("function :__brief_mty_3std_3Str_1t $__brief_mfn_3Std_2Io_8greeting()"),
+        qbe.contains("function :__brief_mty_3std_3Str $__brief_mfn_3Std_2Io_8greeting()"),
         "qbe:\n{qbe}"
     );
     // Identical string literal across files is interned once.
@@ -726,9 +726,7 @@ fn main(args: Arr(Str)): int {
     let qbe = brief::compile_sources_with_std_to_qbe(&mut sources).unwrap();
 
     assert!(
-        qbe.contains(
-            "function w $__brief_fn_main(:__brief_gty_std_2eArr_28std_2eStr_2et_29_2et %p0)"
-        ),
+        qbe.contains("function w $__brief_fn_main(:__brief_gty_std_2eArr_28std_2eStr_29 %p0)"),
         "qbe:\n{qbe}"
     );
     assert!(
@@ -736,7 +734,7 @@ fn main(args: Arr(Str)): int {
         "qbe:\n{qbe}"
     );
     assert!(
-        qbe.contains("call $__brief_fn_main(:__brief_gty_std_2eArr_28std_2eStr_2et_29_2et %args)"),
+        qbe.contains("call $__brief_fn_main(:__brief_gty_std_2eArr_28std_2eStr_29 %args)"),
         "qbe:\n{qbe}"
     );
 }

@@ -485,12 +485,12 @@ fn main(args: std.Arr(std.Str)): int {
         (
             "ref_arr_str_rejected",
             "use std.Arr\nuse std.Str\nfn main(ref args: Arr(Str)): int { 0 }",
-            "`main` parameter must have type `Arr(Str)`, got `ref std.Arr(std.Str.t).t`",
+            "`main` parameter must have type `Arr(Str)`, got `ref std.Arr(std.Str)`",
         ),
         (
             "arr_int_rejected",
             "use std.Arr\nfn main(args: Arr(int)): int { 0 }",
-            "`main` parameter must have type `Arr(Str)`, got `std.Arr(int).t`",
+            "`main` parameter must have type `Arr(Str)`, got `std.Arr(int)`",
         ),
         (
             "two_params_rejected",

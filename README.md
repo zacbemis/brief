@@ -41,24 +41,30 @@ usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std]
 use std.IO
 
 mod Point {
-    type t [
+    type Point [
         x: int
         y: int
     ]
 
-    fn scale(ref self: t, factor: int) {
+    fn scale(ref self: Point, factor: int) {
         self.x *= factor
         self.y *= factor
     }
 }
 
 fn main(): int {
-    let p: Point = Point.t[3, 4]
+    let p: Point = Point[3, 4]
     p.scale(2)
     IO.println("done")
     p.x + p.y
 }
 ```
+
+When a module declares a type with the same name, the module path also names
+that type. For example, `mod Arr(T: Any)` declares `type Arr`, so `Arr(int)`
+is the type in `let a: Arr(int) = Arr(int).empty()`. Inside the module, `Arr`
+refers to the current specialization. Module aliases work the same way. Other
+member types always use their own names, such as `Point.Bounds`.
 
 More examples live in [`docs/examples/`](docs/examples/).
 
@@ -86,11 +92,11 @@ parameterized module counts as the same module.
 
 ```text
 mod Counter {
-    type t [priv count: int]
+    type Counter [priv count: int]
 
-    fn new(): t { t[0] }
-    fn tick(ref self: t) { self.count += 1 }
-    fn get(self: t): int { self.count }
+    fn new(): Counter { Counter[0] }
+    fn tick(ref self: Counter) { self.count += 1 }
+    fn get(self: Counter): int { self.count }
 }
 ```
 
@@ -109,21 +115,21 @@ negative and most positive finite values.
 ### Hashing
 
 `@hash(value)` returns a well-mixed `ulng` for `byt`, `bln`, `chr`, and the
-integer types. A module makes its `t` hashable by declaring `@Eq & @Hash` and
-defining `fn @hash(self: t): ulng`; equal values must hash equally. Module type
+integer types. A module makes its same-named type hashable by declaring `@Eq & @Hash`
+and defining `@hash` as below; equal values must hash equally. Module type
 parameters can require these operations with bounds such as `K: @Hash` or
 `T: @Ord & @Eq`, which are checked when the module is instantiated.
 
 ```text
 mod Point: @Eq & @Hash {
-    type t [x: int, y: int]
+    type Point [x: int, y: int]
 
-    fn @eq(self: t, other: t): bln { self.x == other.x && self.y == other.y }
-    fn @hash(self: t): ulng { @hash(self.x) * 31 + @hash(self.y) }
+    fn @eq(self: Point, other: Point): bln { self.x == other.x && self.y == other.y }
+    fn @hash(self: Point): ulng { @hash(self.x) * 31 + @hash(self.y) }
 }
 
 fn main(): int {
-    let seen: std.Set(Point.t) = [Point.t[1, 2], Point.t[1, 2]]
+    let seen: std.Set(Point) = [Point[1, 2], Point[1, 2]]
     let ages: std.Map(std.Str, int) = std.Map(std.Str, int).new()
     ages.add("ann", 31)
     ages.("ann") += 1

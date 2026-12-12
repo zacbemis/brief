@@ -4,10 +4,12 @@ Standard library data structures (`Arr`, `Vec`, `Set`, `Map`, and later `Heap`, 
 
 ## Capability Layers
 
+In the signatures below, `t` is a placeholder for the collection's own name, e.g. `Arr` inside `mod Arr(T: Any)` or `Map` inside `mod Map(K: @Hash, V: Any)`. It is not a special identifier in Brief.
+
 Query operations take the collection by value (`self: t`); operations that change its header or allocation take `ref self: t`.
 
 ### Core (all collections)
-- `type t` — collection representation
+- A type with the same name as the module, e.g. `type Vec` — collection representation
 - `fn len(self: t): ulng` — number of stored elements
 - `fn is_empty(self: t): bln` — `len(self) == 0`
 
@@ -70,7 +72,7 @@ Traverse by index with `for i: ulng in 0..c.len()`. `Set` and `Map` keep element
 
 ## Compiler Contracts
 
-Modules opt into syntax on their `type t` with a contract list (`: @Sequence(T) & @Index(ulng, T)`)
+Modules opt into syntax on their same-named type with a contract list (`: @Sequence(T) & @Index(ulng, T)`)
 and dedicated `@`-prefixed contract functions (`fn @sequence`, `fn @str_literal`, `fn @index`,
 `fn @eq`, `fn @ord`, `fn @hash`), keeping ordinary method names separate from compiler hooks.
 

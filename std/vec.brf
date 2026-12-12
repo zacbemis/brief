@@ -1,16 +1,16 @@
 mod std {
     mod Vec(T: Any): @Sequence(T) & @Index(ulng, T) {
-        type t [
+        type Vec [
             ref data: T
             length: ulng
             capacity: ulng
         ]
 
-        fn new(): t {
-            t[null, 0, 0]
+        fn new(): Vec {
+            Vec[null, 0, 0]
         }
 
-        fn with_capacity(capacity: ulng): t {
+        fn with_capacity(capacity: ulng): Vec {
             if capacity == 0 {
                 ret new()
             }
@@ -18,17 +18,17 @@ mod std {
             if raw.adr == null {
                 @trap()
             }
-            t[@cast(T, raw.adr), 0, capacity]
+            Vec[@cast(T, raw.adr), 0, capacity]
         }
 
-        fn from(ref data: T, length: ulng): t {
+        fn from(ref data: T, length: ulng): Vec {
             if length == 0 {
                 ret new()
             }
             if data.adr == null {
                 @trap()
             }
-            let v: t = with_capacity(length)
+            let v: Vec = with_capacity(length)
             for i: ulng in 0..length {
                 ref src: T = data.adr + i
                 ref dst: T = v.data.adr + i
@@ -38,56 +38,56 @@ mod std {
             v
         }
 
-        fn @sequence(ref data: T, length: ulng): t {
+        fn @sequence(ref data: T, length: ulng): Vec {
             from(data, length)
         }
 
-        fn @index(self: t, index: ulng): ref T {
+        fn @index(self: Vec, index: ulng): ref T {
             if index >= self.length {
                 @trap()
             }
             self.data.adr + index
         }
 
-        fn len(self: t): ulng {
+        fn len(self: Vec): ulng {
             self.length
         }
 
-        fn cap(self: t): ulng {
+        fn cap(self: Vec): ulng {
             self.capacity
         }
 
-        fn is_empty(self: t): bln {
+        fn is_empty(self: Vec): bln {
             self.length == 0
         }
 
-        fn first(self: t): ref T {
+        fn first(self: Vec): ref T {
             self.0
         }
 
-        fn last(self: t): ref T {
+        fn last(self: Vec): ref T {
             if self.length == 0 {
                 @trap()
             }
             self.(self.length - 1)
         }
 
-        fn peek(self: t): ref T {
+        fn peek(self: Vec): ref T {
             last(self)
         }
 
-        fn values(self: t): Arr(T) {
+        fn values(self: Vec): Arr(T) {
             Arr(T).from(self.data, self.length)
         }
 
-        priv fn needed_capacity(self: t, additional: ulng): ulng {
+        priv fn needed_capacity(self: Vec, additional: ulng): ulng {
             if additional > @max(ulng) - self.length {
                 @trap()
             }
             self.length + additional
         }
 
-        priv fn reallocate(ref self: t, capacity: ulng) {
+        priv fn reallocate(ref self: Vec, capacity: ulng) {
             if capacity < self.length {
                 @trap()
             }
@@ -103,7 +103,7 @@ mod std {
             self.capacity = capacity
         }
 
-        fn reserve(ref self: t, additional: ulng) {
+        fn reserve(ref self: Vec, additional: ulng) {
             let needed: ulng = needed_capacity(self, additional)
             if needed <= self.capacity {
                 ret
@@ -122,21 +122,21 @@ mod std {
             reallocate(self, new_cap)
         }
 
-        fn reserve_exact(ref self: t, additional: ulng) {
+        fn reserve_exact(ref self: Vec, additional: ulng) {
             let needed: ulng = needed_capacity(self, additional)
             if needed > self.capacity {
                 reallocate(self, needed)
             }
         }
 
-        fn add(ref self: t, value: T) {
+        fn add(ref self: Vec, value: T) {
             reserve(self, 1)
             ref slot: T = self.data.adr + self.length
             slot = value
             self.length += 1
         }
 
-        fn take(ref self: t): T {
+        fn take(ref self: Vec): T {
             if self.length == 0 {
                 @trap()
             }
@@ -145,7 +145,7 @@ mod std {
             slot
         }
 
-        fn insert(ref self: t, index: ulng, value: T) {
+        fn insert(ref self: Vec, index: ulng, value: T) {
             if index > self.length {
                 @trap()
             }
@@ -161,7 +161,7 @@ mod std {
             self.length += 1
         }
 
-        fn remove(ref self: t, index: ulng): T {
+        fn remove(ref self: Vec, index: ulng): T {
             let value: T = self.(index)
             for i: ulng in index + 1..self.length {
                 self.(i - 1) = self.(i)
@@ -170,7 +170,7 @@ mod std {
             value
         }
 
-        fn swap_remove(ref self: t, index: ulng): T {
+        fn swap_remove(ref self: Vec, index: ulng): T {
             let value: T = self.(index)
             let last_index: ulng = self.length - 1
             if index != last_index {
@@ -180,7 +180,7 @@ mod std {
             value
         }
 
-        fn swap(self: t, a: ulng, b: ulng) {
+        fn swap(self: Vec, a: ulng, b: ulng) {
             if a >= self.length || b >= self.length {
                 @trap()
             }
@@ -192,7 +192,7 @@ mod std {
             self.(b) = tmp
         }
 
-        fn reverse(self: t) {
+        fn reverse(self: Vec) {
             if self.length < 2 {
                 ret
             }
@@ -205,23 +205,23 @@ mod std {
             }
         }
 
-        fn truncate(ref self: t, new_len: ulng) {
+        fn truncate(ref self: Vec, new_len: ulng) {
             if new_len < self.length {
                 self.length = new_len
             }
         }
 
-        fn clear(ref self: t) {
+        fn clear(ref self: Vec) {
             self.length = 0
         }
 
-        fn shrink_to_fit(ref self: t) {
+        fn shrink_to_fit(ref self: Vec) {
             if self.length != self.capacity {
                 reallocate(self, self.length)
             }
         }
 
-        fn add_all(ref dst: t, ref src: t) {
+        fn add_all(ref dst: Vec, ref src: Vec) {
             let count: ulng = src.length
             if count == 0 {
                 ret
@@ -236,13 +236,13 @@ mod std {
             dst.length = start + count
         }
 
-        fn clone(self: t): t {
-            let copy: t = with_capacity(self.length)
+        fn clone(self: Vec): Vec {
+            let copy: Vec = with_capacity(self.length)
             add_all(copy, self)
             copy
         }
 
-        fn free(ref self: t) {
+        fn free(ref self: Vec) {
             memory.free(@cast(byt, self.data.adr))
             self.data.adr = null
             self.length = 0

@@ -7,52 +7,52 @@ use std.Sys.LibC as C
 
 mod std {
     mod File {
-        type t [
+        type File [
             ref handle: byt
         ]
 
-        fn open(path: Str, mode: Str): t {
+        fn open(path: Str, mode: Str): File {
             if path.is_empty() || mode.is_empty() {
-                ret t[null]
+                ret File[null]
             }
             ref c_path: byt = CString.alloc(path)
             if c_path.adr == null {
-                ret t[null]
+                ret File[null]
             }
             ref c_mode: byt = CString.alloc(mode)
             if c_mode.adr == null {
                 memory.free(c_path)
-                ret t[null]
+                ret File[null]
             }
             ref handle: byt = C.fopen(c_path, c_mode)
             memory.free(c_path)
             memory.free(c_mode)
-            t[handle]
+            File[handle]
         }
 
-        fn is_open(ref self: t): bln {
+        fn is_open(ref self: File): bln {
             self.handle.adr != null
         }
 
-        fn read(ref self: t, buffer: Arr(byt)): ulng {
+        fn read(ref self: File, buffer: Arr(byt)): ulng {
             if self.handle.adr == null || buffer.length == 0 || buffer.data.adr == null {
                 ret 0
             }
             C.fread(buffer.data, 1, buffer.length, self.handle)
         }
 
-        fn write(ref self: t, buffer: Arr(byt)): ulng {
+        fn write(ref self: File, buffer: Arr(byt)): ulng {
             if self.handle.adr == null || buffer.length == 0 || buffer.data.adr == null {
                 ret 0
             }
             C.fwrite(buffer.data, 1, buffer.length, self.handle)
         }
 
-        fn write_str(ref self: t, value: Str): ulng {
+        fn write_str(ref self: File, value: Str): ulng {
             write(self, Arr(byt).from(value.data, value.len()))
         }
 
-        fn read_all(ref self: t): Vec(byt) {
+        fn read_all(ref self: File): Vec(byt) {
             let out: Vec(byt) = Vec(byt).new()
             if self.handle.adr == null {
                 ret out
@@ -74,13 +74,13 @@ mod std {
             out
         }
 
-        fn flush(ref self: t) {
+        fn flush(ref self: File) {
             if self.handle.adr != null {
                 C.fflush(self.handle)
             }
         }
 
-        fn close(ref self: t) {
+        fn close(ref self: File) {
             if self.handle.adr != null {
                 C.fclose(self.handle)
                 self.handle.adr = null
