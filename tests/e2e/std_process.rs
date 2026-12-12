@@ -46,7 +46,7 @@ fn main(): int {
     if Process.run(["sh", "-c", "kill -9 $$"]) != 137 { ret 5 }
 
     // Invalid arguments return -1 without spawning.
-    if Process.run(Arr(Str.t).empty()) != -1 { ret 6 }
+    if Process.run(Arr(Str).empty()) != -1 { ret 6 }
     if Process.run([""]) != -1 { ret 7 }
     if Process.run(["tr\0ue"]) != -1 { ret 8 }
     if Process.run(["echo", "ok", "bad\0arg"]) != -1 { ret 9 }
@@ -81,8 +81,8 @@ use std.Str
 
 fn main(): int {
     IO.print("before:")
-    let full: Str.t = "xxsliced_argyy"
-    let sliced: Str.t = full.slice(2, 12)
+    let full: Str = "xxsliced_argyy"
+    let sliced: Str = full.slice(2, 12)
     let status: int = Process.run([
         "sh",
         "-c",

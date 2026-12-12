@@ -19,7 +19,7 @@ use std.Dbl
 
 mod std {
     mod Int {
-        fn parse(s: Str.t): int { 17 }
+        fn parse(s: Str): int { 17 }
     }
 }
 use std.Str
@@ -47,7 +47,7 @@ use std.Ulng
 use std.Usht
 use std.memory
 
-fn check_str(actual: Str.t, expected: Str.t): bln {
+fn check_str(actual: Str, expected: Str): bln {
     let ok: bln = actual == expected
     memory.free(actual.data)
     ok
@@ -56,13 +56,13 @@ fn check_str(actual: Str.t, expected: Str.t): bln {
 fn main(): int {
     // User-requested ergonomics: Int.parse + Int.to_str + IO.println
     let n: int = Int.parse("123")
-    let s: Str.t = Int.to_str(n)
+    let s: Str = Int.to_str(n)
     if n != 123 || s != "123" { ret 1 }
     IO.println(s)
     memory.free(s.data)
 
     // Non-NUL-terminated slices, signs, and leading zeros
-    let wrapped: Str.t = "xx-0042yy"
+    let wrapped: Str = "xx-0042yy"
     if Int.parse(wrapped.slice(2, 7)) != -42 { ret 2 }
     if Int.parse("+0") != 0 || Int.parse("-0") != 0 || Int.parse("+0099") != 99 { ret 3 }
     if Ulng.parse("+0007") != 7 { ret 4 }
@@ -90,8 +90,8 @@ fn main(): int {
     if !check_str(Ulng.to_str(@min(ulng)), "0") || !check_str(Ulng.to_str(@max(ulng)), "18446744073709551615") { ret 18 }
 
     // Multiple live formatted strings do not alias each other
-    let a: Str.t = Int.to_str(-1)
-    let b: Str.t = Int.to_str(42)
+    let a: Str = Int.to_str(-1)
+    let b: Str = Int.to_str(42)
     let indep: bln = a == "-1" && b == "42"
     memory.free(a.data)
     memory.free(b.data)
@@ -127,8 +127,8 @@ use std.Flt
 use std.Str
 use std.memory
 
-fn check_dbl(val: dbl, expected: Str.t): bln {
-    let s: Str.t = Dbl.to_str(val)
+fn check_dbl(val: dbl, expected: Str): bln {
+    let s: Str = Dbl.to_str(val)
     let text_ok: bln = s == expected
     let parsed: dbl = Dbl.parse(s)
     memory.free(s.data)
@@ -139,8 +139,8 @@ fn check_dbl(val: dbl, expected: Str.t): bln {
     text_ok && b1 == b2
 }
 
-fn check_flt(val: flt, expected: Str.t): bln {
-    let s: Str.t = Flt.to_str(val)
+fn check_flt(val: flt, expected: Str): bln {
+    let s: Str = Flt.to_str(val)
     let text_ok: bln = s == expected
     let parsed: flt = Flt.parse(s)
     memory.free(s.data)
@@ -151,7 +151,7 @@ fn check_flt(val: flt, expected: Str.t): bln {
     text_ok && b1 == b2
 }
 
-fn check_str(actual: Str.t, expected: Str.t): bln {
+fn check_str(actual: Str, expected: Str): bln {
     let ok: bln = actual == expected
     memory.free(actual.data)
     ok
@@ -221,7 +221,7 @@ fn main(): int {
     if !check_str(Flt.to_str(-one_f / zero_f), "-inf") { ret 29 }
 
     // Additional valid parse forms (leading dot, trailing dot, uppercase E, explicit +, slice, underflow)
-    let wrapped: Str.t = "[[+2.5E+2]]"
+    let wrapped: Str = "[[+2.5E+2]]"
     if Dbl.parse(wrapped.slice(2, 9)) != 250.0 { ret 30 }
     if Dbl.parse(".5") != 0.5 || Dbl.parse("5.") != 5.0 || Dbl.parse("1e-500") != 0.0 { ret 31 }
     let f_half: flt = 0.5

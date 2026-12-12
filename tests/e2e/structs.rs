@@ -181,7 +181,7 @@ type SBig[
     f: flt
     d: dbl
     c: chr
-    name: Str.t
+    name: Str
 ]
 
 fn fwd1(v: S1): S1 { v }
@@ -524,11 +524,11 @@ use std.Vec
 mod Account {
     type t [
         const id: int
-        const owner: Str.t
+        const owner: Str
         balance: lng
     ]
 
-    fn new(id: int, owner: Str.t, balance: lng): t {
+    fn new(id: int, owner: Str, balance: lng): t {
         t[id, owner, balance]
     }
 
@@ -558,7 +558,7 @@ mod Box(T: Any) {
 
 fn main(): int {
     // 1. Named `const` fields alongside mutable fields + `Str` by-value methods on `const` field.
-    let acc: Account.t = Account.new(7, \"Ada\", 100)
+    let acc: Account = Account.new(7, \"Ada\", 100)
     acc.deposit(50)
     if acc.id != 7 || acc.owner != \"Ada\" || acc.owner.len() != 3 || acc.balance != 150 { ret 1 }
 
@@ -567,11 +567,11 @@ fn main(): int {
     if acc.id != 8 || acc.owner != \"Grace\" || acc.balance != 200 { ret 2 }
 
     // 3. Storing structs with `const` fields in `Arr` and `Vec`.
-    let arr: Arr(Pair).t = [Pair[10, 1], Pair[20, 2]]
+    let arr: Arr(Pair) = [Pair[10, 1], Pair[20, 2]]
     arr.0.1 += 5
     if arr.0.0 != 10 || arr.0.1 != 6 || arr.1.0 != 20 { ret 3 }
 
-    let vec: Vec(Account.t).t = Vec(Account.t).new()
+    let vec: Vec(Account) = Vec(Account).new()
     vec.add(Account.new(1, \"A\", 10))
     vec.add(Account.new(2, \"B\", 20))
     vec.1.deposit(30)
@@ -584,7 +584,7 @@ fn main(): int {
     let n1: Node = Node[12, n2]
     if n1.next.adr == null || n2.next.adr != null || n1.value + n1.next.value != 42 { ret 5 }
 
-    let boxed: Box(Pair).t = Box(Pair).new(Pair[9, 4])
+    let boxed: Box(Pair) = Box(Pair).new(Pair[9, 4])
     let copy: Pair = boxed.get()
     copy.1 = 99
     if boxed.value.0 != 9 || boxed.value.1 != 4 || copy.1 != 99 { ret 6 }

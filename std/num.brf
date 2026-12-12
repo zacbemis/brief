@@ -7,7 +7,7 @@ mod std {
     priv mod num {
         // Base-10^9 unsigned big integer backed by a fixed limb buffer for exact float formatting.
         type BigInt [
-            limbs: Arr(ulng).t
+            limbs: Arr(ulng)
             len: ulng
         ]
 
@@ -15,7 +15,7 @@ mod std {
             b >= 48 && b <= 57
         }
 
-        fn parse_unsigned(s: Str.t, max_val: ulng): ulng {
+        fn parse_unsigned(s: Str, max_val: ulng): ulng {
             let len: ulng = s.len()
             if len == 0 {
                 @trap()
@@ -43,7 +43,7 @@ mod std {
             acc
         }
 
-        fn parse_signed(s: Str.t, max_pos: ulng, max_neg: ulng): lng {
+        fn parse_signed(s: Str, max_pos: ulng, max_neg: ulng): lng {
             let len: ulng = s.len()
             if len == 0 {
                 @trap()
@@ -86,7 +86,7 @@ mod std {
             -@convert(lng, acc)
         }
 
-        fn alloc_str_copy(ref src: Arr(byt).t, start: ulng, len: ulng): Str.t {
+        fn alloc_str_copy(ref src: Arr(byt), start: ulng, len: ulng): Str {
             ref buf: byt = memory.alloc(len)
             if buf.adr == null {
                 @trap()
@@ -98,9 +98,9 @@ mod std {
             Str.from(buf, len)
         }
 
-        fn format_uint_parts(neg: bln, value: ulng): Str.t {
+        fn format_uint_parts(neg: bln, value: ulng): Str {
             // Max ulng has 20 digits plus an optional '-'.
-            let tmp: Arr(byt).t = Arr(byt).from(@stack(byt, 21), 21)
+            let tmp: Arr(byt) = Arr(byt).from(@stack(byt, 21), 21)
             let pos: ulng = 21
             let n: ulng = value
             if n == 0 {
@@ -120,11 +120,11 @@ mod std {
             alloc_str_copy(tmp, pos, 21 - pos)
         }
 
-        fn format_unsigned(value: ulng): Str.t {
+        fn format_unsigned(value: ulng): Str {
             format_uint_parts(false, value)
         }
 
-        fn format_signed(value: lng): Str.t {
+        fn format_signed(value: lng): Str {
             if value < 0 {
                 let mag: ulng = if value == @min(lng) {
                     9223372036854775808
@@ -136,7 +136,7 @@ mod std {
             format_uint_parts(false, @convert(ulng, value))
         }
 
-        fn is_valid_float_str(s: Str.t): bln {
+        fn is_valid_float_str(s: Str): bln {
             let len: ulng = s.len()
             if len == 0 {
                 ret false
@@ -178,7 +178,7 @@ mod std {
             i == len
         }
 
-        fn to_cstr(s: Str.t): ref byt {
+        fn to_cstr(s: Str): ref byt {
             let len: ulng = s.len()
             if len == @max(ulng) {
                 @trap()
@@ -196,7 +196,7 @@ mod std {
             buf
         }
 
-        fn parse_dbl(s: Str.t): dbl {
+        fn parse_dbl(s: Str): dbl {
             if !is_valid_float_str(s) {
                 @trap()
             }
@@ -212,7 +212,7 @@ mod std {
             val
         }
 
-        fn parse_flt(s: Str.t): flt {
+        fn parse_flt(s: Str): flt {
             if !is_valid_float_str(s) {
                 @trap()
             }
@@ -355,7 +355,7 @@ mod std {
             }
         }
 
-        fn alloc_str_literal(s: Str.t): Str.t {
+        fn alloc_str_literal(s: Str): Str {
             let len: ulng = s.len()
             ref buf: byt = memory.alloc(len)
             if buf.adr == null {
@@ -369,7 +369,7 @@ mod std {
         }
 
         // Exact shortest round-trip decimal formatting (Dragon4) for finite non-zero IEEE-754 floats.
-        fn format_float_parts(neg: bln, mantissa: ulng, exp2: int, unequal: bln): Str.t {
+        fn format_float_parts(neg: bln, mantissa: ulng, exp2: int, unequal: bln): Str {
             let accept_bounds: bln = (mantissa % 2) == 0
             let r: BigInt = BigInt[Arr(ulng).from(@stack(ulng, 48), 48), 0]
             let s: BigInt = BigInt[Arr(ulng).from(@stack(ulng, 48), 48), 0]
@@ -460,7 +460,7 @@ mod std {
                 big_mul_small(s, 10)
             }
 
-            let digits: Arr(byt).t = Arr(byt).from(@stack(byt, 24), 24)
+            let digits: Arr(byt) = Arr(byt).from(@stack(byt, 24), 24)
             let num_digits: ulng = 0
             for {
                 big_mul_small(r, 10)
@@ -505,7 +505,7 @@ mod std {
             }
 
             let exp10: int = k - 1
-            let out: Arr(byt).t = Arr(byt).from(@stack(byt, 40), 40)
+            let out: Arr(byt) = Arr(byt).from(@stack(byt, 40), 40)
             let pos: ulng = 0
             if neg {
                 out.(pos) = 45
@@ -571,7 +571,7 @@ mod std {
                 } else {
                     exp10
                 }
-                let exp_buf: Arr(byt).t = Arr(byt).from(@stack(byt, 6), 6)
+                let exp_buf: Arr(byt) = Arr(byt).from(@stack(byt, 6), 6)
                 let ep: ulng = 6
                 let ev: int = abs_exp
                 for ev > 0 {
@@ -588,7 +588,7 @@ mod std {
             alloc_str_copy(out, 0, pos)
         }
 
-        fn format_dbl(value: dbl): Str.t {
+        fn format_dbl(value: dbl): Str {
             let v: dbl = value
             ref bits: ulng = @cast(ulng, v.adr)
             let neg: bln = bits >= 9223372036854775808
@@ -617,7 +617,7 @@ mod std {
             format_float_parts(neg, 4503599627370496 + raw_frac, @convert(int, raw_exp) - 1075, raw_frac == 0 && raw_exp > 1)
         }
 
-        fn format_flt(value: flt): Str.t {
+        fn format_flt(value: flt): Str {
             let v: flt = value
             ref bits: uint = @cast(uint, v.adr)
             let neg: bln = bits >= 2147483648
@@ -648,91 +648,91 @@ mod std {
     }
 
     mod Byt {
-        fn parse(s: Str.t): byt {
+        fn parse(s: Str): byt {
             @convert(byt, num.parse_unsigned(s, @convert(ulng, @max(byt))))
         }
 
-        fn to_str(value: byt): Str.t {
+        fn to_str(value: byt): Str {
             num.format_unsigned(@convert(ulng, value))
         }
     }
 
     mod Sht {
-        fn parse(s: Str.t): sht {
+        fn parse(s: Str): sht {
             @convert(sht, num.parse_signed(s, @convert(ulng, @max(sht)), 32768))
         }
 
-        fn to_str(value: sht): Str.t {
+        fn to_str(value: sht): Str {
             num.format_signed(@convert(lng, value))
         }
     }
 
     mod Usht {
-        fn parse(s: Str.t): usht {
+        fn parse(s: Str): usht {
             @convert(usht, num.parse_unsigned(s, @convert(ulng, @max(usht))))
         }
 
-        fn to_str(value: usht): Str.t {
+        fn to_str(value: usht): Str {
             num.format_unsigned(@convert(ulng, value))
         }
     }
 
     mod Int {
-        fn parse(s: Str.t): int {
+        fn parse(s: Str): int {
             @convert(int, num.parse_signed(s, @convert(ulng, @max(int)), 2147483648))
         }
 
-        fn to_str(value: int): Str.t {
+        fn to_str(value: int): Str {
             num.format_signed(@convert(lng, value))
         }
     }
 
     mod Uint {
-        fn parse(s: Str.t): uint {
+        fn parse(s: Str): uint {
             @convert(uint, num.parse_unsigned(s, @convert(ulng, @max(uint))))
         }
 
-        fn to_str(value: uint): Str.t {
+        fn to_str(value: uint): Str {
             num.format_unsigned(@convert(ulng, value))
         }
     }
 
     mod Lng {
-        fn parse(s: Str.t): lng {
+        fn parse(s: Str): lng {
             num.parse_signed(s, @convert(ulng, @max(lng)), 9223372036854775808)
         }
 
-        fn to_str(value: lng): Str.t {
+        fn to_str(value: lng): Str {
             num.format_signed(value)
         }
     }
 
     mod Ulng {
-        fn parse(s: Str.t): ulng {
+        fn parse(s: Str): ulng {
             num.parse_unsigned(s, @max(ulng))
         }
 
-        fn to_str(value: ulng): Str.t {
+        fn to_str(value: ulng): Str {
             num.format_unsigned(value)
         }
     }
 
     mod Flt {
-        fn parse(s: Str.t): flt {
+        fn parse(s: Str): flt {
             num.parse_flt(s)
         }
 
-        fn to_str(value: flt): Str.t {
+        fn to_str(value: flt): Str {
             num.format_flt(value)
         }
     }
 
     mod Dbl {
-        fn parse(s: Str.t): dbl {
+        fn parse(s: Str): dbl {
             num.parse_dbl(s)
         }
 
-        fn to_str(value: dbl): Str.t {
+        fn to_str(value: dbl): Str {
             num.format_dbl(value)
         }
     }

@@ -11,10 +11,10 @@ fn const_collections_allow_access_to_elements_not_the_header() {
 use std.Arr
 use std.Vec
 
-type Holder [const array: Arr(int).t, const vector: Vec(int).t]
+type Holder [const array: Arr(int), const vector: Vec(int)]
 
 fn main(): int {
-    let original: Vec(int).t = [11, 12]
+    let original: Vec(int) = [11, 12]
     let holder: Holder = Holder[[3, 4], original]
     if holder.array.len() != 2 || holder.array.is_empty() { ret 1 }
     if holder.vector.len() != 2 || holder.vector.is_empty() || holder.vector.cap() < 2 { ret 2 }
@@ -49,17 +49,17 @@ use std.Vec
 type Point[x: int]
 fn scale(ref p: Point, factor: int) { p.x *= factor }
 
-fn pick(ref values: Vec(int).t, ref hits: int): ref Vec(int).t {
+fn pick(ref values: Vec(int), ref hits: int): ref Vec(int) {
     hits += 1
     values
 }
 
-fn set_or_return(ref a: Arr(int).t): int {
+fn set_or_return(ref a: Arr(int)): int {
     a.({ ret 42 }) = 0
 }
 
 fn main(): int {
-    let a: Arr(int).t = [1, 2, 3]
+    let a: Arr(int) = [1, 2, 3]
     let i: ulng = 1
     if a.0 != 1 || a.(0) != 1 || a.(i) != 2 || a.(i + 1) != 3 { ret 1 }
     a.(i) = 50
@@ -74,14 +74,14 @@ fn main(): int {
     if first.adr != a.0.adr || second.adr != a.(i).adr { ret 3 }
     if @size(a.(i)) != @size(int) || @align(a.0) != @align(int) || set_or_return(a) != 42 { ret 4 }
 
-    let grid: Arr(Arr(int).t).t = [[1, 2], [3, 4]]
+    let grid: Arr(Arr(int)) = [[1, 2], [3, 4]]
     if grid.0.1 != 2 || grid.(1).(0) != 3 { ret 5 }
-    let pts: Arr(Point).t = [Point[16]]
+    let pts: Arr(Point) = [Point[16]]
     pts.(0).x += 5
     pts.(0).scale(2)
     if pts.0.x != 42 { ret 6 }
 
-    let values: Vec(int).t = [12]
+    let values: Vec(int) = [12]
     let hits: int = 0
     pick(values, hits).(0) += 1
     let ok: bln = hits == 1 && values.0 == 13
@@ -111,13 +111,13 @@ mod Record: @Index(ulng, int) {
     fn @index(self: t, key: ulng): int { self.value + @convert(int, key) }
 }
 
-fn make(): Record.t { Record.t[1, 42] }
+fn make(): Record { Record.t[1, 42] }
 
 fn main(): int {
-    let key: Str.t = "hello"
-    let m: Map(Str.t, int).t = Map(Str.t, int).t[key, 42]
+    let key: Str = "hello"
+    let m: Map(Str, int) = Map(Str, int).t[key, 42]
     if m.("hello") != 42 || m.(key) != 42 { ret 1 }
-    let r: Record.t = make()
+    let r: Record = make()
     r.0 = 7
     if r.0 != 7 || r.(0) != 42 || r.1 != 43 || make().(0) != 42 { ret 2 }
     0
@@ -134,14 +134,14 @@ fn compares_and_indexes_strings_with_contract_syntax() {
         r#"
 use std.Str
 
-fn left_eq(s: Str.t): bln { { ret true } == s }
-fn right_ne(s: Str.t): bln { s != { ret true } }
-fn left_ord(s: Str.t): bln { { ret true } < s }
-fn right_ord(s: Str.t): bln { s >= { ret true } }
-fn index_with_return(s: Str.t): chr { s.({ ret '!' }) }
+fn left_eq(s: Str): bln { { ret true } == s }
+fn right_ne(s: Str): bln { s != { ret true } }
+fn left_ord(s: Str): bln { { ret true } < s }
+fn right_ord(s: Str): bln { s >= { ret true } }
+fn index_with_return(s: Str): chr { s.({ ret '!' }) }
 
 fn main(): int {
-    let s: Str.t = "hello"
+    let s: Str = "hello"
     let i: ulng = 1
     if s.0 != 'h' || s.(i) != 'e' || index_with_return(s) != '!' { ret 1 }
     if !(s == "hello" && "hello" == s && s != "world" && "world" != s) { ret 2 }

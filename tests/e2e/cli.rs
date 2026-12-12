@@ -132,10 +132,10 @@ use std.IO
 use std.Vec
 
 fn main(): int {
-    let v: Vec(int).t = [10, 20, 30]
+    let v: Vec(int) = [10, 20, 30]
     v.add(40)
-    let a: std.Arr(int).t = [1, 2, 3]
-    let label: std.Str.t = "ok"
+    let a: std.Arr(int) = [1, 2, 3]
+    let label: std.Str = "ok"
     if v.len() == 4 && v.3 == 40 && a.2 == 3 && label == "ok" {
         IO.print(label)
         IO.flush()
@@ -219,7 +219,7 @@ use std.Arr
 use std.IO
 use std.Str
 
-fn main(args: Arr(Str.t).t): int {
+fn main(args: Arr(Str)): int {
     for i: ulng in 0..args.len() {
         IO.println(args.(i))
     }
@@ -244,9 +244,9 @@ fn main(args: Arr(Str.t).t): int {
     assert!(lines[0].contains("cli_args_echo"), "argv[0]: {}", lines[0]);
     assert_eq!(&lines[1..], &["hello", "", "café 🚀", "123"]);
 
-    // 2. Zero extra arguments (only argv[0]) + qualified `std.Arr(std.Str.t).t` without `use`.
+    // 2. Zero extra arguments (only argv[0]) + qualified `std.Arr(std.Str)` without `use`.
     let no_args_src = r#"
-fn main(args: std.Arr(std.Str.t).t): int {
+fn main(args: std.Arr(std.Str)): int {
     if args.len() == 1 && !args.0.is_empty() { 0 } else { 1 }
 }
 "#;
@@ -259,7 +259,7 @@ use std.Arr
 use std.Int
 use std.Str
 
-fn main(args: Arr(Str.t).t): int {
+fn main(args: Arr(Str)): int {
     if args.len() <= 1 {
         ret 0
     }

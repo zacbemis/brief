@@ -236,12 +236,14 @@ impl Checker<'_> {
                 } else {
                     self.resolve_qualified_path(scope, path)?
                 };
-                Self::type_from_item(item, path, ty.span, "")
+                self.type_from_item(scope, item, path, ty.span, "")
             }
         }
     }
 
     pub(super) fn type_from_item(
+        &self,
+        scope: ScopeCtx,
         item: DeclItem,
         path: &Path,
         span: Span,
@@ -249,7 +251,14 @@ impl Checker<'_> {
     ) -> Result<TypeId, CompileError> {
         let kind = match item {
             DeclItem::Type(id) => return Ok(id),
-            DeclItem::Module(_) | DeclItem::ParamModule(_) => "module",
+            DeclItem::Module(module) => {
+                if let Some(&DeclItem::Type(id)) = self.modules[module.index()].items.get("t") {
+                    self.check_item_access(scope, module, "t", span)?;
+                    return Ok(id);
+                }
+                "module"
+            }
+            DeclItem::ParamModule(_) => "module",
             DeclItem::Func(_) => "function",
         };
         Err(CompileError::new(

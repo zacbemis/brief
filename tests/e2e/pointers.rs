@@ -306,8 +306,8 @@ fn main(): int {
     // alias_pt = 20 * 10 + 5 = 205; p is Point[5, 3]
 
     // Ref to Str: comparison, mutation, and aliasing safety
-    let s: Str.t = \"hello\"
-    ref rs: Str.t = s
+    let s: Str = \"hello\"
+    ref rs: Str = s
     let alias_str: bln = rs.eq({
         rs = \"world\"
         \"hello\"
@@ -398,9 +398,9 @@ fn main(): int {
     rc = '✓'
 
     // Strings: content equality vs address identity
-    let s1: Str.t = \"same\"
-    let s2: Str.t = \"same\"
-    ref rstr: Str.t = s1
+    let s1: Str = \"same\"
+    let s2: Str = \"same\"
+    ref rstr: Str = s1
     let str_ok: bln = s1.eq(s2) && s1.adr != s2.adr && rstr.adr == s1.adr && rstr.eq(s2)
 
     if b_ok && s_ok && us_ok && flag_ok && i == 12 && ui == 25 && l == 10000000005 && ul == 19999999995 && f == 3.0 && d == 4.0 && c_was_rocket && c == '✓' && str_ok {
@@ -692,7 +692,7 @@ fn main(): int {
     let copy_ok: bln = copied == 20 && orig == 99
 
     // Comments with URLs and multi-line struct literal with negative field
-    let url: Str.t = \"http://example.com//v1\" // trailing comment
+    let url: Str = \"http://example.com//v1\" // trailing comment
     let pt: Point = Point[
         10 // x field
         -2 // negative y field, not subtraction

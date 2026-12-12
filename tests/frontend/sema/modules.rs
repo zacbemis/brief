@@ -266,11 +266,6 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
             "no module `B` in module `A`",
         ),
         (
-            "module_with_t_as_type",
-            "mod A { type t [x: int] }\nfn main(): int { let x: A = A.t[1]\n 0 }",
-            "`A` is a module, not a type",
-        ),
-        (
             "module_as_type",
             "mod A {}\nfn main(): int { let x: A = 0\n 0 }",
             "`A` is a module, not a type",

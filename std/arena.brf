@@ -62,7 +62,7 @@ mod std {
             @cast(T, alloc(self, @size(T), @align(T)).adr)
         }
 
-        fn alloc_array(T: type)(ref self: t, count: ulng): Arr(T).t {
+        fn alloc_array(T: type)(ref self: t, count: ulng): Arr(T) {
             if count == 0 {
                 ret Arr(T).empty()
             }

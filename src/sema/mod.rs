@@ -364,7 +364,7 @@ impl<'a> Checker<'a> {
         }
         Err(CompileError::new(
             format!(
-                "`main` parameter must have type `Arr(Str.t).t`, got `{}`",
+                "`main` parameter must have type `Arr(Str)`, got `{}`",
                 self.types.display(param_ty)
             ),
             main_fn.value_params().next().unwrap().span,
@@ -502,7 +502,7 @@ impl<'a> Checker<'a> {
                 && let Some(extra) = func.value_params().nth(1)
             {
                 return Err(CompileError::new(
-                    "`main` function can take at most 1 parameter (`args: Arr(Str.t).t`)",
+                    "`main` function can take at most 1 parameter (`args: Arr(Str)`)",
                     extra.span,
                 ));
             }
@@ -1219,7 +1219,8 @@ impl<'a> Checker<'a> {
                     self.reject_item_type_args(qualifier, last, item)?;
                     item
                 };
-                Self::type_from_item(item, path, ty.span, "").map(TypeResolution::Resolved)
+                self.type_from_item(scope, item, path, ty.span, "")
+                    .map(TypeResolution::Resolved)
             }
         }
     }

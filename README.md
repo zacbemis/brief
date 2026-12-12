@@ -53,21 +53,18 @@ mod Point {
 }
 
 fn main(): int {
-    let p: Point.t = Point.t[3, 4]
+    let p: Point = Point.t[3, 4]
     p.scale(2)
     IO.println("done")
     p.x + p.y
 }
 ```
 
-A module name is not a type. Name the type explicitly, for example `Point.t` or
-`std.Arr(int).t`. The same rule applies to type arguments and module aliases.
-
 More examples live in [`docs/examples/`](docs/examples/).
 
 ### Command-line arguments
 
-Use `fn main(args: std.Arr(std.Str.t).t): int` to receive command-line arguments.
+Use `fn main(args: std.Arr(std.Str)): int` to receive command-line arguments.
 The first entry is the program name (`argv[0]`); returning an `int` sets the
 exit status. Use `fn main(): int` if you don't need the arguments.
 
@@ -76,7 +73,7 @@ exit status. Use `fn main(): int` if you don't need the arguments.
 `type Header [const version: int]` lets construction initialize `version` but
 does not allow replacing it or taking a mutable reference to it. Const applies
 to the field's storage, not to data reached through references it contains.
-For example, you can read the length of a const `std.Vec(int).t` field and update
+For example, you can read the length of a const `std.Vec(int)` field and update
 its elements, but you cannot resize or free it through that field.
 
 ### Private items
@@ -126,8 +123,8 @@ mod Point: @Eq & @Hash {
 }
 
 fn main(): int {
-    let seen: std.Set(Point.t).t = [Point.t[1, 2], Point.t[1, 2]]
-    let ages: std.Map(std.Str.t, int).t = std.Map(std.Str.t, int).new()
+    let seen: std.Set(Point.t) = [Point.t[1, 2], Point.t[1, 2]]
+    let ages: std.Map(std.Str, int) = std.Map(std.Str, int).new()
     ages.add("ann", 31)
     ages.("ann") += 1
     @convert(int, seen.len()) + ages.("ann") - 33
@@ -175,7 +172,7 @@ Generic function bodies are type-checked when specialized.
 - `std.Str` — borrowed UTF-8 string view
 - `std.Arr(T)` / `std.Vec(T)` — fixed-length views and heap-allocated growable arrays
 - `std.Map(K, V)` / `std.Set(T)` — hash map and hash set for keys satisfying `@Hash`. Traverse with `Map.key_at(i)` and `Map.values().(i)`, or `Set.value_at(i)`.
-- `std.Arena` — bump allocator over chained chunks: `alloc`/`alloc_zeroed` (size + power-of-two alignment), `create(T)` for a single value, `alloc_array(T)` returning an `Arr(T).t`, `reset` (keeps the newest chunk), and `free`. Allocation failures and invalid alignments trap.
+- `std.Arena` — bump allocator over chained chunks: `alloc`/`alloc_zeroed` (size + power-of-two alignment), `create(T)` for a single value, `alloc_array(T)` returning an `Arr(T)`, `reset` (keeps the newest chunk), and `free`. Allocation failures and invalid alignments trap.
 - `std.IO` — `print`, `println`, `eprint`, `eprintln`, and `flush`
 - `std.File` — file I/O (`open`, `read`, `write`, `write_str`, `read_all`, `flush`, `close`)
 - `std.Process` — subprocess execution (`run`)

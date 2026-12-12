@@ -377,7 +377,7 @@ fn supports_structs_and_strings() {
 type Point[x: int, y: int]
 mod Points = std.Vec(Point)
 use std.Str
-use std.Vec(Str.t) as Strings
+use std.Vec(Str) as Strings
 
 fn main(): int {
     let points: Points.t = Points.with_capacity(1)
@@ -456,13 +456,13 @@ fn builds_arr_and_vec_literals_and_calls_methods() {
 use std.Arr
 use std.Vec
 
-fn values(): std.Vec(int).t {
+fn values(): std.Vec(int) {
     [1, 2, 3, 4, 5]
 }
 
 fn main(): int {
-    let a: Arr(int).t = [1, 2, 3, 4, 5]
-    let v: Vec(int).t = [1, 2, 3, 4, 5]
+    let a: Arr(int) = [1, 2, 3, 4, 5]
+    let v: Vec(int) = [1, 2, 3, 4, 5]
     let x: int = a.0
     if x != 1 || a.len() != 5 || v.len() != 5 { ret 1 }
     a.0 = 99
@@ -470,24 +470,24 @@ fn main(): int {
     v.add(6)
     if a.0 != 100 || a.4 != 5 || v.0 != 1 { ret 2 }
     if v.peek() != 6 || v.take() != 6 || v.peek() != 5 { ret 3 }
-    let empty_a: Arr(int).t = []
-    let empty_v: Vec(int).t = []
-    let zero: Vec(int).t = Vec(int).from(null, 0)
+    let empty_a: Arr(int) = []
+    let empty_v: Vec(int) = []
+    let zero: Vec(int) = Vec(int).from(null, 0)
     let unit: [] = []
     if !empty_a.is_empty() || empty_a.data.adr != null { ret 4 }
     if !empty_v.is_empty() || zero.cap() != 0 || zero.data.adr != null { ret 5 }
 
-    let copied: Vec(int).t = std.Vec(int).from(a.0, a.len())
+    let copied: Vec(int) = std.Vec(int).from(a.0, a.len())
     a.0 = 11
     if copied.0 != 100 || copied.4 != 5 { ret 6 }
 
-    let returned: Vec(int).t = values()
+    let returned: Vec(int) = values()
     if returned.0 != 1 || returned.4 != 5 { ret 7 }
 
-    let nested: Vec(Arr(int).t).t = [[1, 2], [3, 4]]
+    let nested: Vec(Arr(int)) = [[1, 2], [3, 4]]
     nested.0.1 += 40
     if nested.0.1 != 42 || nested.1.0 != 3 { ret 8 }
-    if @size(std.Vec(int).t) != @size(v) || @align(Vec(int).t) != @align(v) { ret 9 }
+    if @size(std.Vec(int)) != @size(v) || @align(Vec(int)) != @align(v) { ret 9 }
     v.free()
     copied.free()
     returned.free()
@@ -521,21 +521,21 @@ mod Geo {
         p.x *= factor
         p.y *= factor
     }
-    fn pick(ref v: Vec(t).t): ref t { v.0 }
+    fn pick(ref v: Vec(t)): ref t { v.0 }
 }
 mod Shadow { fn double(): int { 3 } }
 fn double(n: int): int { n * 2 }
-fn dot(p: Geo.t, q: Geo.t): int { p.x * q.x + p.y * q.y }
+fn dot(p: Geo, q: Geo): int { p.x * q.x + p.y * q.y }
 
-fn pick(ref v: Vec(Geo.t).t, ref hits: int): ref Geo.t {
+fn pick(ref v: Vec(Geo), ref hits: int): ref Geo {
     hits += 1
     v.0
 }
 
 fn main(): int {
-    let p: Geo.t = Geo.new(1, 2)
-    let q: Geo.t = Geo.t[3, 4]
-    let v: Vec(Geo.t).t = [p, q]
+    let p: Geo = Geo.new(1, 2)
+    let q: Geo = Geo.t[3, 4]
+    let v: Vec(Geo) = [p, q]
     v.0.x += 5
     v.0.scale(2)
     let hits: int = 0
@@ -548,8 +548,8 @@ fn main(): int {
     let Shadow: int = 21
     if Shadow.double() != 42 || (5 + 1).double() != 12 { ret 3 }
 
-    let s: Str.t = "original"
-    let strings: Vec(Str.t).t = [s, { s = "changed"
+    let s: Str = "original"
+    let strings: Vec(Str) = [s, { s = "changed"
         s }, "last"]
     if !strings.0.eq("original") || !strings.1.eq("changed") || !strings.2.eq("last") { ret 4 }
     strings.free()
@@ -569,7 +569,7 @@ use std.Vec
 
 fn main(): int {
     let hits: int = 0
-    let unused: Vec(int).t = [{ hits += 1
+    let unused: Vec(int) = [{ hits += 1
         hits }, { ret hits - 1 }, @trap()]
     1
 }
@@ -667,10 +667,10 @@ use std.Vec
 use std.Arr
 
 fn main(): int {
-    let empty: Vec(int).t = Vec(int).new()
+    let empty: Vec(int) = Vec(int).new()
     if !empty.values().is_empty() { ret 1 }
-    let v: Vec(int).t = [1, 2, 3]
-    let view: Arr(int).t = v.values()
+    let v: Vec(int) = [1, 2, 3]
+    let view: Arr(int) = v.values()
     view.reverse()
     view.(0) += 10
     if view.len() != 3 || v.(0) != 13 || v.(2) != 1 || v.values().slice(1, 3).(0) != 2 { ret 2 }

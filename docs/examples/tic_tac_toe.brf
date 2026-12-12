@@ -6,7 +6,7 @@ use std.IO
 use std.Str
 use std.Sys.LibC as C
 
-fn line_winner(ref board: Arr(int).t, a: ulng, b: ulng, c: ulng): int {
+fn line_winner(ref board: Arr(int), a: ulng, b: ulng, c: ulng): int {
     let v: int = board.(a)
     if v != 0 && v == board.(b) && v == board.(c) {
         v
@@ -15,7 +15,7 @@ fn line_winner(ref board: Arr(int).t, a: ulng, b: ulng, c: ulng): int {
     }
 }
 
-fn winner(ref board: Arr(int).t): int {
+fn winner(ref board: Arr(int)): int {
     let w: int = line_winner(board, 0, 1, 2)
     if w != 0 { ret w }
     w = line_winner(board, 3, 4, 5)
@@ -33,7 +33,7 @@ fn winner(ref board: Arr(int).t): int {
     line_winner(board, 2, 4, 6)
 }
 
-fn is_full(ref board: Arr(int).t): bln {
+fn is_full(ref board: Arr(int)): bln {
     for i: ulng in 0..9 {
         if board.(i) == 0 {
             ret false
@@ -43,7 +43,7 @@ fn is_full(ref board: Arr(int).t): bln {
 }
 
 fn minimax(
-    ref board: Arr(int).t,
+    ref board: Arr(int),
     depth: int,
     ai_turn: bln,
     ai_mark: int,
@@ -87,7 +87,7 @@ fn minimax(
     }
 }
 
-fn best_move(ref board: Arr(int).t, ai_mark: int, human_mark: int): ulng {
+fn best_move(ref board: Arr(int), ai_mark: int, human_mark: int): ulng {
     let best_score: int = -100
     let chosen: ulng = 0
     let alpha: int = -100
@@ -118,7 +118,7 @@ fn print_cell(cell: int, index: ulng) {
     }
 }
 
-fn print_board(ref board: Arr(int).t) {
+fn print_board(ref board: Arr(int)) {
     IO.println("")
     for row: ulng in 0..3 {
         let base: ulng = row * 3
@@ -188,7 +188,7 @@ fn choose_side(): int {
 }
 
 // Returns a board index 0..8, or 9 on EOF.
-fn read_human_move(ref board: Arr(int).t): ulng {
+fn read_human_move(ref board: Arr(int)): ulng {
     for {
         IO.print("Your move (1-9): ")
         IO.flush()
@@ -217,7 +217,7 @@ fn main(): int {
     }
     let ai_mark: int = if human_mark == 1 { 2 } else { 1 }
 
-    let board: Arr(int).t = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let board: Arr(int) = [0, 0, 0, 0, 0, 0, 0, 0, 0]
     let turn: int = 1
 
     print_board(board)

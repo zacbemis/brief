@@ -596,11 +596,11 @@ fn parses_primitive_types_and_string_literals() {
 fn take_all(
     a: byt, b: bln, c: sht, d: usht,
     e: int, f: uint, g: lng, h: ulng,
-    i: flt, j: dbl, k: chr, l: std.Str.t
-): std.Str.t {
+    i: flt, j: dbl, k: chr, l: std.Str
+): std.Str {
     let x: flt = -1.5e2
     let c1: chr = 'é'
-    let s1: std.Str.t = \"hello\"
+    let s1: std.Str = \"hello\"
     let n: lng = lng(e)
     for k2: byt in 0..=10 { }
     s1
@@ -613,23 +613,13 @@ fn take_all(
     assert_eq!(
         param_types,
         vec![
-            "byt",
-            "bln",
-            "sht",
-            "usht",
-            "int",
-            "uint",
-            "lng",
-            "ulng",
-            "flt",
-            "dbl",
-            "chr",
-            "std.Str.t"
+            "byt", "bln", "sht", "usht", "int", "uint", "lng", "ulng", "flt", "dbl", "chr",
+            "std.Str"
         ]
     );
     assert_eq!(
         func.return_type.as_ref().unwrap().ty.display_name(),
-        "std.Str.t"
+        "std.Str"
     );
     assert_eq!(func.body.stmts.len(), 5);
     assert!(matches!(&func.body.stmts[2], Stmt::Let { value, .. }

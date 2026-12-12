@@ -27,7 +27,7 @@ fn main(): int {
     if first.first != 7 || first.second != 80 || second.first != 3 || second.second != 40 { ret 2 }
 
     identity([])([])
-    if identity(std.Str.t)("brief").length != 5 { ret 3 }
+    if identity(std.Str)("brief").length != 5 { ret 3 }
     0
 }
 "#;
@@ -63,10 +63,10 @@ fn main(): int {
         n })
     if packed != 13 || n != 3 { ret 1 }
 
-    let boxed: Box(int).t = Box(int).make(42)()
+    let boxed: Box(int) = Box(int).make(42)()
     if Box(int).select(int)(boxed)(bln)(0, false) != 42 { ret 2 }
     if boxed.select(int)()(bln)(31, true) != 31 { ret 3 }
-    if repeat(int)(11)(5) != 11 || size(Box(int).t) != 4 { ret 4 }
+    if repeat(int)(11)(5) != 11 || size(Box(int)) != 4 { ret 4 }
     0
 }
 "#;
@@ -356,7 +356,7 @@ fn fn_1(let_1: int, _: int): int {
 }
 
 fn main(): int {
-    let s: Str.t = \"hello\"
+    let s: Str = \"hello\"
     if !s.eq(\"hello\") || s.eq(\"world\") { ret 1 }
     let sum: int = exit(1) + abs(-2) + puts(3) + malloc(1) + printf(1) +
         div(10, 2) + rem(7, 4) + jmp(1) + call(1) + start(1) +

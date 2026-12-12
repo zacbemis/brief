@@ -30,7 +30,7 @@ mod Balance {
 
 mod BalanceCollection(B: Balance) {
     type t[
-        values: Vec(B.t).t
+        values: Vec(B.t)
     ]
 
     fn new() -> t[

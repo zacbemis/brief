@@ -15,7 +15,7 @@ type Empty[]
 type WrapUnit[u: []]
 type HasUnit[a: int, u: [], b: int]
 mod Str { type t [ ref data: byt, length: ulng ] }
-type WithStr[flag: bln, name: Str.t, count: int]
+type WithStr[flag: bln, name: Str, count: int]
 
 fn main(): int {
     let p: Point = Point[1, 2]
@@ -490,7 +490,7 @@ fn main(): int {
     let n1: Node = Node[1, n2]
     let has_next: bln = n1.next.adr != null
 
-    let b: Box(int).t = Box(int).new(42)
+    let b: Box(int) = Box(int).new(42)
     let sz: ulng = @size(p.x)
     if same && has_next && sz > 0 {
         sum + pair.0 + pair.1 + read_inner(o.inner) + rx + n1.value + n1.next.value + b.get()
@@ -599,12 +599,12 @@ fn main(): int {
         ),
         (
             "ref_method_receiver_on_const_field",
-            "mod Counter { type t [ n: int ]\n fn inc(ref self: t) { self.n += 1 } }\ntype Outer [ const c: Counter.t ]\nfn main(): int { let o: Outer = Outer[Counter.t[0]]\n o.c.inc()\n 0 }",
+            "mod Counter { type t [ n: int ]\n fn inc(ref self: t) { self.n += 1 } }\ntype Outer [ const c: Counter ]\nfn main(): int { let o: Outer = Outer[Counter.t[0]]\n o.c.inc()\n 0 }",
             "cannot create reference to `const` field `c` of `Outer`",
         ),
         (
             "ref_index_receiver_on_const_field",
-            "mod Bag: @Index(int, int) { type t [ v: int ]\n fn @index(ref self: t, i: int): ref int { self.v } }\ntype Outer [ const bag: Bag.t ]\nfn main(): int { let o: Outer = Outer[Bag.t[5]]\n o.bag.(0) = 9\n 0 }",
+            "mod Bag: @Index(int, int) { type t [ v: int ]\n fn @index(ref self: t, i: int): ref int { self.v } }\ntype Outer [ const bag: Bag ]\nfn main(): int { let o: Outer = Outer[Bag.t[5]]\n o.bag.(0) = 9\n 0 }",
             "cannot create reference to `const` field `bag` of `Outer`",
         ),
         (
@@ -619,7 +619,7 @@ fn main(): int {
         ),
         (
             "assign_const_field_in_param_module",
-            "mod Box(T: Any) { type t [ const value: T ] }\nfn main(): int { let b: Box(int).t = Box(int).t[1]\n b.value = 2\n 0 }",
+            "mod Box(T: Any) { type t [ const value: T ] }\nfn main(): int { let b: Box(int) = Box(int).t[1]\n b.value = 2\n 0 }",
             "cannot modify `const` field `value` of `Box(int).t`",
         ),
         (

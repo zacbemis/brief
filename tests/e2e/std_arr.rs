@@ -135,7 +135,7 @@ fn supports_structs_and_strings() {
 type Point[x: int, y: int]
 use std.Arr(Point) as Points
 use std.Str
-mod StrArr = std.Arr(Str.t)
+mod StrArr = std.Arr(Str)
 
 fn main(): int {
     let points: Points.t = Points.from(@stack(Point, 2), 2)
@@ -147,11 +147,11 @@ fn main(): int {
     ref last: Point = Points.last(points)
     if first.x != 15 || first.y != 42 || last.x != 10 || last.y != 20 { ret 1 }
 
-    let strings: StrArr.t = StrArr.from(@stack(Str.t, 3), 3)
+    let strings: StrArr.t = StrArr.from(@stack(Str, 3), 3)
     StrArr.fill(strings, "middle")
     StrArr.first(strings) = "start"
     StrArr.last(strings) = "end"
-    let copy: StrArr.t = StrArr.from(@stack(Str.t, 3), 3)
+    let copy: StrArr.t = StrArr.from(@stack(Str, 3), 3)
     StrArr.copy_from(copy, strings)
     StrArr.reverse(copy)
     if !StrArr.first(copy).eq("end") || !copy.1.eq("middle") { ret 2 }
