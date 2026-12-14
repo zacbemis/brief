@@ -1,0 +1,125 @@
+// This is an implementation of Day 10 of Advent of Code 2026.
+
+use std.IO
+use std.File
+use std.Vec
+use std.Str
+use std.Lng
+
+fn lines(input: Vec(byt)): Vec(Str) {
+    let newline: byt = 10
+    let out: Vec(Str) = Vec(Str).new()
+    let prev: ulng = 0
+    for index: ulng in 0..input.len() {
+        let cur: byt = input.(index)
+        if cur == newline {
+            out.add(Str.from(input.(prev), index - prev))
+            prev = index + 1 // strip current newline
+        }
+    }
+    out
+}
+
+fn tokenize(line: Str): Vec(Str) {
+    let space: byt = 32
+    let out: Vec(Str) = Vec(Str).new()
+    let prev: ulng = 0
+    for index: ulng in 0..line.len() {
+        let cur: byt = line.byte_at(index)
+        if cur == space {
+            out.add(line.slice(prev, index))
+            prev = index + 1 // strip current space
+            cont
+        }
+
+        if index == line.len() - 1 {
+            // add everything after the final space
+            out.add(line.slice(prev, index + 1))
+            break
+        }
+    }
+    out
+}
+
+fn expect_token(ref tokens: Vec(Str), expected: Str) {
+    let token: Str = tokens.remove(0)
+    if token != expected {
+        IO.eprint("Error! Expected: ")
+        IO.eprint(expected)
+        IO.eprint(", got: ")
+        IO.eprint(token)
+        IO.eprintln("!")
+        @trap()
+    }
+}
+
+fn main(): int {
+    let f: File = File.open("10.txt", "r")
+    let input: Vec(byt) = f.read_all()
+    let lines: Vec(Str) = lines(input)
+
+    let acc: lng = 2026
+    for line_i: ulng in 0..lines.len() {
+        let line: Str = lines.(line_i)
+        let tokens: Vec(Str) = tokenize(line)
+
+        // Line format: 'acc = <var1> <operator1> <var2> (optional) if acc <operator2> <var3>'
+        // either var1 or var2 may be acc
+        expect_token(tokens, "acc")
+        expect_token(tokens, "=")
+
+        let var1_s: Str = tokens.remove(0)
+        // assume var1 and var2 are acc unless proven otherwise
+        let var1: lng = acc
+        if var1_s != "acc" {
+            var1 = Lng.parse(var1_s)
+        }
+
+        let operator1: Str = tokens.remove(0)
+
+        let var2_s: Str = tokens.remove(0)
+        let var2: lng = acc
+        if var2_s != "acc" {
+            var2 = Lng.parse(var2_s)
+        }
+
+        // now we calculate the new value
+        let new_val: lng = 0
+        if operator1 == "+" {
+            new_val = var1 + var2
+        } else if operator1 == "-" {
+            new_val = var1 - var2
+        } else {
+            @trap()
+        }
+
+        if tokens.len() == 0 {
+            // no if statement path
+            acc = new_val
+            cont
+        }
+
+        // If statement path; if acc < val OR if acc > val
+        expect_token(tokens, "if")
+        expect_token(tokens, "acc")
+
+        let operator2: Str = tokens.remove(0)
+        let var3_s: Str = tokens.remove(0) // guaranteed to not be acc
+        let var3: lng = Lng.parse(var3_s)
+
+        let good: bln = true
+        if operator2 == "<" {
+            good = acc < var3
+        } else if operator2 == ">" {
+            good = acc > var3
+        } else {
+            @trap()
+        }
+
+        if good {
+            acc = new_val
+        }
+    }
+    IO.println(Lng.to_str(acc))
+    0
+}
