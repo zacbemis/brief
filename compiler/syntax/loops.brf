@@ -1,0 +1,72 @@
+use Syntax.Ast
+use Syntax.Ast.Kind
+use Syntax.Lexer
+
+mod Syntax {
+    mod Parser {
+        priv fn for_statement(ref cursor: Cursor, depth: int) {
+            let keyword: Diag.Span = cursor.lookahead.span
+            if depth >= 128 {
+                cursor.error = Diag.error(keyword.start, "loop nesting limit exceeded")
+                ret
+            }
+            advance(cursor)
+            let header: ulng = push(cursor, Ast.Node[keyword, Kind.loop_header(), 'i', 0, 0])
+            let mode: chr = 'i'
+            let first: ulng = Ast.absent()
+            let last: ulng = Ast.absent()
+            if cursor.lookahead.symbol != '{' {
+                let bound: bln = has_range_binding(cursor)
+                if bound {
+                    let name: Diag.Span = cursor.lookahead.span
+                    advance(cursor)
+                    expect(cursor, ":", "expected `:`")
+                    if !cursor.error.message.is_empty() { ret }
+                    let ty: chr = local_type(cursor)
+                    expect(cursor, "in", "expected `in`")
+                    if !cursor.error.message.is_empty() { ret }
+                    cursor.nodes.(header) = Ast.Node[name, Kind.range_header(), ty, 0, 0]
+                }
+                first = expression(cursor, 1, depth + 1, false)
+                if !cursor.error.message.is_empty() { ret }
+                let exclusive: bln = cursor.lexer.matches(cursor.lookahead, "..")
+                let inclusive: bln = cursor.lexer.matches(cursor.lookahead, "..=")
+                if exclusive || inclusive {
+                    if !bound { cursor.nodes.(header) = Ast.Node[keyword, Kind.range_header(), '\0', 0, 0] }
+                    mode = if inclusive { 'R' } else { 'r' }
+                    advance(cursor)
+                    last = expression(cursor, 1, depth + 1, false)
+                } else if bound {
+                    cursor.error = Diag.error(cursor.lookahead.span.start, "expected `..` or `..=`")
+                    ret
+                } else {
+                    mode = 'c'
+                    cursor.nodes.(header).op = mode
+                }
+            }
+            if !cursor.error.message.is_empty() { ret }
+            push(cursor, Ast.Node[keyword, Kind.loop_body(), mode, first, last])
+            // The body marker opens this scope so a range binding and the body's
+            // local declarations share one scope, just as in stage zero.
+            let body: ulng = block_contents(cursor, depth + 1, false)
+            if !cursor.error.message.is_empty() { ret }
+            discard(cursor, body)
+            let span: Diag.Span = Diag.Span[keyword.start, cursor.nodes.(body).span.end]
+            push(cursor, Ast.Node[span, Kind.loop_end(), mode, body, 0])
+        }
+
+        priv fn has_range_binding(ref cursor: Cursor): bln {
+            if !cursor.lexer.is_ident(cursor.lookahead) { ret false }
+            let copy: Lexer = cursor.lexer
+            let next: Lexer.Token = copy.next()
+            next.symbol == ':' || copy.matches(next, "in")
+        }
+
+        priv fn loop_jump(ref cursor: Cursor, op: chr) {
+            let span: Diag.Span = cursor.lookahead.span
+            advance(cursor)
+            boundary(cursor)
+            push(cursor, Ast.Node[span, Kind.loop_jump(), op, 0, 0])
+        }
+    }
+}

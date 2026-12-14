@@ -12,6 +12,11 @@ mod Syntax {
             fn if_then(): chr { 'T' }
             fn if_else(): chr { 'E' }
             fn conditional(): chr { 'I' }
+            fn loop_header(): chr { 'H' }
+            fn range_header(): chr { 'G' }
+            fn loop_body(): chr { 'F' }
+            fn loop_end(): chr { 'K' }
+            fn loop_jump(): chr { 'J' }
             fn name(): chr { 'n' }
             fn place(): chr { 'p' }
             fn unary(): chr { 'u' }
@@ -31,6 +36,8 @@ mod Syntax {
         // An if_then points to the condition and final conditional node. The
         // if_else points to the then arm and if_then; conditional points to
         // if_else and the optional else arm.
+        // A loop header precedes the condition or bounds. Its body marker
+        // refers to the finished header expressions and opens the loop scope.
         type Node [span: Diag.Span, kind: chr, op: chr, left: ulng, right: ulng]
         type Program [nodes: Vec(Node), body: ulng]
 

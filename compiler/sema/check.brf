@@ -18,13 +18,18 @@ mod Sema {
         typed: Vec(Node)
         work: Vec(ulng)
         locals: Vec(chr)
+        loop_headers: Vec(ulng)
+        loops: Vec(LoopFrame)
         scope: Scope
         error: Diag.Error
     ]
 
     fn check(source: Arr(byt), program: Ast.Program): Result {
         let count: ulng = program.nodes.len()
-        let state: Checker = Checker[source, program, find_negations(program), Vec(Node).with_capacity(count), Vec(ulng).new(), Vec(chr).new(), Scope.new(), Diag.none()]
+        let state: Checker = Checker[
+            source, program, find_negations(program), Vec(Node).with_capacity(count),
+            Vec(ulng).new(), Vec(chr).new(), Vec(ulng).new(), Vec(LoopFrame).new(), Scope.new(), Diag.none()
+        ]
         for i: ulng in 0..count {
             let typed: Node = check_node(state, i)
             if !state.error.message.is_empty() { break }
@@ -40,6 +45,8 @@ mod Sema {
         }
         state.negations.free()
         state.work.free()
+        state.loop_headers.free()
+        state.loops.free()
         state.scope.free()
         Result[TypedProgram[state.typed, program.body, state.locals], state.error]
     }
@@ -75,6 +82,10 @@ mod Sema {
         if node.kind == Kind.if_then() { ret check_if_then(state, node) }
         if node.kind == Kind.if_else() { ret check_if_else(state, node) }
         if node.kind == Kind.conditional() { ret check_conditional(state, node) }
+        if node.kind == Kind.loop_header() || node.kind == Kind.range_header() { ret check_loop_header(state, id, node) }
+        if node.kind == Kind.loop_body() { ret check_loop_body(state, node) }
+        if node.kind == Kind.loop_end() { ret check_loop_end(state) }
+        if node.kind == Kind.loop_jump() { ret check_loop_jump(state, node) }
         if node.kind == Kind.logical_rhs() {
             require_type(state, node.left, 'b')
             state.scope.enter(false)
@@ -122,7 +133,7 @@ mod Sema {
         }
         if node.kind == Kind.return_stmt() {
             require_type(state, node.left, 'i')
-            state.scope.mark_return()
+            state.scope.mark_diverging()
             ret Node['r', 'n', '\0', node.left, 0, 0]
         }
         @trap()

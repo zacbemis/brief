@@ -5,33 +5,46 @@ mod Sema {
     priv mod Scope {
         type Local [id: ulng, ty: chr]
         priv type Binding [name: Str, local: Local]
-        priv type Frame [first: ulng, diverges: bln, propagates_return: bln]
-        type Scope [priv bindings: Vec(Binding), priv frames: Vec(Frame), local_count: ulng]
+        priv type Frame [first: ulng, diverges: bln, propagates_divergence: bln]
+        type Scope [priv bindings: Vec(Binding), priv frames: Vec(Frame), priv dead_frames: ulng, local_count: ulng]
 
         fn new(): Scope {
-            Scope[Vec(Binding).new(), Vec(Frame).new(), 0]
+            Scope[Vec(Binding).new(), Vec(Frame).new(), 0, 0]
         }
 
-        fn enter(ref self: Scope, propagates_return: bln) {
-            self.frames.add(Frame[self.bindings.len(), false, propagates_return])
+        fn enter(ref self: Scope, propagates_divergence: bln) {
+            self.frames.add(Frame[self.bindings.len(), false, propagates_divergence])
         }
 
         fn exit(ref self: Scope): bln {
             let frame: Frame = self.frames.take()
             self.bindings.truncate(frame.first)
-            if frame.diverges && frame.propagates_return && !self.frames.is_empty() { mark_return(self) }
+            if frame.diverges {
+                self.dead_frames -= 1
+                if frame.propagates_divergence && !self.frames.is_empty() { mark_diverging(self) }
+            }
             frame.diverges
         }
 
-        fn mark_return(ref self: Scope) {
-            self.frames.last().diverges = true
+        fn mark_diverging(ref self: Scope) {
+            if !self.frames.last().diverges {
+                self.frames.last().diverges = true
+                self.dead_frames += 1
+            }
         }
+
+        fn reachable(self: Scope): bln { self.dead_frames == 0 }
 
         fn define(ref self: Scope, name: Str, ty: chr): ulng {
             if find(self, name, self.frames.last().first).id != missing() { ret missing() }
+            let id: ulng = hidden(self)
+            self.bindings.add(Binding[name, Local[id, ty]])
+            id
+        }
+
+        fn hidden(ref self: Scope): ulng {
             let id: ulng = self.local_count
             self.local_count += 1
-            self.bindings.add(Binding[name, Local[id, ty]])
             id
         }
 

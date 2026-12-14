@@ -1,0 +1,93 @@
+mod Ir {
+    priv type LoopFrame [
+        entered: bln
+        mode: chr
+        body: ulng
+        next: ulng
+        exit_label: ulng
+        slot: ulng
+        bound: ulng
+        broke: bln
+        continued: bln
+    ]
+
+    priv fn begin_loop_header(ref state: Lowerer, mode: chr) {
+        let head: ulng = 0
+        if mode == 'c' && state.open {
+            head = new_label(state)
+            jump(state, head)
+            start_block(state, head)
+        }
+        // A header may itself contain a loop or jump to an enclosing loop. Only
+        // the body adds an active break/continue target.
+        state.loop_headers.add(head)
+    }
+
+    priv fn begin_loop_body(ref state: Lowerer, node: Sema.Node) {
+        let head: ulng = state.loop_headers.take()
+        if !state.open {
+            state.loops.add(LoopFrame[false, node.op, 0, 0, 0, 0, 0, false, false])
+            ret
+        }
+        let body: ulng = new_label(state)
+        let exit_label: ulng = new_label(state)
+        let next: ulng = body
+        let bound: ulng = 0
+        if node.op == 'i' {
+            jump(state, body)
+        } else if node.op == 'c' {
+            next = head
+            branch(state, state.values.(node.left), body, exit_label)
+        } else {
+            next = new_label(state)
+            bound = state.locals.len()
+            state.locals.add(node.ty)
+            let start: Value = state.values.(node.left)
+            let end: Value = state.values.(node.right)
+            store(state, node.value, start)
+            store(state, bound, end)
+            let cmp: chr = if node.op == 'R' { Ops.le() } else { '<' }
+            branch(state, binary(state, cmp, node.ty, start, end), body, exit_label)
+        }
+        state.loops.add(LoopFrame[true, node.op, body, next, exit_label, node.value, bound, false, false])
+        start_block(state, body)
+    }
+
+    priv fn end_loop(ref state: Lowerer) {
+        let frame: LoopFrame = state.loops.take()
+        if !frame.entered { ret }
+        let falls_through: bln = state.open
+        if falls_through { jump(state, frame.next) }
+        if (frame.mode == 'r' || frame.mode == 'R') && (falls_through || frame.continued) {
+            emit_range_step(state, frame)
+        }
+        if frame.mode != 'i' || frame.broke { start_block(state, frame.exit_label) }
+    }
+
+    priv fn emit_range_step(ref state: Lowerer, frame: LoopFrame) {
+        start_block(state, frame.next)
+        let current: Value = load(state, frame.slot)
+        let bound: Value = load(state, frame.bound)
+        let ty: chr = state.locals.(frame.slot)
+        let increment: ulng = new_label(state)
+        // Test before adding so an inclusive maximum (or a body that assigns
+        // the maximum to the index) cannot wrap back into the range.
+        branch(state, binary(state, '<', ty, current, bound), increment, frame.exit_label)
+        start_block(state, increment)
+        let next: Value = binary(state, '+', ty, current, constant(1))
+        store(state, frame.slot, next)
+        if frame.mode == 'R' { jump(state, frame.body) }
+        else { branch(state, binary(state, '<', ty, next, bound), frame.body, frame.exit_label) }
+    }
+
+    priv fn loop_jump(ref state: Lowerer, op: chr) {
+        let frame: LoopFrame = state.loops.last()
+        if op == 'b' {
+            state.loops.last().broke = true
+            jump(state, frame.exit_label)
+        } else {
+            state.loops.last().continued = true
+            jump(state, frame.next)
+        }
+    }
+}

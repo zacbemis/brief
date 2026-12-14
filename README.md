@@ -210,6 +210,12 @@ accept `bln` conditions and evaluate only the selected branch. An `if` expressio
 without a final `else` has type `[]` unless it diverges; branches used as a value
 must agree in type, excluding branches that return early.
 
+Use `for { ... }` for an infinite loop, `for condition { ... }` for a `bln`
+condition rechecked on each iteration, and `for i: int in start..end { ... }`
+or `for start..end { ... }` for integer ranges. `..` excludes the end, `..=`
+includes it, and the bounds are evaluated once. `break` exits the innermost
+loop; `cont` advances a range or goes back to the condition or body.
+
 Numeric expressions keep their operand width: integer arithmetic wraps except
 that division and remainder trap on zero or signed overflow. Floating-point
 arithmetic uses IEEE semantics, and `%` is integer-only. Comparisons support

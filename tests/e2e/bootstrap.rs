@@ -1,5 +1,6 @@
 mod bitwise;
 mod conditional;
+mod loops;
 mod primitives;
 
 use std::fs;

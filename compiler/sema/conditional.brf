@@ -25,7 +25,7 @@ mod Sema {
         let ty: chr = if node.op == 'v' { join_type(state, then_arm, else_arm) } else { 'u' }
         if state.typed.(condition).ty == 'n' || (both_diverge && node.op != 'm') {
             ty = 'n'
-            state.scope.mark_return()
+            state.scope.mark_diverging()
         }
         Node['I', ty, node.op, then_arm, else_arm, 0]
     }

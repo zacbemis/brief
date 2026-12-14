@@ -1,0 +1,80 @@
+use std.Str
+use Syntax.Ast
+use Syntax.Ast.Kind
+
+mod Sema {
+    priv type LoopFrame [mode: chr, header_diverges: bln, broke: bln]
+
+    priv fn check_loop_header(ref state: Checker, id: ulng, node: Ast.Node): Node {
+        // The header's expressions still belong to the enclosing loop and scope.
+        state.loop_headers.add(id)
+        let mode: chr = if node.kind == Kind.range_header() { 'r' } else { node.op }
+        Node['H', 'u', mode, 0, 0, 0]
+    }
+
+    priv fn check_loop_body(ref state: Checker, node: Ast.Node): Node {
+        let header: Ast.Node = state.syntax.nodes.(state.loop_headers.take())
+        let ty: chr = 'u'
+        let header_diverges: bln = false
+        if node.op == 'c' {
+            require_type(state, node.left, 'b')
+            header_diverges = state.typed.(node.left).ty == 'n'
+        } else if is_range(node.op) {
+            ty = check_range(state, header, node.left, node.right)
+            header_diverges = state.typed.(node.left).ty == 'n' || state.typed.(node.right).ty == 'n'
+        }
+        state.scope.enter(false)
+        state.loops.add(LoopFrame[node.op, header_diverges, false])
+        let slot: ulng = 0
+        if is_range(node.op) && state.error.message.is_empty() {
+            slot = if header.op == '\0' { state.scope.hidden() } else {
+                state.scope.define(spelling(state.source, header.span), ty)
+            }
+            state.locals.add(ty)
+        }
+        Node['F', ty, node.op, node.left, node.right, slot]
+    }
+
+    priv fn check_loop_end(ref state: Checker): Node {
+        let loop: LoopFrame = state.loops.take()
+        let diverges: bln = loop.header_diverges || (loop.mode == 'i' && !loop.broke)
+        if diverges { state.scope.mark_diverging() }
+        Node['K', if diverges { 'n' } else { 'u' }, '\0', 0, 0, 0]
+    }
+
+    priv fn check_loop_jump(ref state: Checker, node: Ast.Node): Node {
+        if state.loops.is_empty() {
+            let message: Str = if node.op == 'b' { "`break` outside of a loop" } else { "`cont` outside of a loop" }
+            state.error = Diag.error(node.span.start, message)
+        } else if node.op == 'b' && state.scope.reachable() {
+            state.loops.last().broke = true
+        }
+        state.scope.mark_diverging()
+        Node['J', 'n', node.op, 0, 0, 0]
+    }
+
+    priv fn check_range(ref state: Checker, header: Ast.Node, start: ulng, end: ulng): chr {
+        if header.op != '\0' {
+            if !Types.is_int(header.op) {
+                state.error = Diag.named(header.span.start, "range loop variable must be an integer type, found", Types.name(header.op), "")
+            }
+            require_type(state, start, header.op)
+            require_type(state, end, header.op)
+            ret header.op
+        }
+
+        resolve_numeric(state, start, state.typed.(end).ty)
+        let start_ty: chr = state.typed.(start).ty
+        resolve_numeric(state, end, start_ty)
+        let end_ty: chr = state.typed.(end).ty
+        let ty: chr = if start_ty != 'n' { start_ty } else { if end_ty != 'n' { end_ty } else { 'i' } }
+        if !Types.is_int(ty) && state.error.message.is_empty() {
+            let bound: ulng = if start_ty != 'n' { start } else { end }
+            state.error = Diag.named(state.syntax.nodes.(bound).span.start, "range bounds must be an integer type, found", Types.name(ty), "")
+        }
+        require_type(state, end, ty)
+        ty
+    }
+
+    priv fn is_range(mode: chr): bln { mode == 'r' || mode == 'R' }
+}

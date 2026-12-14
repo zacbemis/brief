@@ -8,10 +8,13 @@ syntax/lexer.brf
 syntax/ast.brf
 syntax/parser.brf
 syntax/conditional.brf
+syntax/loops.brf
 sema/scope.brf
 sema/literals.brf
 sema/check.brf
 sema/conditional.brf
+sema/loops.brf
 ir/lower.brf
 ir/conditional.brf
+ir/loops.brf
 backend/qbe/emit.brf

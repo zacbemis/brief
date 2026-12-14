@@ -28,14 +28,25 @@ mod Syntax {
         }
 
         priv fn block(ref cursor: Cursor, depth: int): ulng {
+            block_contents(cursor, depth, true)
+        }
+
+        priv fn block_contents(ref cursor: Cursor, depth: int, opens_scope: bln): ulng {
             let open: Diag.Span = cursor.lookahead.span
             expect(cursor, "{", "expected `{`")
             if !cursor.error.message.is_empty() { ret Ast.absent() }
-            push(cursor, Ast.Node[open, Kind.enter_block(), '\0', 0, 0])
+            if opens_scope { push(cursor, Ast.Node[open, Kind.enter_block(), '\0', 0, 0]) }
             let tail: ulng = Ast.absent()
             for cursor.error.message.is_empty() && cursor.lookahead.symbol != '}' && !at_eof(cursor) {
                 if cursor.lexer.matches(cursor.lookahead, "let") {
                     binding(cursor, depth)
+                } else if cursor.lexer.matches(cursor.lookahead, "for") {
+                    for_statement(cursor, depth)
+                    boundary(cursor)
+                } else if cursor.lexer.matches(cursor.lookahead, "break") {
+                    loop_jump(cursor, 'b')
+                } else if cursor.lexer.matches(cursor.lookahead, "cont") {
+                    loop_jump(cursor, 'c')
                 } else if cursor.lexer.matches(cursor.lookahead, "ret") {
                     let keyword: Diag.Span = cursor.lookahead.span
                     advance(cursor)
