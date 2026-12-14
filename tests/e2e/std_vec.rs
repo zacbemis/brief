@@ -1,12 +1,11 @@
 use std::path::Path;
 
-use crate::harness::{STR_SOURCE, compile_sources_and_run, compile_sources_expect_err};
+use crate::harness::{
+    ARR_SOURCE, MEMORY_SOURCE, STR_SOURCE, VEC_SOURCE, compile_sources_and_run,
+    compile_sources_expect_err,
+};
 #[cfg(unix)]
 use crate::harness::{compile_source_expect_signal, compile_sources_expect_signal};
-
-const VEC_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/vec.brf");
-const MEMORY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/memory.brf");
-const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
 
 fn vec_sources() -> [&'static Path; 3] {
     [

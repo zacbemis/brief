@@ -447,12 +447,12 @@ type Point [ x: int, y: int ]
 #[test]
 fn checks_main_with_cli_args_and_rejects_invalid_signatures() {
     use brief::diag::SourceMap;
-    const ARR: &str = include_str!("../../../std/arr.brf");
+    const ARR: &str = include_str!("../../../std/collections/arr.brf");
     const STR: &str = include_str!("../../../std/str.brf");
 
     let check_with_std = |src: &str| {
         let mut sources = SourceMap::new();
-        sources.add_file("std/arr.brf", ARR);
+        sources.add_file("std/collections/arr.brf", ARR);
         sources.add_file("std/str.brf", STR);
         sources.add_file("main.brf", src);
         brief::check_sources(&sources)

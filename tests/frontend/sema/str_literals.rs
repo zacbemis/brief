@@ -1,7 +1,7 @@
 use super::{check_err, compile};
 
 const STR: &str = include_str!("../../../std/str.brf");
-const ARR: &str = include_str!("../../../std/arr.brf");
+const ARR: &str = include_str!("../../../std/collections/arr.brf");
 
 #[test]
 fn uses_the_expected_types_owning_module_constructor() {

@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use crate::harness::{
-    compile_source_and_run, compile_source_expect_err, compile_sources_and_run,
-    compile_with_str_and_run,
+    ARR_SOURCE, MEMORY_SOURCE, VEC_SOURCE, compile_source_and_run, compile_source_expect_err,
+    compile_sources_and_run, compile_with_str_and_run,
 };
 
 #[test]
@@ -39,7 +39,6 @@ fn main(): int {
 
 #[test]
 fn indexes_arr_and_vec_places_without_re_evaluating_the_receiver() {
-    let std = |name| Path::new(env!("CARGO_MANIFEST_DIR")).join("std").join(name);
     let result = compile_sources_and_run(
         "collection_index_places",
         r#"
@@ -89,7 +88,11 @@ fn main(): int {
     if ok { 0 } else { 7 }
 }
 "#,
-        &[&std("arr.brf"), &std("vec.brf"), &std("memory.brf")],
+        &[
+            Path::new(ARR_SOURCE),
+            Path::new(VEC_SOURCE),
+            Path::new(MEMORY_SOURCE),
+        ],
     );
     assert_eq!(result, 0);
 }

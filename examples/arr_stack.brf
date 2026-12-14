@@ -1,4 +1,4 @@
-// Build: brief docs/examples/arr_stack.brf -o arr_stack
+// Build: brief examples/arr_stack.brf -o arr_stack
 // Run: ./arr_stack
 
 type Point[x: int, y: int]

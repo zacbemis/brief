@@ -1,11 +1,10 @@
 use std::path::Path;
 
-use crate::harness::{STR_SOURCE, compile_sources_and_run, compile_sources_expect_err};
+use crate::harness::{
+    ARR_SOURCE, MEMORY_SOURCE, STR_SOURCE, compile_sources_and_run, compile_sources_expect_err,
+};
 #[cfg(unix)]
 use crate::harness::{compile_source_expect_signal, compile_sources_expect_signal};
-
-const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
-const MEMORY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/memory.brf");
 
 fn run(name: &str, source: &str) {
     assert_eq!(
@@ -23,17 +22,17 @@ fn array_examples_build_and_run() {
     for (name, source, modules) in [
         (
             "arr_stack",
-            include_str!("../../docs/examples/arr_stack.brf"),
+            include_str!("../../examples/arr_stack.brf"),
             stack_sources,
         ),
         (
             "arr_heap",
-            include_str!("../../docs/examples/arr_heap.brf"),
+            include_str!("../../examples/arr_heap.brf"),
             heap_sources,
         ),
         (
             "arr_algorithms",
-            include_str!("../../docs/examples/arr_algorithms.brf"),
+            include_str!("../../examples/arr_algorithms.brf"),
             heap_sources,
         ),
     ] {

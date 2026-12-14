@@ -1,13 +1,10 @@
 use std::path::Path;
 
 use crate::harness::{
-    compile_source_expect_signal, compile_sources_and_run, compile_sources_expect_err,
-    compile_sources_expect_signal, compile_sources_with_c_helper_and_run,
+    ARENA_SOURCE, ARR_SOURCE, MEMORY_SOURCE, compile_source_expect_signal, compile_sources_and_run,
+    compile_sources_expect_err, compile_sources_expect_signal,
+    compile_sources_with_c_helper_and_run,
 };
-
-const ARENA_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arena.brf");
-const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
-const MEMORY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/memory.brf");
 
 fn arena_sources() -> [&'static Path; 3] {
     [

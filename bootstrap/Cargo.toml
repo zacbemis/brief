@@ -14,6 +14,18 @@ name = "brief"
 path = "src/main.rs"
 bench = false
 
+[[test]]
+name = "frontend"
+path = "../tests/frontend/main.rs"
+
+[[test]]
+name = "codegen"
+path = "../tests/codegen/main.rs"
+
+[[test]]
+name = "e2e"
+path = "../tests/e2e/main.rs"
+
 [[bench]]
 name = "compiler"
 harness = false

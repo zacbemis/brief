@@ -1,19 +1,19 @@
 # Brief
 
-Brief is a compiled programming language written in Rust (with zero crate dependencies). The `brief` binary bundles [QBE](https://c9x.me/compile/) and the standard library, so compiling programs only requires a system C compiler (`cc`).
+Brief is a compiled programming language. Its stage-0 compiler is written in Rust with no crate dependencies. The `brief` binary bundles [QBE](https://c9x.me/compile/) and the standard library, so compiling programs only requires a system C compiler (`cc`).
 
 ## Setup
 
 Install `brief` into your `PATH` (requires Rust and `cc`):
 
 ```sh
-cargo install --path .
+cargo install --locked --path bootstrap
 ```
 
-Or build a standalone binary to copy/share (`target/release/brief`):
+Or build a standalone binary to copy/share (`build/release/brief`):
 
 ```sh
-cargo build --release
+make release
 ```
 
 ## Usage
@@ -21,14 +21,14 @@ cargo build --release
 Compile and run a program:
 
 ```sh
-brief docs/examples/tic_tac_toe.brf -o tic_tac_toe
+brief examples/tic_tac_toe.brf -o tic_tac_toe
 ./tic_tac_toe
 ```
 
 Emit QBE IL instead of linking an executable:
 
 ```sh
-brief docs/examples/base.brf --emit-qbe
+brief examples/base.brf --emit-qbe
 ```
 
 ```text
@@ -66,7 +66,7 @@ is the type in `let a: Arr(int) = Arr(int).empty()`. Inside the module, `Arr`
 refers to the current specialization. Module aliases work the same way. Other
 member types always use their own names, such as `Point.Bounds`.
 
-More examples live in [`docs/examples/`](docs/examples/).
+More examples live in [`examples/`](examples/).
 
 ### Command-line arguments
 
@@ -187,8 +187,16 @@ Generic function bodies are type-checked when specialized.
 
 ## Development
 
+- [`bootstrap/`](bootstrap/) — Rust compiler, Cargo manifest, and benchmarks
+- [`std/`](std/) and [`vendor/qbe/`](vendor/qbe/) — shared standard library and backend
+- [`tests/`](tests/) and [`examples/`](examples/) — compiler tests and example programs
+- `build/` — gitignored build artifacts
+
 ```sh
-./scripts/check.sh   # fmt, check, and clippy
-cargo test           # frontend, codegen, and end-to-end tests
-cargo bench          # compiler pipeline benchmarks
+make stage0  # build/debug/brief
+make check   # fmt, check, and clippy
+make test    # frontend, codegen, and end-to-end tests
+make bench   # compiler pipeline benchmarks
 ```
+
+For Cargo options directly, pass `--manifest-path bootstrap/Cargo.toml`.

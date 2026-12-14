@@ -16,25 +16,25 @@ struct StdSource {
 
 const STD_SOURCES: &[StdSource] = &[
     StdSource {
-        virtual_path: "<std>/memory.brf",
+        virtual_path: "<std>/mem/memory.brf",
         mod_paths: &[&["std", "memory"]],
         deps: &[],
-        source: include_str!("../std/memory.brf"),
+        source: include_str!("../../std/mem/memory.brf"),
     },
     StdSource {
-        virtual_path: "<std>/arr.brf",
+        virtual_path: "<std>/collections/arr.brf",
         mod_paths: &[&["std", "Arr"]],
         deps: &[],
-        source: include_str!("../std/arr.brf"),
+        source: include_str!("../../std/collections/arr.brf"),
     },
     StdSource {
-        virtual_path: "<std>/vec.brf",
+        virtual_path: "<std>/collections/vec.brf",
         mod_paths: &[&["std", "Vec"]],
         deps: &[&["std", "Arr"], &["std", "memory"]],
-        source: include_str!("../std/vec.brf"),
+        source: include_str!("../../std/collections/vec.brf"),
     },
     StdSource {
-        virtual_path: "<std>/hash.brf",
+        virtual_path: "<std>/collections/hash.brf",
         mod_paths: &[&["std", "Map"], &["std", "Set"], &["std", "HashTable"]],
         deps: &[
             &["std", "Arr"],
@@ -42,58 +42,58 @@ const STD_SOURCES: &[StdSource] = &[
             &["std", "memory"],
             &["std", "HashTable"],
         ],
-        source: include_str!("../std/hash.brf"),
+        source: include_str!("../../std/collections/hash.brf"),
     },
     StdSource {
-        virtual_path: "<std>/arena.brf",
+        virtual_path: "<std>/mem/arena.brf",
         mod_paths: &[&["std", "Arena"]],
         deps: &[&["std", "Arr"], &["std", "memory"]],
-        source: include_str!("../std/arena.brf"),
+        source: include_str!("../../std/mem/arena.brf"),
     },
     StdSource {
         virtual_path: "<std>/str.brf",
         mod_paths: &[&["std", "Str"]],
         deps: &[],
-        source: include_str!("../std/str.brf"),
+        source: include_str!("../../std/str.brf"),
     },
     StdSource {
         virtual_path: "<std>/sys/libc.brf",
         mod_paths: &[&["std", "Sys", "LibC"]],
         deps: &[],
-        source: include_str!("../std/sys/libc.brf"),
+        source: include_str!("../../std/sys/libc.brf"),
     },
     StdSource {
         virtual_path: "<std>/sys/c_string.brf",
         mod_paths: &[&["std", "Sys", "CString"]],
         deps: &[&["std", "Str"], &["std", "memory"]],
-        source: include_str!("../std/sys/c_string.brf"),
+        source: include_str!("../../std/sys/c_string.brf"),
     },
     #[cfg(target_os = "linux")]
     StdSource {
         virtual_path: "<std>/sys/errno_linux.brf",
         mod_paths: &[&["std", "Sys", "Errno"]],
         deps: &[],
-        source: include_str!("../std/sys/errno_linux.brf"),
+        source: include_str!("../../std/sys/errno_linux.brf"),
     },
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     StdSource {
         virtual_path: "<std>/sys/errno_bsd.brf",
         mod_paths: &[&["std", "Sys", "Errno"]],
         deps: &[],
-        source: include_str!("../std/sys/errno_bsd.brf"),
+        source: include_str!("../../std/sys/errno_bsd.brf"),
     },
     StdSource {
-        virtual_path: "<std>/io.brf",
+        virtual_path: "<std>/io/io.brf",
         mod_paths: &[&["std", "IO"]],
         deps: &[
             &["std", "Str"],
             &["std", "Sys", "LibC"],
             &["std", "Sys", "Errno"],
         ],
-        source: include_str!("../std/io.brf"),
+        source: include_str!("../../std/io/io.brf"),
     },
     StdSource {
-        virtual_path: "<std>/file.brf",
+        virtual_path: "<std>/io/file.brf",
         mod_paths: &[&["std", "File"]],
         deps: &[
             &["std", "Arr"],
@@ -103,7 +103,7 @@ const STD_SOURCES: &[StdSource] = &[
             &["std", "Sys", "LibC"],
             &["std", "Sys", "CString"],
         ],
-        source: include_str!("../std/file.brf"),
+        source: include_str!("../../std/io/file.brf"),
     },
     StdSource {
         virtual_path: "<std>/num.brf",
@@ -126,10 +126,10 @@ const STD_SOURCES: &[StdSource] = &[
             &["std", "memory"],
             &["std", "Sys", "LibC"],
         ],
-        source: include_str!("../std/num.brf"),
+        source: include_str!("../../std/num.brf"),
     },
     StdSource {
-        virtual_path: "<std>/process.brf",
+        virtual_path: "<std>/sys/process.brf",
         mod_paths: &[&["std", "Process"]],
         deps: &[
             &["std", "Arr"],
@@ -139,7 +139,7 @@ const STD_SOURCES: &[StdSource] = &[
             &["std", "Sys", "CString"],
             &["std", "Sys", "Errno"],
         ],
-        source: include_str!("../std/process.brf"),
+        source: include_str!("../../std/sys/process.brf"),
     },
 ];
 

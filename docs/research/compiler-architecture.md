@@ -4,20 +4,21 @@ Research notes for the initial Brief compiler: a small, zero-dependency Rust fro
 
 ## High-Level Pipeline
 
-This maps directly onto the repository's `src/` layout:
+This is the pipeline of the Rust stage-0 compiler in `bootstrap/src/`:
 
 ```text
 .brf source
   │
-  ▼  src/frontend/
+  ▼  syntax/
   ├── lexer   → flat token stream + spans
-  ├── parser  → untyped AST (recursive descent + Pratt expressions)
-  └── sema    → name resolution + type checking → Typed AST
+  └── parser  → untyped AST (recursive descent + Pratt expressions)
   │
-  ▼  src/ir/
+  ▼  sema/    → name resolution + type checking → Typed AST
+  │
+  ▼  ir/
   └── lower   → flat CFG / three-address IR (basic blocks + stack slots)
   │
-  ▼  src/backend/
+  ▼  backend/
   └── qbe     → textual QBE IL → `qbe` (.s) → `cc` (native binary)
 ```
 
@@ -25,13 +26,13 @@ Prior art with this exact boundary includes QBE's tutorial `minic`, `cproc`, and
 
 ## Layer Responsibilities
 
-### 1. `src/common/` — Shared Types, Symbols, Diagnostics
+### 1. `types.rs` and `diag.rs` — Shared Types, Symbols, Diagnostics
 
 - **Spans & diagnostics**: store byte offsets (`Span { start, end }`) and compute `line:col` lazily only when formatting an error.
 - **Type representation**: a compact `Type` / `TypeId` table owned in one place. Starts with C-like primitives (`int`, `uint`, `lng`, `bln`, `chr`, pointers, arrays, structs) and extends cleanly later to Brief's tagged symbols/errors without touching the backend.
 - **Numeric IDs over strings**: use small integer IDs (`SymbolId`, `TypeId`, `FuncId`) for resolved declarations to avoid string cloning/lookups in later passes and keep lexical shadowing simple.
 
-### 2. `src/frontend/` — Syntax & Semantics
+### 2. `syntax/` and `sema/` — Syntax & Semantics
 
 - **Lexer**: single-pass byte scanner producing `Vec<Token>` with spans.
 - **Parser**:
@@ -45,7 +46,7 @@ Prior art with this exact boundary includes QBE's tutorial `minic`, `cproc`, and
   - Checks types, mutability (`const` vs mutable), lvalues, return paths, and loop control flow (`break`/`continue`).
   - Produces a **Typed AST** where every name is resolved to an ID and every expression has a known type—downstream passes never re-resolve names or re-infer types.
 
-### 3. `src/ir/` — Flat Three-Address CFG IR
+### 3. `ir/` — Flat Three-Address CFG IR
 
 - **Skip SSA/`phi` construction in the frontend/IR**:
   - Allocate mutable local variables in stack slots (`alloc4`/`alloc8`) in the function's entry block and access them via `load`/`store`.
@@ -56,7 +57,7 @@ Prior art with this exact boundary includes QBE's tutorial `minic`, `cproc`, and
   - Lowering flattens nested expressions, short-circuit `&&`/`||`, `if`/`else`, and loops into basic blocks with explicit evaluation order.
 - Keeping this thin IR distinct from QBE text emission makes lowering independently testable and keeps the QBE backend mechanical.
 
-### 4. `src/backend/qbe.rs` — Thin Emitter & Driver
+### 4. `backend/qbe/` — Thin Emitter & Driver
 
 - Translates IR 1:1 into textual QBE IL:
   - **Scalars**: `bln`/`chr`/`sht`/`int`/`uint` operate in `w` (with sub-word `loadub`/`loadsh`/`storeb`/`storeh` in memory); `lng`/`ulng`/pointers use `l`; `flt`/`dbl` use `s`/`d`.

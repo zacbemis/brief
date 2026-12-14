@@ -3,11 +3,9 @@ use std::path::Path;
 #[cfg(unix)]
 use crate::harness::compile_sources_expect_signal;
 use crate::harness::{
-    STR_SOURCE, compile_source_and_run, compile_sources_and_run, compile_sources_expect_err,
-    compile_with_str_and_run,
+    ARR_SOURCE, MEMORY_SOURCE, STR_SOURCE, VEC_SOURCE, compile_source_and_run,
+    compile_sources_and_run, compile_sources_expect_err, compile_with_str_and_run,
 };
-
-const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
 
 #[test]
 fn dispatches_to_a_user_defined_literal_constructor_without_the_stdlib() {
@@ -68,7 +66,6 @@ fn main(): int {
 
 #[test]
 fn validates_runtime_memory_and_byte_lists() {
-    let std_path = |file| Path::new(env!("CARGO_MANIFEST_DIR")).join("std").join(file);
     let result = compile_sources_and_run(
         "std_str_runtime_and_collections",
         r#"
@@ -110,9 +107,9 @@ fn main(): int {
 "#,
         &[
             Path::new(STR_SOURCE),
-            &std_path("arr.brf"),
-            &std_path("vec.brf"),
-            &std_path("memory.brf"),
+            Path::new(ARR_SOURCE),
+            Path::new(VEC_SOURCE),
+            Path::new(MEMORY_SOURCE),
         ],
     );
     assert_eq!(result, 0);

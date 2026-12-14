@@ -9,7 +9,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static TEST_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-pub const STR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/str.brf");
+pub const ARENA_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/mem/arena.brf");
+pub const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/collections/arr.brf");
+pub const FILE_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/io/file.brf");
+pub const IO_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/io/io.brf");
+pub const LIBC_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/sys/libc.brf");
+pub const MEMORY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/mem/memory.brf");
+pub const NUM_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/num.brf");
+pub const PROCESS_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/sys/process.brf");
+pub const STR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/str.brf");
+pub const VEC_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/collections/vec.brf");
+pub const VENDORED_QBE: &str = env!("BRIEF_EMBEDDED_QBE_PATH");
 
 fn unique_temp_stem(prefix: &str, name: &str) -> String {
     let pid = std::process::id();
@@ -218,7 +228,7 @@ pub fn compile_sources_with_c_helper_and_run(
         String::from_utf8_lossy(&emit.stderr)
     );
 
-    let mut qbe = Command::new("qbe")
+    let mut qbe = Command::new(VENDORED_QBE)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

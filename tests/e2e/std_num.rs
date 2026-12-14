@@ -2,13 +2,10 @@ use std::path::Path;
 
 #[cfg(unix)]
 use crate::harness::compile_source_expect_signal;
-use crate::harness::{STR_SOURCE, compile_sources_and_output, compile_sources_and_run};
-
-const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
-const IO_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/io.brf");
-const LIBC_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/sys/libc.brf");
-const MEMORY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/memory.brf");
-const NUM_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/num.brf");
+use crate::harness::{
+    ARR_SOURCE, IO_SOURCE, LIBC_SOURCE, MEMORY_SOURCE, NUM_SOURCE, STR_SOURCE,
+    compile_sources_and_output, compile_sources_and_run,
+};
 
 #[test]
 fn overriding_one_numeric_module_keeps_its_bundled_siblings() {

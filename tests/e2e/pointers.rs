@@ -2,7 +2,7 @@ use crate::harness::{compile_source_and_run, compile_with_str_and_run};
 
 #[test]
 fn base_pointer_example_and_pick_return_ref() {
-    // Mirrors docs/examples/base.brf verbatim (including // comments) plus verifying bools & pick.
+    // Mirrors examples/base.brf verbatim (including // comments) plus verifying bools & pick.
     assert_eq!(
         compile_source_and_run(
             "ptr_base_example",

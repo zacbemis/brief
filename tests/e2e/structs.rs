@@ -372,7 +372,7 @@ fn first_ref(ref p: Pair): ref int {
 }
 
 fn main(): int {
-    // 1. Basic unnamed record from docs/examples/base.brf.
+    // 1. Basic unnamed record from examples/base.brf.
     let p: Pair = Pair[10, 20]
     if p.0 + p.1 != 30 { ret 1 }
 

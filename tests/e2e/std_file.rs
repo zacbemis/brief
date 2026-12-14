@@ -2,13 +2,10 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::harness::{STR_SOURCE, compile_sources_and_run};
-
-const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
-const FILE_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/file.brf");
-const LIBC_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/sys/libc.brf");
-const MEMORY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/memory.brf");
-const VEC_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/vec.brf");
+use crate::harness::{
+    ARR_SOURCE, FILE_SOURCE, LIBC_SOURCE, MEMORY_SOURCE, STR_SOURCE, VEC_SOURCE,
+    compile_sources_and_run,
+};
 
 static DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -94,7 +91,7 @@ fn main(): int {{
 "#
     );
 
-    // Explicitly pass all std files to verify standalone compilation of std/file.brf.
+    // Explicitly pass all std files to verify standalone compilation of std/io/file.brf.
     let code = compile_sources_and_run(
         "std_file_basic",
         &source,

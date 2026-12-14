@@ -43,7 +43,10 @@ const QBE_SOURCES: &[&str] = &[
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
-    let qbe_dir = manifest_dir.join("vendor").join("qbe");
+    let root_dir = manifest_dir
+        .parent()
+        .expect("bootstrap package must be in the repository root");
+    let qbe_dir = root_dir.join("vendor/qbe");
 
     println!("cargo:rerun-if-env-changed=CC");
     for rel in QBE_HEADERS.iter().chain(QBE_SOURCES.iter()) {

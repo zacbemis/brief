@@ -3,13 +3,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::harness::{
-    STR_SOURCE, compile_sources_and_output, compile_sources_and_run, compile_with_c_helper_and_run,
+    ARR_SOURCE, LIBC_SOURCE, MEMORY_SOURCE, PROCESS_SOURCE, STR_SOURCE, compile_sources_and_output,
+    compile_sources_and_run, compile_with_c_helper_and_run,
 };
-
-const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
-const LIBC_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/sys/libc.brf");
-const MEMORY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/memory.brf");
-const PROCESS_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/process.brf");
 
 static DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -55,7 +51,7 @@ fn main(): int {
 }
 "#;
 
-    // Explicitly pass std files to verify standalone compilation of std/process.brf.
+    // Explicitly pass std files to verify standalone compilation of std/sys/process.brf.
     let code = compile_sources_and_run(
         "std_process_status_and_validation",
         source,

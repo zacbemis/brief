@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use crate::harness::{compile_sources_and_run, compile_sources_with_c_helper_and_run};
-
-const MEMORY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/memory.brf");
+use crate::harness::{
+    MEMORY_SOURCE, compile_sources_and_run, compile_sources_with_c_helper_and_run,
+};
 
 fn run(name: &str, source: &str) {
     assert_eq!(

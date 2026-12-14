@@ -1,3 +1,4 @@
-/target
+/build/
+target/
 /showcase
 /tic_tac_toe

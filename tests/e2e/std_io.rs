@@ -1,14 +1,11 @@
 use std::path::Path;
 
 use crate::harness::{
-    STR_SOURCE, compile_sources_and_output, compile_sources_and_run, compile_sources_with_stdin,
-    compile_with_c_helper_and_run,
+    ARR_SOURCE, IO_SOURCE, LIBC_SOURCE, STR_SOURCE, compile_sources_and_output,
+    compile_sources_and_run, compile_sources_with_stdin, compile_with_c_helper_and_run,
 };
 
-const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/arr.brf");
-const IO_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/io.brf");
-const LIBC_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/std/sys/libc.brf");
-const TIC_TAC_TOE_SOURCE: &str = include_str!("../../docs/examples/tic_tac_toe.brf");
+const TIC_TAC_TOE_SOURCE: &str = include_str!("../../examples/tic_tac_toe.brf");
 
 #[test]
 fn prints_and_flushes_strings_to_stdout() {
