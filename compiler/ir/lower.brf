@@ -6,7 +6,10 @@ mod Ir {
     // Ordered labeled blocks. For arithmetic and comparisons ty is the operand
     // type; for memory instructions it describes the slot's storage type.
     type Inst [op: chr, ty: chr, left: Value, right: Value, target: ulng, otherwise: ulng]
-    type Program [instructions: Vec(Inst), locals: Vec(chr)]
+    type Argument [ty: chr, value: Value]
+    type Call [callee: ulng, first: ulng, count: ulng]
+    type Function [instructions: Vec(Inst), locals: Vec(chr), calls: Vec(Call), arguments: Vec(Argument), param_count: ulng, return_ty: chr]
+    type Program [functions: Vec(Function), main: ulng]
 
     priv type LogicalFrame [entered: bln, slot: ulng, join: ulng]
     priv type Lowerer [
@@ -17,28 +20,50 @@ mod Ir {
         loop_headers: Vec(ulng)
         loops: Vec(LoopFrame)
         locals: Vec(chr)
+        calls: Vec(Call)
+        arguments: Vec(Argument)
+        return_ty: chr
         next_label: ulng
         open: bln
     ]
 
     fn lower(program: Sema.TypedProgram): Program {
-        let count: ulng = program.nodes.len()
+        let functions: Vec(Function) = Vec(Function).with_capacity(program.functions.len())
+        for i: ulng in 0..program.functions.len() {
+            functions.add(lower_function(program.functions.(i)))
+        }
+        Program[functions, program.main]
+    }
+
+    fn free(ref program: Program) {
+        for i: ulng in 0..program.functions.len() {
+            program.functions.(i).instructions.free()
+            program.functions.(i).locals.free()
+            program.functions.(i).calls.free()
+            program.functions.(i).arguments.free()
+        }
+        program.functions.free()
+    }
+
+    priv fn lower_function(function: Sema.TypedFunction): Function {
+        let count: ulng = function.nodes.len()
         let state: Lowerer = Lowerer[
             Vec(Value).with_capacity(count), Vec(Inst).new(), Vec(LogicalFrame).new(), Vec(IfFrame).new(),
-            Vec(ulng).new(), Vec(LoopFrame).new(), program.locals, 0, true
+            Vec(ulng).new(), Vec(LoopFrame).new(), function.locals.clone(), Vec(Call).new(), Vec(Argument).new(),
+            function.return_ty, 0, true
         ]
         for i: ulng in 0..count {
-            let node: Sema.Node = program.nodes.(i)
-            let value: Value = lower_node(state, program.nodes, node)
+            let node: Sema.Node = function.nodes.(i)
+            let value: Value = lower_node(state, function.nodes, node)
             state.values.add(value)
         }
-        if state.open { emit_return(state, state.values.(program.body)) }
+        if state.open { emit_return(state, state.values.(function.body)) }
         state.values.free()
         state.logical.free()
         state.conditionals.free()
         state.loop_headers.free()
         state.loops.free()
-        Program[state.instructions, state.locals]
+        Function[state.instructions, state.locals, state.calls, state.arguments, function.param_count, function.return_ty]
     }
 
     priv fn lower_node(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
@@ -74,6 +99,7 @@ mod Ir {
             ret constant(0)
         }
 
+        if node.kind == 'C' { ret lower_call(state, nodes, node) }
         if node.kind == 'i' { ret constant(node.value) }
         if node.kind == 'n' { ret load(state, node.left) }
         if node.kind == 'a' { ret state.values.(node.left) }
@@ -99,7 +125,8 @@ mod Ir {
             }
             if state.open { store(state, target.left, rhs) }
         } else if node.kind == 'r' {
-            emit_return(state, state.values.(node.left))
+            let value: Value = if state.return_ty == 'u' { constant(0) } else { state.values.(node.left) }
+            emit_return(state, value)
         }
         constant(0)
     }
@@ -157,7 +184,7 @@ mod Ir {
     }
 
     priv fn emit_return(ref state: Lowerer, value: Value) {
-        state.instructions.add(Inst['r', 'i', value, constant(0), 0, 0])
+        state.instructions.add(Inst['r', state.return_ty, value, constant(0), 0, 0])
         state.open = false
     }
 

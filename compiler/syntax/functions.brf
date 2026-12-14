@@ -1,0 +1,75 @@
+use std.Vec
+use Syntax.Ast
+use Syntax.Ast.Kind
+use Syntax.Lexer
+
+mod Syntax {
+    mod Parser {
+        priv fn function_decl(ref cursor: Cursor): Ast.Function {
+            advance(cursor)
+            let name: Lexer.Token = cursor.lookahead
+            let params: Vec(Ast.Param) = Vec(Ast.Param).new()
+            if !cursor.lexer.is_ident(name) {
+                cursor.error = Diag.error(name.span.start, "expected function name")
+            } else {
+                advance(cursor)
+                parameters(cursor, params)
+            }
+            let return_ty: chr = 'u'
+            let return_span: Diag.Span = name.span
+            if cursor.error.message.is_empty() && cursor.lookahead.symbol == ':' {
+                advance(cursor)
+                return_span = cursor.lookahead.span
+                return_ty = type_annotation(cursor)
+            }
+            // The semantic checker opens the body scope with the parameters in it.
+            let body: ulng = block_contents(cursor, 0, false)
+            if cursor.error.message.is_empty() && return_ty == 'u' { discard(cursor, body) }
+            Ast.Function[name.span, return_span, return_ty, params, cursor.nodes, body]
+        }
+
+        priv fn parameters(ref cursor: Cursor, ref params: Vec(Ast.Param)) {
+            expect(cursor, "(", "expected `(`")
+            if cursor.lookahead.symbol != ')' {
+                for cursor.error.message.is_empty() {
+                    let name: Lexer.Token = cursor.lookahead
+                    if !cursor.lexer.is_ident(name) {
+                        cursor.error = Diag.error(name.span.start, "expected parameter name")
+                        break
+                    }
+                    advance(cursor)
+                    expect(cursor, ":", "expected `:`")
+                    if !cursor.error.message.is_empty() { break }
+                    let ty: chr = type_annotation(cursor)
+                    params.add(Ast.Param[name.span, ty])
+                    if cursor.lookahead.symbol != ',' { break }
+                    advance(cursor)
+                }
+            }
+            expect(cursor, ")", "expected `)`")
+        }
+
+        priv fn call(ref cursor: Cursor, name: Diag.Span, depth: int): ulng {
+            let start: ulng = push(cursor, Ast.Node[name, Kind.call_start(), '\0', 0, 0])
+            advance(cursor)
+            let last: ulng = Ast.absent()
+            let count: ulng = 0
+            if cursor.lookahead.symbol != ')' {
+                for cursor.error.message.is_empty() {
+                    let arg: ulng = expression(cursor, 1, depth + 1, true)
+                    if !cursor.error.message.is_empty() { ret Ast.absent() }
+                    let span: Diag.Span = cursor.nodes.(arg).span
+                    last = push(cursor, Ast.Node[span, Kind.call_arg(), '\0', arg, last])
+                    count += 1
+                    if cursor.lookahead.symbol != ',' { break }
+                    advance(cursor)
+                }
+            }
+            let end: ulng = cursor.lookahead.span.end
+            expect(cursor, ")", "expected `)`")
+            if !cursor.error.message.is_empty() { ret Ast.absent() }
+            cursor.nodes.(start).left = count
+            push(cursor, Ast.Node[Diag.Span[name.start, end], Kind.call(), '\0', start, last])
+        }
+    }
+}

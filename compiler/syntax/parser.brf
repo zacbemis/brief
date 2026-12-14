@@ -14,17 +14,19 @@ mod Syntax {
             let lexer: Lexer = Lexer.start(source)
             let first: Lexer.Token = lexer.next()
             let cursor: Cursor = Cursor[lexer, first, Diag.none(), Vec(Ast.Node).new()]
-            expect(cursor, "fn", "expected `fn`")
-            expect(cursor, "main", "expected `main`")
-            expect(cursor, "(", "expected `(`")
-            expect(cursor, ")", "expected `)`")
-            expect(cursor, ":", "expected `:`")
-            expect(cursor, "int", "expected `int`")
-            let body: ulng = block(cursor, 0)
-            if cursor.error.message.is_empty() && !at_eof(cursor) {
+            let functions: Vec(Ast.Function) = Vec(Ast.Function).new()
+            for cursor.error.message.is_empty() && cursor.lexer.matches(cursor.lookahead, "fn") {
+                let function: Ast.Function = function_decl(cursor)
+                functions.add(function)
+                cursor.nodes = Vec(Ast.Node).new()
+            }
+            if functions.is_empty() {
+                cursor.error = Diag.error(cursor.lookahead.span.start, "expected `fn`")
+            } else if cursor.error.message.is_empty() && !at_eof(cursor) {
                 cursor.error = Diag.error(cursor.lookahead.span.start, "expected end of file")
             }
-            Result[Ast.Program[cursor.nodes, body], cursor.error]
+            cursor.nodes.free()
+            Result[Ast.Program[functions], cursor.error]
         }
 
         priv fn block(ref cursor: Cursor, depth: int): ulng {
@@ -50,12 +52,13 @@ mod Syntax {
                 } else if cursor.lexer.matches(cursor.lookahead, "ret") {
                     let keyword: Diag.Span = cursor.lookahead.span
                     advance(cursor)
-                    if cursor.lookahead.newline_before || cursor.lookahead.symbol == '}' || at_eof(cursor) {
-                        cursor.error = Diag.error(keyword.start, "expected a return value")
-                        break
+                    let value: ulng = if cursor.lookahead.newline_before || cursor.lookahead.symbol == '}' || at_eof(cursor) {
+                        Ast.absent()
+                    } else {
+                        let result: ulng = expression(cursor, 1, depth, false)
+                        boundary(cursor)
+                        result
                     }
-                    let value: ulng = expression(cursor, 1, depth, false)
-                    boundary(cursor)
                     push(cursor, Ast.Node[keyword, Kind.return_stmt(), '\0', value, 0])
                 } else {
                     let value: ulng = expression(cursor, 1, depth, false)
@@ -102,7 +105,7 @@ mod Syntax {
             advance(cursor)
             expect(cursor, ":", "expected `:`")
             if !cursor.error.message.is_empty() { ret }
-            let ty: chr = local_type(cursor)
+            let ty: chr = type_annotation(cursor)
             if !cursor.error.message.is_empty() { ret }
             expect(cursor, "=", "expected `=`")
             let value: ulng = expression(cursor, 1, depth, false)
@@ -110,7 +113,7 @@ mod Syntax {
             push(cursor, Ast.Node[name.span, Kind.binding(), ty, value, 0])
         }
 
-        priv fn local_type(ref cursor: Cursor): chr {
+        priv fn type_annotation(ref cursor: Cursor): chr {
             let token: Lexer.Token = cursor.lookahead
             if token.symbol == '[' {
                 advance(cursor)
@@ -125,7 +128,7 @@ mod Syntax {
                 }
                 cursor.error = Diag.named(token.span.start, "unknown type", cursor.lexer.text(token), "")
             } else {
-                cursor.error = Diag.error(token.span.start, "expected local variable type")
+                cursor.error = Diag.error(token.span.start, "expected a type")
             }
             '\0'
         }
@@ -194,6 +197,9 @@ mod Syntax {
             if cursor.lexer.matches(token, "if") { ret if_expression(cursor, depth, grouped) }
             if cursor.lexer.is_ident(token) {
                 advance(cursor)
+                if cursor.lookahead.symbol == '(' && (grouped || !cursor.lookahead.newline_before) {
+                    ret call(cursor, token.span, depth)
+                }
                 ret push(cursor, Ast.Node[token.span, Kind.name(), '\0', 0, 0])
             }
             if !token.is_assign && (token.symbol == '+' || token.symbol == '-' || token.symbol == '~'

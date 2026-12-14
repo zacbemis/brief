@@ -6,27 +6,25 @@ use std.memory
 mod Backend {
     mod Qbe {
         fn emit(program: Ir.Program): bln {
-            if !write("export function w $main() {\n@start\n") { ret false }
-            for i: ulng in 0..program.locals.len() {
-                let size: ulng = Types.size(program.locals.(i))
-                if size == 0 { cont }
-                let alloc: Str = if size == 8 { " =l alloc8 " } else { " =l alloc4 " }
-                if !(write("    %l") && emit_number(i) && write(alloc) && emit_number(size) && write("\n")) { ret false }
+            for i: ulng in 0..program.functions.len() {
+                if !emit_function(program.functions.(i), i, program.main) { ret false }
             }
-            for i: ulng in 0..program.instructions.len() {
-                if !emit_inst(program.instructions.(i), i) { ret false }
-            }
-            write("}\n") && C.fflush(null) == 0
+            C.fflush(null) == 0
         }
 
-        priv fn emit_inst(inst: Ir.Inst, index: ulng): bln {
+        priv fn emit_inst(function: Ir.Function, index: ulng, main: ulng): bln {
+            let inst: Ir.Inst = function.instructions.(index)
+            if inst.op == 'C' { ret emit_call(function, inst, index, main) }
             if inst.op == ':' { ret write("@b") && emit_number(inst.target) && write("\n") }
             if inst.op == 'j' { ret write("    jmp @b") && emit_number(inst.target) && write("\n") }
             if inst.op == '?' {
                 ret write("    jnz ") && emit_value(inst.left) && write(", @b") && emit_number(inst.target)
                     && write(", @b") && emit_number(inst.otherwise) && write("\n")
             }
-            if inst.op == 'r' { ret write("    ret ") && emit_value(inst.left) && write("\n") }
+            if inst.op == 'r' {
+                if inst.ty == 'u' { ret write("    ret\n") }
+                ret write("    ret ") && emit_value(inst.left) && write("\n")
+            }
             if inst.op == 'h' { ret write("    hlt\n") }
             if inst.op == 's' {
                 ret write("    store") && write(storage(inst.ty)) && write(" ") && emit_value(inst.left)

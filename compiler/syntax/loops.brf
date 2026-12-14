@@ -22,7 +22,7 @@ mod Syntax {
                     advance(cursor)
                     expect(cursor, ":", "expected `:`")
                     if !cursor.error.message.is_empty() { ret }
-                    let ty: chr = local_type(cursor)
+                    let ty: chr = type_annotation(cursor)
                     expect(cursor, "in", "expected `in`")
                     if !cursor.error.message.is_empty() { ret }
                     cursor.nodes.(header) = Ast.Node[name, Kind.range_header(), ty, 0, 0]

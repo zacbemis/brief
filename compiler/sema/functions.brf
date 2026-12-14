@@ -1,0 +1,113 @@
+use std.Arr
+use std.Map
+use std.Str
+use std.Vec
+use Syntax.Ast
+
+mod Sema {
+    type TypedProgram [functions: Vec(TypedFunction), main: ulng]
+    type Result [program: TypedProgram, error: Diag.Error]
+    priv type CallFrame [callee: ulng, next: ulng, diverges: bln]
+
+    fn check(source: Arr(byt), program: Ast.Program): Result {
+        let symbols: Map(Str, ulng) = Map(Str, ulng).new()
+        let checked: TypedProgram = TypedProgram[Vec(TypedFunction).new(), Ast.absent()]
+        let error: Diag.Error = Diag.none()
+        // Register signatures before checking any body. Function IDs are their
+        // declaration indices, including for forward and recursive calls.
+        for i: ulng in 0..program.functions.len() {
+            let func: Ast.Function = program.functions.(i)
+            let name: Str = spelling(source, func.name)
+            if Types.from_name(name) != '\0' {
+                error = Diag.named(func.name.start, "cannot define function with primitive type name", name, "")
+                break
+            }
+            if symbols.has(name) {
+                error = Diag.named(func.name.start, "duplicate function", name, "")
+                break
+            }
+            if name == "main" {
+                checked.main = i
+                if func.return_ty != 'i' {
+                    error = Diag.error(func.return_span.start, "`main` must return `int`")
+                    break
+                }
+                if !func.params.is_empty() {
+                    error = Diag.error(func.name.start, "`main` must have no parameters in stage 1")
+                    break
+                }
+            }
+            symbols.add(name, i)
+        }
+        if error.message.is_empty() && checked.main == Ast.absent() {
+            error = Diag.error(0, "missing `main` function")
+        }
+        if error.message.is_empty() {
+            for i: ulng in 0..program.functions.len() {
+                let body: FunctionResult = check_function(source, program.functions.(i), program.functions, symbols)
+                checked.functions.add(body.function)
+                if !body.error.message.is_empty() {
+                    error = body.error
+                    break
+                }
+            }
+        }
+        symbols.free()
+        Result[checked, error]
+    }
+
+    fn free(ref program: TypedProgram) {
+        for i: ulng in 0..program.functions.len() {
+            program.functions.(i).nodes.free()
+            program.functions.(i).locals.free()
+        }
+        program.functions.free()
+    }
+
+    priv fn check_parameters(ref state: Checker) {
+        for i: ulng in 0..state.syntax.params.len() {
+            let param: Ast.Param = state.syntax.params.(i)
+            let name: Str = spelling(state.source, param.name)
+            if state.scope.define(name, param.ty) == Scope.missing() {
+                state.error = Diag.named(param.name.start, "duplicate parameter", name, "")
+                ret
+            }
+            state.locals.add(param.ty)
+        }
+    }
+
+    priv fn check_call_start(ref state: Checker, node: Ast.Node): Node {
+        let name: Str = spelling(state.source, node.span)
+        if state.scope.resolve(name).id != Scope.missing() {
+            state.error = Diag.named(node.span.start, "cannot call local variable", name, " as a function")
+        } else if Types.from_name(name) != '\0' {
+            state.error = Diag.named(node.span.start, "cannot call type", name, " as a function")
+        } else if !state.symbols.has(name) {
+            state.error = Diag.named(node.span.start, "undefined function", name, "")
+        } else {
+            let callee: ulng = state.symbols.(name)
+            if state.functions.(callee).params.len() != node.left {
+                state.error = Diag.named(node.span.start, "wrong number of arguments to function", name, "")
+            } else {
+                state.calls.add(CallFrame[callee, 0, false])
+            }
+        }
+        no_value('u')
+    }
+
+    priv fn check_call_argument(ref state: Checker, node: Ast.Node): Node {
+        let frame: CallFrame = state.calls.last()
+        let expected: chr = state.functions.(frame.callee).params.(frame.next).ty
+        require_type(state, node.left, expected)
+        state.calls.last().next += 1
+        if state.typed.(node.left).ty == 'n' { state.calls.last().diverges = true }
+        Node['P', expected, '\0', node.left, node.right, 0]
+    }
+
+    priv fn check_call_end(ref state: Checker, node: Ast.Node): Node {
+        let frame: CallFrame = state.calls.take()
+        let function: Ast.Function = state.functions.(frame.callee)
+        let ty: chr = if frame.diverges { 'n' } else { function.return_ty }
+        Node['C', ty, '\0', 0, node.right, frame.callee]
+    }
+}

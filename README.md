@@ -202,9 +202,14 @@ Generic function bodies are type-checked when specialized.
 
 The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
 [compiler written in Brief](compiler/), which is stage 1. Stage 1 currently
-accepts a parameterless `main(): int` with scalar locals (`byt`, `sht`, `usht`,
-`int`, `uint`, `lng`, `ulng`, `flt`, `dbl`, `bln`, and `chr`) and the unit type
-`[]`. It supports assignment, numeric compound assignment, and nested blocks.
+accepts a parameterless `main(): int` and other top-level functions in the
+same source file. Functions take one group of by-value parameters and can be
+called before their definition, including in recursive and mutually recursive
+calls. Omitting the return type means `[]`.
+
+Locals, parameters, and returns support `byt`, `sht`, `usht`, `int`, `uint`,
+`lng`, `ulng`, `flt`, `dbl`, `bln`, `chr`, and `[]`. Stage 1 supports assignment,
+numeric compound assignment, and nested blocks.
 Use `ret` or a final expression to return a value. `if`, `else if`, and `else`
 accept `bln` conditions and evaluate only the selected branch. An `if` expression
 without a final `else` has type `[]` unless it diverges; branches used as a value
@@ -222,8 +227,8 @@ arithmetic uses IEEE semantics, and `%` is integer-only. Comparisons support
 matching scalar operands, with ordering limited to numbers and Unicode
 characters. Boolean operators are `!`, `&&`, and `||`, with short-circuiting
 for the latter two. Stage 1 also supports fixed-width bitwise operators and
-checked shifts. It emits QBE IL to stdout; explicit conversions are not yet
-implemented in stage 1.
+checked shifts. It emits QBE IL to stdout. Explicit conversions, references,
+generic functions, and modules are not yet implemented in stage 1.
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:

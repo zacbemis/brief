@@ -17,6 +17,9 @@ mod Syntax {
             fn loop_body(): chr { 'F' }
             fn loop_end(): chr { 'K' }
             fn loop_jump(): chr { 'J' }
+            fn call_start(): chr { 'Q' }
+            fn call_arg(): chr { 'P' }
+            fn call(): chr { 'C' }
             fn name(): chr { 'n' }
             fn place(): chr { 'p' }
             fn unary(): chr { 'u' }
@@ -38,8 +41,20 @@ mod Syntax {
         // if_else and the optional else arm.
         // A loop header precedes the condition or bounds. Its body marker
         // refers to the finished header expressions and opens the loop scope.
+        // A call starts with its name and arity. Argument markers link back to
+        // the previous argument; the call node points to the last one.
         type Node [span: Diag.Span, kind: chr, op: chr, left: ulng, right: ulng]
-        type Program [nodes: Vec(Node), body: ulng]
+        type Param [name: Diag.Span, ty: chr]
+        type Function [name: Diag.Span, return_span: Diag.Span, return_ty: chr, params: Vec(Param), nodes: Vec(Node), body: ulng]
+        type Program [functions: Vec(Function)]
+
+        fn free(ref program: Program) {
+            for i: ulng in 0..program.functions.len() {
+                program.functions.(i).params.free()
+                program.functions.(i).nodes.free()
+            }
+            program.functions.free()
+        }
 
         fn absent(): ulng { @max(ulng) }
     }

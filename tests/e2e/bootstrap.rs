@@ -1,5 +1,6 @@
 mod bitwise;
 mod conditional;
+mod functions;
 mod loops;
 mod primitives;
 
@@ -478,7 +479,7 @@ fn run_both(dir: &Path, stage1: &Path, source: &Path, wrapper: &Path) -> [Output
         let asm = dir.join("arithmetic.s");
         let exe = dir.join("arithmetic");
         let text = String::from_utf8(emit.stdout).expect("UTF-8 QBE IL");
-        let text = text.replacen("$main(", "$eval(", 1);
+        let text = text.replace("$main(", "$eval(");
         fs::write(&il, text).expect("write arithmetic QBE IL");
         assert_ok(Command::new(VENDORED_QBE).arg("-o").arg(&asm).arg(&il));
         assert_ok(

@@ -13,12 +13,21 @@ fn main(): int {
     }
     let flags: int = (1 << 5) | (1 << 3)
     let ready: bln = raw == 1 && scale * 2.0 == 3.0 && total > 4294967295 && mark == '\u{1F680}'
+        && x == sum_to(4)
     let bonus: int = if ready {
-        flags & ~(1 << 3)
+        clear_bit(flags, 3)
     } else if x == 0 {
         0
     } else {
         ret 1
     }
     ret x + bonus
+}
+
+fn clear_bit(flags: int, bit: int): int {
+    flags & ~(1 << bit)
+}
+
+fn sum_to(n: int): int {
+    if n <= 0 { 0 } else { n + sum_to(n - 1) }
 }

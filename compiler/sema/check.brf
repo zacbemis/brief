@@ -1,4 +1,5 @@
 use std.Arr
+use std.Map
 use std.Str
 use std.Vec
 use Syntax.Ast
@@ -8,12 +9,15 @@ mod Sema {
     // Mirrors AST indices with resolved locals and constant bit patterns.
     // A zero kind has no value to lower; pending numeric types never leave sema.
     type Node [kind: chr, ty: chr, op: chr, left: ulng, right: ulng, value: ulng]
-    type TypedProgram [nodes: Vec(Node), body: ulng, locals: Vec(chr)]
-    type Result [program: TypedProgram, error: Diag.Error]
+    type TypedFunction [nodes: Vec(Node), body: ulng, locals: Vec(chr), param_count: ulng, return_ty: chr]
+    priv type FunctionResult [function: TypedFunction, error: Diag.Error]
 
     priv type Checker [
         source: Arr(byt)
-        syntax: Ast.Program
+        syntax: Ast.Function
+        functions: Vec(Ast.Function)
+        symbols: Map(Str, ulng)
+        calls: Vec(CallFrame)
         negations: Vec(ulng)
         typed: Vec(Node)
         work: Vec(ulng)
@@ -24,18 +28,23 @@ mod Sema {
         error: Diag.Error
     ]
 
-    fn check(source: Arr(byt), program: Ast.Program): Result {
-        let count: ulng = program.nodes.len()
+    priv fn check_function(source: Arr(byt), syntax: Ast.Function, functions: Vec(Ast.Function), symbols: Map(Str, ulng)): FunctionResult {
+        let count: ulng = syntax.nodes.len()
         let state: Checker = Checker[
-            source, program, find_negations(program), Vec(Node).with_capacity(count),
+            source, syntax, functions, symbols, Vec(CallFrame).new(), find_negations(syntax.nodes), Vec(Node).with_capacity(count),
             Vec(ulng).new(), Vec(chr).new(), Vec(ulng).new(), Vec(LoopFrame).new(), Scope.new(), Diag.none()
         ]
+        state.scope.enter(true)
+        check_parameters(state)
         for i: ulng in 0..count {
+            if !state.error.message.is_empty() { break }
             let typed: Node = check_node(state, i)
             if !state.error.message.is_empty() { break }
             state.typed.add(typed)
         }
-        if state.error.message.is_empty() { require_type(state, program.body, 'i') }
+        if state.error.message.is_empty() && syntax.return_ty != 'u' {
+            require_type(state, syntax.body, syntax.return_ty)
+        }
         // Discarded expressions have no enclosing type hint. Visit parents
         // first so the entire pending expression gets one consistent default.
         let i: ulng = state.typed.len()
@@ -48,7 +57,8 @@ mod Sema {
         state.loop_headers.free()
         state.loops.free()
         state.scope.free()
-        Result[TypedProgram[state.typed, program.body, state.locals], state.error]
+        state.calls.free()
+        FunctionResult[TypedFunction[state.typed, syntax.body, state.locals, syntax.params.len(), syntax.return_ty], state.error]
     }
 
     priv fn check_node(ref state: Checker, id: ulng): Node {
@@ -79,6 +89,9 @@ mod Sema {
             ret Node['u', ty, node.op, node.left, 0, 0]
         }
         if node.kind == Kind.binary() { ret check_binary(state, node) }
+        if node.kind == Kind.call_start() { ret check_call_start(state, node) }
+        if node.kind == Kind.call_arg() { ret check_call_argument(state, node) }
+        if node.kind == Kind.call() { ret check_call_end(state, node) }
         if node.kind == Kind.if_then() { ret check_if_then(state, node) }
         if node.kind == Kind.if_else() { ret check_if_else(state, node) }
         if node.kind == Kind.conditional() { ret check_conditional(state, node) }
@@ -132,7 +145,13 @@ mod Sema {
             ret Node['=', 'u', node.op, node.left, node.right, 0]
         }
         if node.kind == Kind.return_stmt() {
-            require_type(state, node.left, 'i')
+            if node.left == Ast.absent() {
+                if state.syntax.return_ty != 'u' {
+                    state.error = Diag.error(node.span.start, "expected a return value")
+                }
+            } else {
+                require_type(state, node.left, state.syntax.return_ty)
+            }
             state.scope.mark_diverging()
             ret Node['r', 'n', '\0', node.left, 0, 0]
         }
@@ -288,14 +307,14 @@ mod Sema {
         Str.from(source.data.adr + span.start, span.end - span.start)
     }
 
-    priv fn find_negations(program: Ast.Program): Vec(ulng) {
-        let count: ulng = program.nodes.len()
+    priv fn find_negations(nodes: Vec(Ast.Node)): Vec(ulng) {
+        let count: ulng = nodes.len()
         let negations: Vec(ulng) = Vec(ulng).with_capacity(count)
         for 0..count { negations.add(0) }
         // Only directly negated literals can use the magnitude of the minimum int.
         for i: ulng in 0..count {
-            let node: Ast.Node = program.nodes.(i)
-            if node.kind == Kind.unary() && node.op == '-' && program.nodes.(node.left).kind == Kind.literal() {
+            let node: Ast.Node = nodes.(i)
+            if node.kind == Kind.unary() && node.op == '-' && nodes.(node.left).kind == Kind.literal() {
                 negations.(node.left) = i + 1
             }
         }

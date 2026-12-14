@@ -1,0 +1,31 @@
+use std.Vec
+use Syntax.Ast
+
+mod Ir {
+    priv fn lower_call(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
+        let first: ulng = state.arguments.len()
+        let current: ulng = node.right
+        // Argument expressions were already lowered in source order. Only the
+        // ABI operand list is assembled backwards from the linked argument nodes.
+        for current != Ast.absent() {
+            let arg: Sema.Node = nodes.(current)
+            if Types.size(arg.ty) != 0 {
+                state.arguments.add(Argument[arg.ty, state.values.(arg.left)])
+            }
+            current = arg.right
+        }
+        let count: ulng = state.arguments.len() - first
+        for i: ulng in 0..(count / 2) {
+            state.arguments.swap(first + i, first + count - 1 - i)
+        }
+        let call: ulng = state.calls.len()
+        state.calls.add(Call[node.value, first, count])
+        let inst: Inst = Inst['C', node.ty, constant(0), constant(0), call, 0]
+        if Types.size(node.ty) == 0 {
+            state.instructions.add(inst)
+            ret constant(0)
+        }
+        let value: Value = emit_temp(state, inst)
+        normalize(state, node.ty, value)
+    }
+}
