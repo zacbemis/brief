@@ -201,6 +201,22 @@ Run `make bootstrap-test` to assemble, link, and verify that the generated
 program exits with status `2`. This uses the vendored QBE and system `cc`;
 no separate QBE install is needed.
 
+Stage 1 follows the same pipeline as `bootstrap/src/`:
+
+```text
+compiler/
+├── main.brf          CLI and file I/O
+├── lib.brf           compiler pipeline
+├── diag.brf          source spans and diagnostics
+├── syntax/           lexer, AST, and parser
+├── sema/             validation and typed program
+├── ir/               lowering to a backend-independent program
+├── backend/qbe/      QBE IL emission
+└── sources.txt       ordered source list shared by the build and tests
+```
+
+Add new stage-1 source files to `compiler/sources.txt` as the compiler grows.
+
 ## Development
 
 - [`bootstrap/`](bootstrap/) — Rust compiler, Cargo manifest, and benchmarks

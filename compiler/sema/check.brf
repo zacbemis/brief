@@ -1,0 +1,32 @@
+use std.Arr
+use Syntax.Ast
+
+mod Sema {
+    type TypedProgram [left: int, right: int]
+    type Result [program: TypedProgram, error: Diag.Error]
+
+    fn check(source: Arr(byt), program: Ast.Program): Result {
+        let left: int = 0
+        let right: int = 0
+        if !check_int(source, program.left, left) {
+            ret out_of_range(program.left)
+        }
+        if !check_int(source, program.right, right) {
+            ret out_of_range(program.right)
+        }
+        Result[TypedProgram[left, right], Diag.none()]
+    }
+
+    priv fn check_int(source: Arr(byt), span: Diag.Span, ref value: int): bln {
+        for i: ulng in span.start..span.end {
+            let digit: int = @convert(int, source.(i)) - 48
+            if value > (@max(int) - digit) / 10 { ret false }
+            value = value * 10 + digit
+        }
+        true
+    }
+
+    priv fn out_of_range(span: Diag.Span): Result {
+        Result[TypedProgram[0, 0], Diag.Error[span.start, "integer literal does not fit in `int`"]]
+    }
+}

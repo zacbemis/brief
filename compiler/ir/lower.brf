@@ -1,0 +1,8 @@
+mod Ir {
+    type Add [left: int, right: int]
+    type Program [return_value: Add]
+
+    fn lower(program: Sema.TypedProgram): Program {
+        Program[Add[program.left, program.right]]
+    }
+}

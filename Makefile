@@ -1,6 +1,6 @@
 CARGO ?= cargo
 MANIFEST := bootstrap/Cargo.toml
-STAGE1_SOURCES := compiler/main.brf compiler/parser.brf compiler/codegen.brf
+STAGE1_SOURCES := $(addprefix compiler/,$(shell tr '\n' ' ' < compiler/sources.txt))
 STAGE1 := build/brief-stage1
 
 .PHONY: all stage0 stage1 release bootstrap-test test check bench clean

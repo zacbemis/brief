@@ -1,0 +1,7 @@
+mod Syntax {
+    mod Ast {
+        // In this subset the only program is `main` returning the sum of two literals.
+        // Keep the source spans here; semantic analysis interprets the literal values.
+        type Program [left: Diag.Span, right: Diag.Span]
+    }
+}

@@ -1,0 +1,9 @@
+main.brf
+lib.brf
+diag.brf
+syntax/lexer.brf
+syntax/ast.brf
+syntax/parser.brf
+sema/check.brf
+ir/lower.brf
+backend/qbe/emit.brf

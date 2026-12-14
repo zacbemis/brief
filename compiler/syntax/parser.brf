@@ -1,0 +1,53 @@
+use std.Arr
+use std.Str
+use Syntax.Ast
+use Syntax.Lexer
+
+mod Syntax {
+    mod Parser {
+        type Result [program: Ast.Program, error: Diag.Error]
+        priv type Cursor [lexer: Lexer, lookahead: Lexer.Token, error: Diag.Error]
+
+        fn parse(source: Arr(byt)): Result {
+            let lexer: Lexer = Lexer.start(source)
+            let first: Lexer.Token = lexer.next()
+            let cursor: Cursor = Cursor[lexer, first, Diag.none()]
+            expect(cursor, "fn", "expected `fn`")
+            expect(cursor, "main", "expected `main`")
+            expect(cursor, "(", "expected `(`")
+            expect(cursor, ")", "expected `)`")
+            expect(cursor, ":", "expected `:`")
+            expect(cursor, "int", "expected `int`")
+            expect(cursor, "{", "expected `{`")
+            let left: Diag.Span = integer(cursor)
+            expect(cursor, "+", "expected `+`")
+            let right: Diag.Span = integer(cursor)
+            expect(cursor, "}", "expected `}`")
+            let tail: Diag.Span = cursor.lookahead.span
+            if cursor.error.message.is_empty() && tail.start != tail.end {
+                cursor.error = Diag.Error[tail.start, "expected end of file"]
+            }
+            Result[Ast.Program[left, right], cursor.error]
+        }
+
+        priv fn expect(ref cursor: Cursor, spelling: Str, message: Str) {
+            if !cursor.error.message.is_empty() { ret }
+            if !cursor.lexer.matches(cursor.lookahead, spelling) {
+                cursor.error = Diag.Error[cursor.lookahead.span.start, message]
+                ret
+            }
+            cursor.lookahead = cursor.lexer.next()
+        }
+
+        priv fn integer(ref cursor: Cursor): Diag.Span {
+            let span: Diag.Span = cursor.lookahead.span
+            if !cursor.error.message.is_empty() { ret span }
+            if !cursor.lookahead.is_decimal {
+                cursor.error = Diag.Error[span.start, "expected a decimal integer"]
+            } else {
+                cursor.lookahead = cursor.lexer.next()
+            }
+            span
+        }
+    }
+}

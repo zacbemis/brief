@@ -1,0 +1,20 @@
+use std.Arr
+use Backend.Qbe
+use Syntax.Parser
+
+mod Compiler {
+    type Result [error: Diag.Error, emitted: bln]
+
+    fn compile_to_qbe(source: Arr(byt)): Result {
+        let parsed: Parser.Result = Parser.parse(source)
+        if !parsed.error.message.is_empty() {
+            ret Result[parsed.error, false]
+        }
+        let checked: Sema.Result = Sema.check(source, parsed.program)
+        if !checked.error.message.is_empty() {
+            ret Result[checked.error, false]
+        }
+        let program: Ir.Program = Ir.lower(checked.program)
+        Result[Diag.none(), Qbe.emit(program)]
+    }
+}

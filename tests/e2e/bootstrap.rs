@@ -13,11 +13,11 @@ fn bootstrap_compiles_integer_addition_to_a_native_program() {
     assert_ok(
         Command::new(env!("CARGO_BIN_EXE_brief"))
             .current_dir(root)
-            .args([
-                "compiler/main.brf",
-                "compiler/parser.brf",
-                "compiler/codegen.brf",
-            ])
+            .args(
+                include_str!("../../compiler/sources.txt")
+                    .lines()
+                    .map(|name| root.join("compiler").join(name)),
+            )
             .arg("-o")
             .arg(&stage1),
     );
@@ -35,7 +35,7 @@ fn bootstrap_compiles_integer_addition_to_a_native_program() {
             42,
         ),
         (
-            Some("fn main(): int { 2147483647 + 2 }"),
+            Some("fn main(): int { 2147483647 + 002 }"),
             "add 2147483647, 2",
             1,
         ),
@@ -72,6 +72,10 @@ fn bootstrap_compiles_integer_addition_to_a_native_program() {
         (
             "fn main(): int { 2147483648 + 1 }",
             ":1:18: error: integer literal does not fit in `int`",
+        ),
+        (
+            "fn main(): int { 1 +\n    2147483648 }",
+            ":2:5: error: integer literal does not fit in `int`",
         ),
         (
             "fn main(): int { 1 + 1 } garbage",

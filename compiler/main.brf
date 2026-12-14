@@ -2,9 +2,7 @@ use std.Arr
 use std.File
 use std.IO
 use std.Str
-use std.Ulng
 use std.Vec
-use std.memory
 
 fn main(args: Arr(Str)): int {
     if args.len() != 2 {
@@ -27,42 +25,16 @@ fn main(args: Arr(Str)): int {
         IO.eprintln(": error: could not read input")
         ret 1
     }
-    let result: BootstrapParser.Result = BootstrapParser.parse(source.values())
-    if !result.error.is_empty() {
-        report_parse_error(path, source.values(), result.offset, result.error)
+    let result: Compiler.Result = Compiler.compile_to_qbe(source.values())
+    if !result.error.message.is_empty() {
+        Diag.report(path, source.values(), result.error)
         source.free()
         ret 1
     }
     source.free()
-    if !BootstrapQbe.emit(result.left, result.right) {
+    if !result.emitted {
         IO.eprintln("error: could not write QBE output")
         ret 1
     }
     0
-}
-
-fn report_parse_error(path: Str, source: Arr(byt), offset: ulng, message: Str) {
-    let line: ulng = 1
-    let column: ulng = 1
-    for i: ulng in 0..offset {
-        if source.(i) == 10 {
-            line += 1
-            column = 1
-        } else {
-            column += 1
-        }
-    }
-    IO.eprint(path)
-    IO.eprint(":")
-    print_number(line)
-    IO.eprint(":")
-    print_number(column)
-    IO.eprint(": error: ")
-    IO.eprintln(message)
-}
-
-fn print_number(value: ulng) {
-    let text: Str = Ulng.to_str(value)
-    IO.eprint(text)
-    memory.free(text.data)
 }
