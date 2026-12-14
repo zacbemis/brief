@@ -1,3 +1,4 @@
+use crate::ops::BitwiseOp;
 use crate::types::{Callee, ExternFuncId, FuncId, LocalId, TypeId, TypeTable};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +84,7 @@ pub enum TypedAssignOp {
     Mul,
     Div,
     Rem,
+    Bitwise(BitwiseOp),
     PtrAdd { elem_size: u32 },
     PtrSub { elem_size: u32 },
 }
@@ -125,6 +127,7 @@ pub struct TypedExpr {
 pub enum TypedUnaryOp {
     Neg,
     Not,
+    BitNot,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +137,7 @@ pub enum TypedBinaryOp {
     Mul,
     Div,
     Rem,
+    Bitwise(BitwiseOp),
     Eq,
     Ne,
     Lt,

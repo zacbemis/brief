@@ -1,3 +1,4 @@
+use brief::ops::BitwiseOp;
 use brief::syntax::ast::{AssignOp, BinaryOp, BuiltinArg, ExprKind, FieldKey, Stmt, UnaryOp};
 
 use super::parse_source;
@@ -81,6 +82,64 @@ fn parses_precedence_and_left_associativity() {
         add_rhs.kind,
         ExprKind::Binary {
             op: BinaryOp::Mul,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn parses_c_bitwise_precedence_and_assignment_operators() {
+    use BinaryOp::*;
+
+    let program = parse_source(
+        "fn main(): int {
+        x &= 1
+        x |= 1
+        x ^= 1
+        x <<= 1
+        x >>= 1
+        a || b && c | d ^ e & f == g <= h << i + j * ~k
+    }",
+    )
+    .unwrap();
+    let body = &program.functions[0].body;
+    let assignments = [
+        BitwiseOp::And,
+        BitwiseOp::Or,
+        BitwiseOp::Xor,
+        BitwiseOp::Shl,
+        BitwiseOp::Shr,
+    ];
+    assert_eq!(body.stmts.len(), assignments.len());
+    for (stmt, expected) in body.stmts.iter().zip(assignments) {
+        assert!(matches!(stmt, Stmt::Assign { op: AssignOp::Bitwise(op), .. } if *op == expected));
+    }
+    let mut expr = body.tail.as_deref().unwrap();
+    for op in [
+        Or,
+        And,
+        Bitwise(BitwiseOp::Or),
+        Bitwise(BitwiseOp::Xor),
+        Bitwise(BitwiseOp::And),
+        Eq,
+        Le,
+        Bitwise(BitwiseOp::Shl),
+        Add,
+        Mul,
+    ] {
+        let ExprKind::Binary {
+            op: actual, rhs, ..
+        } = &expr.kind
+        else {
+            panic!("expected {op:?}, got {:?}", expr.kind);
+        };
+        assert_eq!(*actual, op);
+        expr = rhs;
+    }
+    assert!(matches!(
+        expr.kind,
+        ExprKind::Unary {
+            op: UnaryOp::BitNot,
             ..
         }
     ));

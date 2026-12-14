@@ -324,6 +324,17 @@ impl Checker<'_> {
         })
     }
 
+    pub(super) fn expect_integer(&self, ty: TypeId, span: Span) -> Result<(), CompileError> {
+        if ty == TypeId::NEVER || self.types.get(ty).is_int() {
+            Ok(())
+        } else {
+            Err(CompileError::new(
+                format!("expected integer type, found `{}`", self.types.display(ty)),
+                span,
+            ))
+        }
+    }
+
     fn check_unary_expr(
         &mut self,
         fn_scope: &mut FunctionScope,
@@ -389,6 +400,19 @@ impl Checker<'_> {
                     ));
                 }
                 Ok(typed_operand)
+            }
+            UnaryOp::BitNot => {
+                let hint = expected.filter(|id| self.types.get(*id).is_int());
+                let typed_operand = self.check_expr(fn_scope, operand, hint, reachable)?;
+                let ty = typed_operand.ty;
+                self.expect_integer(ty, operand.span)?;
+                Ok(TypedExpr {
+                    kind: TypedExprKind::Unary {
+                        op: TypedUnaryOp::BitNot,
+                        operand: Box::new(typed_operand),
+                    },
+                    ty,
+                })
             }
             UnaryOp::Not => {
                 let typed_operand =
@@ -475,6 +499,41 @@ impl Checker<'_> {
                 let (typed_lhs, typed_rhs) =
                     self.check_binary_pair(fn_scope, lhs, rhs, numeric_hint, reachable)?;
                 self.finish_arith_binary(op, lhs.span, rhs.span, typed_lhs, typed_rhs)
+            }
+            BinaryOp::Bitwise(bitwise) => {
+                let hint = expected.filter(|id| self.types.get(*id).is_int());
+                let (left, right) = if bitwise.is_shift() {
+                    // The width comes only from the left operand. The count has
+                    // its own integer type, without coercion to that width.
+                    let left = self.check_expr(fn_scope, lhs, hint, reachable)?;
+                    let right = self.check_expr(
+                        fn_scope,
+                        rhs,
+                        None,
+                        reachable && left.ty != TypeId::NEVER,
+                    )?;
+                    (left, right)
+                } else {
+                    self.check_binary_pair(fn_scope, lhs, rhs, hint, reachable)?
+                };
+                self.expect_integer(left.ty, lhs.span)?;
+                self.expect_integer(right.ty, rhs.span)?;
+                let ty = if left.ty == TypeId::NEVER || right.ty == TypeId::NEVER {
+                    TypeId::NEVER
+                } else {
+                    if !bitwise.is_shift() {
+                        self.expect_type(right.ty, left.ty, rhs.span)?;
+                    }
+                    left.ty
+                };
+                Ok(TypedExpr {
+                    kind: TypedExprKind::Binary {
+                        op: TypedBinaryOp::Bitwise(bitwise),
+                        lhs: Box::new(left),
+                        rhs: Box::new(right),
+                    },
+                    ty,
+                })
             }
             BinaryOp::Eq
             | BinaryOp::Ne

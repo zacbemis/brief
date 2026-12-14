@@ -1,4 +1,5 @@
 mod basics;
+mod bitwise;
 mod bootstrap;
 mod builtins;
 mod cli;

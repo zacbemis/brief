@@ -58,6 +58,16 @@ pub enum TokenKind {
     Gt,
     GtEq,
     Amp,
+    Pipe,
+    Caret,
+    Tilde,
+    Shl,
+    Shr,
+    AmpEq,
+    PipeEq,
+    CaretEq,
+    ShlEq,
+    ShrEq,
     AndAnd,
     OrOr,
     Eof,
@@ -126,30 +136,36 @@ pub fn lex_file(file: FileId, source: &str) -> Result<Vec<Token>, CompileError> 
             continue;
         }
 
-        let next = bytes.get(pos + 1).copied();
-        let double = match (ch, next) {
-            (b'+', Some(b'=')) => Some(TokenKind::PlusEq),
-            (b'-', Some(b'=')) => Some(TokenKind::MinusEq),
-            (b'*', Some(b'=')) => Some(TokenKind::StarEq),
-            (b'/', Some(b'=')) => Some(TokenKind::SlashEq),
-            (b'%', Some(b'=')) => Some(TokenKind::PercentEq),
-            (b'=', Some(b'=')) => Some(TokenKind::EqEq),
-            (b'!', Some(b'=')) => Some(TokenKind::BangEq),
-            (b'<', Some(b'=')) => Some(TokenKind::LtEq),
-            (b'>', Some(b'=')) => Some(TokenKind::GtEq),
-            (b'&', Some(b'&')) => Some(TokenKind::AndAnd),
-            (b'|', Some(b'|')) => Some(TokenKind::OrOr),
+        let multi = match (ch, bytes.get(pos + 1), bytes.get(pos + 2)) {
+            (b'<', Some(b'<'), Some(b'=')) => Some((TokenKind::ShlEq, 3)),
+            (b'>', Some(b'>'), Some(b'=')) => Some((TokenKind::ShrEq, 3)),
+            (b'<', Some(b'<'), _) => Some((TokenKind::Shl, 2)),
+            (b'>', Some(b'>'), _) => Some((TokenKind::Shr, 2)),
+            (b'+', Some(b'='), _) => Some((TokenKind::PlusEq, 2)),
+            (b'-', Some(b'='), _) => Some((TokenKind::MinusEq, 2)),
+            (b'*', Some(b'='), _) => Some((TokenKind::StarEq, 2)),
+            (b'/', Some(b'='), _) => Some((TokenKind::SlashEq, 2)),
+            (b'%', Some(b'='), _) => Some((TokenKind::PercentEq, 2)),
+            (b'=', Some(b'='), _) => Some((TokenKind::EqEq, 2)),
+            (b'!', Some(b'='), _) => Some((TokenKind::BangEq, 2)),
+            (b'<', Some(b'='), _) => Some((TokenKind::LtEq, 2)),
+            (b'>', Some(b'='), _) => Some((TokenKind::GtEq, 2)),
+            (b'&', Some(b'='), _) => Some((TokenKind::AmpEq, 2)),
+            (b'|', Some(b'='), _) => Some((TokenKind::PipeEq, 2)),
+            (b'^', Some(b'='), _) => Some((TokenKind::CaretEq, 2)),
+            (b'&', Some(b'&'), _) => Some((TokenKind::AndAnd, 2)),
+            (b'|', Some(b'|'), _) => Some((TokenKind::OrOr, 2)),
             _ => None,
         };
 
-        if let Some(kind) = double {
+        if let Some((kind, width)) = multi {
             tokens.push(Token {
                 kind,
-                span: span(pos, pos + 2),
+                span: span(pos, pos + width),
                 newline_before: saw_newline,
             });
             saw_newline = false;
-            pos += 2;
+            pos += width;
             continue;
         }
 
@@ -174,6 +190,9 @@ pub fn lex_file(file: FileId, source: &str) -> Result<Vec<Token>, CompileError> 
             b'<' => Some(TokenKind::Lt),
             b'>' => Some(TokenKind::Gt),
             b'&' => Some(TokenKind::Amp),
+            b'|' => Some(TokenKind::Pipe),
+            b'^' => Some(TokenKind::Caret),
+            b'~' => Some(TokenKind::Tilde),
             _ => None,
         };
 

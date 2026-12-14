@@ -56,7 +56,8 @@ impl FunctionLowerer<'_> {
                 | TypedAssignOp::Sub
                 | TypedAssignOp::Mul
                 | TypedAssignOp::Div
-                | TypedAssignOp::Rem => {
+                | TypedAssignOp::Rem
+                | TypedAssignOp::Bitwise(_) => {
                     let dst_addr = self.lower_place_addr(target);
                     if self.is_terminated() {
                         return;
@@ -66,29 +67,33 @@ impl FunctionLowerer<'_> {
                     if self.is_terminated() {
                         return;
                     }
-                    let ir_op = match op {
-                        TypedAssignOp::Add => IrBinOp::Add,
-                        TypedAssignOp::Sub => IrBinOp::Sub,
-                        TypedAssignOp::Mul => IrBinOp::Mul,
-                        TypedAssignOp::Div => IrBinOp::Div,
-                        TypedAssignOp::Rem => IrBinOp::Rem,
-                        _ => unreachable!(),
-                    };
-                    let res = if matches!(ir_op, IrBinOp::Div | IrBinOp::Rem)
-                        && self.types.get(target.ty).is_int()
-                    {
-                        self.lower_int_div_rem(ir_op, target.ty, lhs_val, rhs_val)
+                    let res = if let TypedAssignOp::Bitwise(bitwise) = *op {
+                        self.lower_bitwise(bitwise, target.ty, lhs_val, rhs_val, value.ty)
                     } else {
-                        let dst = self.alloc_temp();
-                        self.push_inst(IrInst::Binary {
-                            dst,
-                            ty: target.ty,
-                            operand_ty: target.ty,
-                            op: ir_op,
-                            lhs: lhs_val,
-                            rhs: rhs_val,
-                        });
-                        self.normalize_subword(IrValue::Temp(dst), target.ty)
+                        let ir_op = match op {
+                            TypedAssignOp::Add => IrBinOp::Add,
+                            TypedAssignOp::Sub => IrBinOp::Sub,
+                            TypedAssignOp::Mul => IrBinOp::Mul,
+                            TypedAssignOp::Div => IrBinOp::Div,
+                            TypedAssignOp::Rem => IrBinOp::Rem,
+                            _ => unreachable!(),
+                        };
+                        if matches!(ir_op, IrBinOp::Div | IrBinOp::Rem)
+                            && self.types.get(target.ty).is_int()
+                        {
+                            self.lower_int_div_rem(ir_op, target.ty, lhs_val, rhs_val)
+                        } else {
+                            let dst = self.alloc_temp();
+                            self.push_inst(IrInst::Binary {
+                                dst,
+                                ty: target.ty,
+                                operand_ty: target.ty,
+                                op: ir_op,
+                                lhs: lhs_val,
+                                rhs: rhs_val,
+                            });
+                            self.normalize_subword(IrValue::Temp(dst), target.ty)
+                        }
                     };
                     if !self.is_terminated() {
                         self.emit_store_addr(target.ty, res, dst_addr);

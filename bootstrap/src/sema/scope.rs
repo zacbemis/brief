@@ -46,6 +46,19 @@ impl FunctionScope {
                 op: UnaryOp::Neg | UnaryOp::Pos,
                 operand,
             } => self.untyped_kind(operand),
+            ExprKind::Unary {
+                op: UnaryOp::BitNot,
+                operand,
+            } if self.untyped_kind(operand) == UntypedKind::Int => UntypedKind::Int,
+            ExprKind::Binary {
+                op: BinaryOp::Bitwise(op),
+                lhs,
+                rhs,
+            } if self.untyped_kind(lhs) == UntypedKind::Int
+                && (op.is_shift() || self.untyped_kind(rhs) == UntypedKind::Int) =>
+            {
+                UntypedKind::Int
+            }
             ExprKind::Binary {
                 op:
                     op @ (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem),

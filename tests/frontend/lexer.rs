@@ -34,6 +34,32 @@ fn lexes_function_and_arithmetic_tokens() {
 }
 
 #[test]
+fn lexes_bitwise_operators_and_longest_assignments() {
+    use TokenKind::*;
+
+    let source = "& && &= | || |= ^ ^= ~ < <= << <<= > >= >> >>= < < =";
+    let tokens = lex(source).unwrap();
+    let spellings: Vec<_> = tokens[..tokens.len() - 1]
+        .iter()
+        .map(|token| &source[token.span.start as usize..token.span.end as usize])
+        .collect();
+    assert_eq!(
+        spellings,
+        source.split_ascii_whitespace().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        tokens
+            .into_iter()
+            .map(|token| token.kind)
+            .collect::<Vec<_>>(),
+        [
+            Amp, AndAnd, AmpEq, Pipe, OrOr, PipeEq, Caret, CaretEq, Tilde, Lt, LtEq, Shl, ShlEq,
+            Gt, GtEq, Shr, ShrEq, Lt, Lt, Eq, Eof
+        ],
+    );
+}
+
+#[test]
 fn handles_varied_whitespace_and_leading_zeros() {
     let compact = lex("fn main():int{0007+0000*3}").unwrap();
     let compact_kinds: Vec<TokenKind> = compact.into_iter().map(|t| t.kind).collect();
@@ -232,7 +258,7 @@ fn rejects_unexpected_character() {
         "got: {formatted}"
     );
 
-    for bad in ['^', '|', '~', ';'] {
+    for bad in ['#', '?', ';'] {
         let src = format!("fn main(): int {{ 1 {bad} 2 }}");
         let err = lex(&src).unwrap_err();
         assert!(

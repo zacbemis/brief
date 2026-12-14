@@ -1,4 +1,5 @@
 use crate::diag::{CompileError, Span};
+use crate::ops::BitwiseOp;
 use crate::syntax::ast::{
     ArgGroup, BinaryOp, BuiltinArg, Expr, ExprKind, FieldKey, Path, PathSegment, TypeName,
     TypeNameKind, UnaryOp,
@@ -6,7 +7,7 @@ use crate::syntax::ast::{
 use crate::syntax::lexer::TokenKind;
 use crate::syntax::parser::{Parser, describe_token};
 
-const PREFIX_BP: u8 = 13;
+const PREFIX_BP: u8 = 21;
 
 impl Parser {
     pub(super) fn parse_expr(&mut self) -> Result<Expr, CompileError> {
@@ -58,12 +59,13 @@ impl Parser {
     fn parse_prefix(&mut self) -> Result<Expr, CompileError> {
         if matches!(
             self.peek().kind,
-            TokenKind::Minus | TokenKind::Plus | TokenKind::Bang
+            TokenKind::Minus | TokenKind::Plus | TokenKind::Bang | TokenKind::Tilde
         ) {
             let op = match self.peek().kind {
                 TokenKind::Minus => UnaryOp::Neg,
                 TokenKind::Plus => UnaryOp::Pos,
                 TokenKind::Bang => UnaryOp::Not,
+                TokenKind::Tilde => UnaryOp::BitNot,
                 _ => unreachable!(),
             };
             let op_span = self.peek().span;
@@ -670,20 +672,26 @@ fn is_chained_field_indices(text: &str) -> bool {
 }
 
 fn infix_binding_power(kind: &TokenKind) -> Option<(BinaryOp, u8, u8)> {
-    match kind {
-        TokenKind::OrOr => Some((BinaryOp::Or, 1, 2)),
-        TokenKind::AndAnd => Some((BinaryOp::And, 3, 4)),
-        TokenKind::EqEq => Some((BinaryOp::Eq, 5, 6)),
-        TokenKind::BangEq => Some((BinaryOp::Ne, 5, 6)),
-        TokenKind::Lt => Some((BinaryOp::Lt, 7, 8)),
-        TokenKind::LtEq => Some((BinaryOp::Le, 7, 8)),
-        TokenKind::Gt => Some((BinaryOp::Gt, 7, 8)),
-        TokenKind::GtEq => Some((BinaryOp::Ge, 7, 8)),
-        TokenKind::Plus => Some((BinaryOp::Add, 9, 10)),
-        TokenKind::Minus => Some((BinaryOp::Sub, 9, 10)),
-        TokenKind::Star => Some((BinaryOp::Mul, 11, 12)),
-        TokenKind::Slash => Some((BinaryOp::Div, 11, 12)),
-        TokenKind::Percent => Some((BinaryOp::Rem, 11, 12)),
-        _ => None,
-    }
+    let (op, precedence) = match kind {
+        TokenKind::OrOr => (BinaryOp::Or, 1),
+        TokenKind::AndAnd => (BinaryOp::And, 3),
+        TokenKind::Pipe => (BinaryOp::Bitwise(BitwiseOp::Or), 5),
+        TokenKind::Caret => (BinaryOp::Bitwise(BitwiseOp::Xor), 7),
+        TokenKind::Amp => (BinaryOp::Bitwise(BitwiseOp::And), 9),
+        TokenKind::EqEq => (BinaryOp::Eq, 11),
+        TokenKind::BangEq => (BinaryOp::Ne, 11),
+        TokenKind::Lt => (BinaryOp::Lt, 13),
+        TokenKind::LtEq => (BinaryOp::Le, 13),
+        TokenKind::Gt => (BinaryOp::Gt, 13),
+        TokenKind::GtEq => (BinaryOp::Ge, 13),
+        TokenKind::Shl => (BinaryOp::Bitwise(BitwiseOp::Shl), 15),
+        TokenKind::Shr => (BinaryOp::Bitwise(BitwiseOp::Shr), 15),
+        TokenKind::Plus => (BinaryOp::Add, 17),
+        TokenKind::Minus => (BinaryOp::Sub, 17),
+        TokenKind::Star => (BinaryOp::Mul, 19),
+        TokenKind::Slash => (BinaryOp::Div, 19),
+        TokenKind::Percent => (BinaryOp::Rem, 19),
+        _ => return None,
+    };
+    Some((op, precedence, precedence + 1))
 }

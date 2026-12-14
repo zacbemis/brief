@@ -217,8 +217,12 @@ fn qbe_binary_op(op: IrBinOp, operand_ty: &Type) -> &'static str {
             Type::Sht | Type::Int | Type::Lng | Type::Flt | Type::Dbl => "div",
             _ => unreachable!("invalid operand type `{operand_ty}` for div"),
         },
+        IrBinOp::And => "and",
+        IrBinOp::Or => "or",
         IrBinOp::Xor => "xor",
+        IrBinOp::Shl => "shl",
         IrBinOp::Shr => "shr",
+        IrBinOp::Sar => "sar",
         IrBinOp::Rem => match operand_ty {
             Type::Byt | Type::Usht | Type::Uint | Type::Ulng => "urem",
             Type::Sht | Type::Int | Type::Lng => "rem",

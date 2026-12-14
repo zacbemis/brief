@@ -112,6 +112,19 @@ allowed on top-level items, which are visible to the whole program anyway.
 numeric type, such as `@max(int)`. For `flt` and `dbl`, these are the most
 negative and most positive finite values.
 
+### Bitwise operators
+
+The Rust compiler supports `~`, `&`, `^`, `|`, `<<`, `>>`, and their binary
+compound assignments. They follow C precedence, but do not promote narrow
+integers. `&`, `^`, and `|` require matching integer types. A shift accepts any
+integer count and keeps the left operand's type. Left shifts discard high bits;
+right shifts sign-extend signed integers and zero-fill unsigned integers.
+Negative counts and counts at least the left operand's bit width trap.
+
+`&` still joins contract bounds in declarations such as `@Eq & @Hash`. See
+[`examples/bitwise.brf`](examples/bitwise.brf) for a stage-0 example that exits
+with status `42`.
+
 ### Hashing
 
 `@hash(value)` returns a well-mixed `ulng` for `byt`, `bln`, `chr`, and the

@@ -519,6 +519,15 @@ impl Checker<'_> {
                         target.span,
                     ));
                 }
+                AssignOp::Bitwise(bitwise) => {
+                    return Err(CompileError::new(
+                        format!(
+                            "operator `{bitwise}=` cannot be applied to address type `{}`",
+                            self.types.display(adr_ty)
+                        ),
+                        target.span,
+                    ));
+                }
             }
         }
 
@@ -545,7 +554,12 @@ impl Checker<'_> {
         let target_place = checked_target.place;
         let target_ty = target_place.ty;
 
-        let typed_value = self.check_expr(fn_scope, value, Some(target_ty), reachable)?;
+        let rhs_hint = if matches!(op, AssignOp::Bitwise(bitwise) if bitwise.is_shift()) {
+            None
+        } else {
+            Some(target_ty)
+        };
+        let typed_value = self.check_expr(fn_scope, value, rhs_hint, reachable)?;
         let diverges = typed_value.ty == TypeId::NEVER;
         let typed_op = match op {
             AssignOp::Assign => {
@@ -580,8 +594,16 @@ impl Checker<'_> {
                     AssignOp::Mul => TypedAssignOp::Mul,
                     AssignOp::Div => TypedAssignOp::Div,
                     AssignOp::Rem => TypedAssignOp::Rem,
-                    AssignOp::Assign => unreachable!(),
+                    _ => unreachable!(),
                 }
+            }
+            AssignOp::Bitwise(bitwise) => {
+                self.expect_integer(target_ty, target.span)?;
+                self.expect_integer(typed_value.ty, value.span)?;
+                if !bitwise.is_shift() {
+                    self.expect_type(typed_value.ty, target_ty, value.span)?;
+                }
+                TypedAssignOp::Bitwise(bitwise)
             }
         };
 

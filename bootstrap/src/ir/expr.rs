@@ -184,6 +184,17 @@ impl FunctionLowerer<'_> {
                         });
                         self.normalize_subword(IrValue::Temp(dst), expr.ty)
                     }
+                    TypedUnaryOp::BitNot => {
+                        self.push_inst(IrInst::Binary {
+                            dst,
+                            ty: expr.ty,
+                            operand_ty: expr.ty,
+                            op: IrBinOp::Xor,
+                            lhs: value,
+                            rhs: IrValue::ConstInt(-1),
+                        });
+                        self.normalize_subword(IrValue::Temp(dst), expr.ty)
+                    }
                     TypedUnaryOp::Not => {
                         self.push_inst(IrInst::Not {
                             dst,
@@ -209,6 +220,9 @@ impl FunctionLowerer<'_> {
                     TypedBinaryOp::Mul => IrBinOp::Mul,
                     TypedBinaryOp::Div => IrBinOp::Div,
                     TypedBinaryOp::Rem => IrBinOp::Rem,
+                    TypedBinaryOp::Bitwise(bitwise) => {
+                        return self.lower_bitwise(*bitwise, lhs.ty, lhs_val, rhs_val, rhs.ty);
+                    }
                     TypedBinaryOp::Eq => IrBinOp::Eq,
                     TypedBinaryOp::Ne => IrBinOp::Ne,
                     TypedBinaryOp::Lt => IrBinOp::Lt,

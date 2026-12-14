@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::diag::Span;
+use crate::ops::BitwiseOp;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
@@ -237,6 +238,7 @@ pub enum AssignOp {
     Mul,
     Div,
     Rem,
+    Bitwise(BitwiseOp),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -297,6 +299,7 @@ pub enum UnaryOp {
     Neg,
     Pos,
     Not,
+    BitNot,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -306,6 +309,7 @@ pub enum BinaryOp {
     Mul,
     Div,
     Rem,
+    Bitwise(BitwiseOp),
     Eq,
     Ne,
     Lt,

@@ -1,6 +1,7 @@
 pub mod backend;
 pub mod diag;
 pub mod ir;
+pub mod ops;
 pub mod sema;
 mod std_lib;
 pub mod syntax;

@@ -5,6 +5,63 @@ use brief::types::TypeId;
 use super::check_err;
 
 #[test]
+fn checks_bitwise_types_and_contextual_literals() {
+    let typed = compile(
+        "\
+fn narrow(x: byt, count: lng): byt { x >> count }
+fn wide(x: ulng): ulng { (~0 & x) | (1 << 63) }
+fn use_rhs_hint(x: uint): uint { (1 << 31) ^ x }
+fn infer_from_equality(x: uint): bln { (1 << 31) == x }
+fn main(): int { 0 }
+",
+    )
+    .unwrap();
+    assert_eq!(
+        typed.functions[0].body.tail.as_ref().unwrap().ty,
+        TypeId::BYT
+    );
+    assert_eq!(
+        typed.functions[1].body.tail.as_ref().unwrap().ty,
+        TypeId::ULNG
+    );
+    assert_eq!(
+        typed.functions[2].body.tail.as_ref().unwrap().ty,
+        TypeId::UINT
+    );
+    assert_eq!(
+        typed.functions[3].body.tail.as_ref().unwrap().ty,
+        TypeId::BLN
+    );
+
+    for (source, expected) in [
+        ("~true", "expected integer type, found `bln`"),
+        ("1.0 & 1.0", "expected integer type, found `dbl`"),
+        ("'a' | 'b'", "expected integer type, found `chr`"),
+        ("1 << false", "expected integer type, found `bln`"),
+        ("1.0 >> 1", "expected integer type, found `dbl`"),
+        (
+            "let a: int = 1\nlet b: uint = 2\na ^ b",
+            "expected `int`, found `uint`",
+        ),
+        (
+            "let a: int = 1\na <<= false\na",
+            "expected integer type, found `bln`",
+        ),
+        (
+            "let a: int = 1\nlet b: uint = 2\na |= b\na",
+            "expected `int`, found `uint`",
+        ),
+        (
+            "let a: int = 1\nref b: int = a\nb.adr &= 1\n0",
+            "operator `&=` cannot be applied to address type",
+        ),
+    ] {
+        let error = check_err(&format!("fn main(): int {{ {source} }}"));
+        assert!(error.contains(expected), "{source}: {error}");
+    }
+}
+
+#[test]
 fn checks_bool_types_and_mismatches() {
     let typed = compile(
         "\

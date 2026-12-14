@@ -1,3 +1,4 @@
+mod bitwise;
 mod builder;
 mod cast;
 mod expr;

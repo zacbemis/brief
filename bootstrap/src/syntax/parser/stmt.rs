@@ -1,4 +1,5 @@
 use crate::diag::{CompileError, Span};
+use crate::ops::BitwiseOp;
 use crate::syntax::ast::{AssignOp, Block, ExprKind, ForKind, RangeBinding, Stmt};
 use crate::syntax::lexer::TokenKind;
 use crate::syntax::parser::{Parser, describe_token};
@@ -237,6 +238,11 @@ fn assign_op(kind: &TokenKind) -> Option<AssignOp> {
         TokenKind::StarEq => Some(AssignOp::Mul),
         TokenKind::SlashEq => Some(AssignOp::Div),
         TokenKind::PercentEq => Some(AssignOp::Rem),
+        TokenKind::AmpEq => Some(AssignOp::Bitwise(BitwiseOp::And)),
+        TokenKind::PipeEq => Some(AssignOp::Bitwise(BitwiseOp::Or)),
+        TokenKind::CaretEq => Some(AssignOp::Bitwise(BitwiseOp::Xor)),
+        TokenKind::ShlEq => Some(AssignOp::Bitwise(BitwiseOp::Shl)),
+        TokenKind::ShrEq => Some(AssignOp::Bitwise(BitwiseOp::Shr)),
         _ => None,
     }
 }
