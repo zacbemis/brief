@@ -1,7 +1,10 @@
+use std.Vec
+
 mod Syntax {
     mod Ast {
-        // In this subset the only program is `main` returning the sum of two literals.
-        // Keep the source spans here; semantic analysis interprets the literal values.
-        type Program [left: Diag.Span, right: Diag.Span]
+        // Operands are indices into Program.expressions. Children precede parents.
+        // Arity 0 is a decimal literal, 1 a prefix or group (`(`), and 2 a binary op.
+        type Expr [span: Diag.Span, arity: byt, op: chr, left: ulng, right: ulng]
+        type Program [expressions: Vec(Expr), body: ulng]
     }
 }

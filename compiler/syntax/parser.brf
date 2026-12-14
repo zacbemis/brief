@@ -1,17 +1,18 @@
 use std.Arr
 use std.Str
+use std.Vec
 use Syntax.Ast
 use Syntax.Lexer
 
 mod Syntax {
     mod Parser {
         type Result [program: Ast.Program, error: Diag.Error]
-        priv type Cursor [lexer: Lexer, lookahead: Lexer.Token, error: Diag.Error]
+        priv type Cursor [lexer: Lexer, lookahead: Lexer.Token, error: Diag.Error, expressions: Vec(Ast.Expr)]
 
         fn parse(source: Arr(byt)): Result {
             let lexer: Lexer = Lexer.start(source)
             let first: Lexer.Token = lexer.next()
-            let cursor: Cursor = Cursor[lexer, first, Diag.none()]
+            let cursor: Cursor = Cursor[lexer, first, Diag.none(), Vec(Ast.Expr).new()]
             expect(cursor, "fn", "expected `fn`")
             expect(cursor, "main", "expected `main`")
             expect(cursor, "(", "expected `(`")
@@ -19,15 +20,71 @@ mod Syntax {
             expect(cursor, ":", "expected `:`")
             expect(cursor, "int", "expected `int`")
             expect(cursor, "{", "expected `{`")
-            let left: Diag.Span = integer(cursor)
-            expect(cursor, "+", "expected `+`")
-            let right: Diag.Span = integer(cursor)
+            let body: ulng = expression(cursor, 1, 0, false)
             expect(cursor, "}", "expected `}`")
             let tail: Diag.Span = cursor.lookahead.span
             if cursor.error.message.is_empty() && tail.start != tail.end {
                 cursor.error = Diag.Error[tail.start, "expected end of file"]
             }
-            Result[Ast.Program[left, right], cursor.error]
+            Result[Ast.Program[cursor.expressions, body], cursor.error]
+        }
+
+        priv fn expression(ref cursor: Cursor, minimum: int, depth: int, grouped: bln): ulng {
+            if !cursor.error.message.is_empty() { ret 0 }
+            if depth >= 128 {
+                cursor.error = Diag.Error[cursor.lookahead.span.start, "expression nesting limit exceeded"]
+                ret 0
+            }
+            let left: ulng = prefix(cursor, depth, grouped)
+            for cursor.error.message.is_empty() {
+                let token: Lexer.Token = cursor.lookahead
+                let power: int = binding_power(token.symbol)
+                if power < minimum { break }
+                if !grouped && token.newline_before && (token.symbol == '+' || token.symbol == '-') { break }
+                advance(cursor)
+                let right: ulng = expression(cursor, power + 1, depth + 1, grouped)
+                if !cursor.error.message.is_empty() { break }
+                let span: Diag.Span = Diag.Span[cursor.expressions.(left).span.start, cursor.expressions.(right).span.end]
+                left = push(cursor, Ast.Expr[span, 2, token.symbol, left, right])
+            }
+            left
+        }
+
+        priv fn prefix(ref cursor: Cursor, depth: int, grouped: bln): ulng {
+            let token: Lexer.Token = cursor.lookahead
+            if token.is_decimal {
+                advance(cursor)
+                ret push(cursor, Ast.Expr[token.span, 0, '\0', 0, 0])
+            }
+            if token.symbol == '+' || token.symbol == '-' {
+                advance(cursor)
+                let operand: ulng = expression(cursor, 3, depth + 1, grouped)
+                if !cursor.error.message.is_empty() { ret 0 }
+                let span: Diag.Span = Diag.Span[token.span.start, cursor.expressions.(operand).span.end]
+                ret push(cursor, Ast.Expr[span, 1, token.symbol, operand, 0])
+            }
+            if token.symbol == '(' {
+                advance(cursor)
+                let inner: ulng = expression(cursor, 1, depth + 1, true)
+                let end: ulng = cursor.lookahead.span.end
+                expect(cursor, ")", "expected `)`")
+                if !cursor.error.message.is_empty() { ret 0 }
+                ret push(cursor, Ast.Expr[Diag.Span[token.span.start, end], 1, '(', inner, 0])
+            }
+            cursor.error = Diag.Error[token.span.start, "expected an arithmetic expression"]
+            0
+        }
+
+        priv fn binding_power(op: chr): int {
+            if op == '+' || op == '-' { ret 1 }
+            if op == '*' || op == '/' || op == '%' { ret 2 }
+            0
+        }
+
+        priv fn push(ref cursor: Cursor, node: Ast.Expr): ulng {
+            let id: ulng = cursor.expressions.len()
+            cursor.expressions.add(node)
+            id
         }
 
         priv fn expect(ref cursor: Cursor, spelling: Str, message: Str) {
@@ -36,18 +93,11 @@ mod Syntax {
                 cursor.error = Diag.Error[cursor.lookahead.span.start, message]
                 ret
             }
-            cursor.lookahead = cursor.lexer.next()
+            advance(cursor)
         }
 
-        priv fn integer(ref cursor: Cursor): Diag.Span {
-            let span: Diag.Span = cursor.lookahead.span
-            if !cursor.error.message.is_empty() { ret span }
-            if !cursor.lookahead.is_decimal {
-                cursor.error = Diag.Error[span.start, "expected a decimal integer"]
-            } else {
-                cursor.lookahead = cursor.lexer.next()
-            }
-            span
+        priv fn advance(ref cursor: Cursor) {
+            cursor.lookahead = cursor.lexer.next()
         }
     }
 }

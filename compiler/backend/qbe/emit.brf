@@ -1,19 +1,68 @@
 use std.Int
 use std.Str
+use std.Ulng
 use std.Sys.LibC as C
 use std.memory
 
 mod Backend {
     mod Qbe {
         fn emit(program: Ir.Program): bln {
-            let a: Str = Int.to_str(program.return_value.left)
-            let b: Str = Int.to_str(program.return_value.right)
-            let written: bln = write("export function w $main() {\n@start\n    %sum =w add ")
-                && write(a) && write(", ") && write(b)
-                && write("\n    ret %sum\n}\n")
-            memory.free(a.data)
-            memory.free(b.data)
-            written && C.fflush(null) == 0
+            if !write("export function w $main() {\n@start\n") { ret false }
+            let has_trap: bln = false
+            for i: ulng in 0..program.instructions.len() {
+                let inst: Ir.Inst = program.instructions.(i)
+                if inst.op == '/' || inst.op == '%' {
+                    if !emit_div_guard(inst, i) { ret false }
+                    has_trap = true
+                }
+                if !emit_inst(inst, i) { ret false }
+            }
+            if !(write("    ret ") && emit_value(program.return_value) && write("\n")) { ret false }
+            if has_trap && !write("@trap\n    hlt\n") { ret false }
+            write("}\n") && C.fflush(null) == 0
+        }
+
+        priv fn emit_inst(inst: Ir.Inst, index: ulng): bln {
+            write("    %t") && emit_index(index) && write(" =w ") && write(mnemonic(inst.op))
+                && write(" ") && emit_value(inst.left) && write(", ") && emit_value(inst.right) && write("\n")
+        }
+
+        priv fn emit_div_guard(inst: Ir.Inst, index: ulng): bln {
+            let id: Str = Ulng.to_str(index)
+            // QBE leaves invalid integer division undefined. Branch before
+            // executing it, including for signed remainder (MIN % -1).
+            let written: bln = write("    %zero") && write(id) && write(" =w ceqw ") && emit_value(inst.right) && write(", 0\n")
+                && write("    %min") && write(id) && write(" =w ceqw ") && emit_value(inst.left) && write(", -2147483648\n")
+                && write("    %neg") && write(id) && write(" =w ceqw ") && emit_value(inst.right) && write(", -1\n")
+                && write("    %overflow") && write(id) && write(" =w and %min") && write(id) && write(", %neg") && write(id) && write("\n")
+                && write("    %bad") && write(id) && write(" =w or %zero") && write(id) && write(", %overflow") && write(id) && write("\n")
+                && write("    jnz %bad") && write(id) && write(", @trap, @ok") && write(id) && write("\n@ok") && write(id) && write("\n")
+            memory.free(id.data)
+            written
+        }
+
+        priv fn mnemonic(op: chr): Str {
+            if op == '+' { ret "add" }
+            if op == '-' { ret "sub" }
+            if op == '*' { ret "mul" }
+            if op == '/' { ret "div" }
+            if op == '%' { ret "rem" }
+            @trap()
+        }
+
+        priv fn emit_value(value: Ir.Value): bln {
+            if value.is_temp { ret write("%t") && emit_index(value.index) }
+            let text: Str = Int.to_str(value.constant)
+            let written: bln = write(text)
+            memory.free(text.data)
+            written
+        }
+
+        priv fn emit_index(index: ulng): bln {
+            let text: Str = Ulng.to_str(index)
+            let written: bln = write(text)
+            memory.free(text.data)
+            written
         }
 
         priv fn write(text: Str): bln {

@@ -1,8 +1,34 @@
+use std.Vec
+
 mod Ir {
-    type Add [left: int, right: int]
-    type Program [return_value: Add]
+    type Value [is_temp: bln, index: ulng, constant: int]
+    // The instruction's index is its destination temporary. Division and
+    // remainder require a trap on zero or signed overflow.
+    type Inst [op: chr, left: Value, right: Value]
+    type Program [instructions: Vec(Inst), return_value: Value]
 
     fn lower(program: Sema.TypedProgram): Program {
-        Program[Add[program.left, program.right]]
+        let count: ulng = program.expressions.len()
+        let values: Vec(Value) = Vec(Value).with_capacity(count)
+        let instructions: Vec(Inst) = Vec(Inst).new()
+        for i: ulng in 0..count {
+            let node: Sema.Expr = program.expressions.(i)
+            if node.arity == 0 {
+                values.add(Value[false, 0, node.value])
+            } else if node.arity == 1 && node.op == '+' {
+                values.add(values.(node.left))
+            } else {
+                let slot: ulng = instructions.len()
+                if node.arity == 1 {
+                    instructions.add(Inst['-', Value[false, 0, 0], values.(node.left)])
+                } else {
+                    instructions.add(Inst[node.op, values.(node.left), values.(node.right)])
+                }
+                values.add(Value[true, slot, 0])
+            }
+        }
+        let result: Value = values.(program.body)
+        values.free()
+        Program[instructions, result]
     }
 }

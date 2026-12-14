@@ -189,17 +189,20 @@ Generic function bodies are type-checked when specialized.
 
 The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
 [compiler written in Brief](compiler/), which is stage 1. Stage 1 currently
-accepts only a parameterless `main` returning the sum of two nonnegative decimal
-`int` literals and emits QBE IL to stdout.
+accepts a parameterless `main` whose body is a single `int` expression: decimal
+literals, parentheses, unary `+` and `-`, and binary `+`, `-`, `*`, `/`, and `%`.
+It emits QBE IL to stdout. Like stage 0, addition, subtraction, multiplication,
+and negation wrap; division and remainder trap on zero and on `-2147483648`
+with a divisor of `-1`.
 
 ```sh
 make stage1
 build/brief-stage1 examples/add.brf
 ```
 
-Run `make bootstrap-test` to assemble, link, and verify that the generated
-program exits with status `2`. This uses the vendored QBE and system `cc`;
-no separate QBE install is needed.
+Run `make bootstrap-test` to verify that the example exits with status `2`
+and compare stage 1's arithmetic with stage 0. This uses the vendored QBE
+and system `cc`; no separate QBE install is needed.
 
 Stage 1 follows the same pipeline as `bootstrap/src/`:
 

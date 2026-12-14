@@ -1,32 +1,62 @@
 use std.Arr
+use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    type TypedProgram [left: int, right: int]
+    // Matches the AST's child indices, but literals are resolved to `int` values.
+    type Expr [arity: byt, op: chr, left: ulng, right: ulng, value: int]
+    type TypedProgram [expressions: Vec(Expr), body: ulng]
     type Result [program: TypedProgram, error: Diag.Error]
 
     fn check(source: Arr(byt), program: Ast.Program): Result {
-        let left: int = 0
-        let right: int = 0
-        if !check_int(source, program.left, left) {
-            ret out_of_range(program.left)
+        let count: ulng = program.expressions.len()
+        let negations: Vec(ulng) = Vec(ulng).with_capacity(count)
+        for 0..count { negations.add(0) }
+        // Record the parent index plus one for directly negated literals. Only
+        // these literals can use the magnitude of the minimum int.
+        for i: ulng in 0..count {
+            let node: Ast.Expr = program.expressions.(i)
+            if node.arity == 1 && node.op == '-' && program.expressions.(node.left).arity == 0 {
+                negations.(node.left) = i + 1
+            }
         }
-        if !check_int(source, program.right, right) {
-            ret out_of_range(program.right)
+
+        let typed: Vec(Expr) = Vec(Expr).with_capacity(count)
+        let error: Diag.Error = Diag.none()
+        for i: ulng in 0..count {
+            let node: Ast.Expr = program.expressions.(i)
+            if node.arity == 0 {
+                let value: int = 0
+                let parent: ulng = negations.(i)
+                if !check_int(source, node.span, parent != 0, value) {
+                    let start: ulng = if parent == 0 { node.span.start } else { program.expressions.(parent - 1).span.start }
+                    error = Diag.Error[start, "integer literal does not fit in `int`"]
+                    break
+                }
+                typed.add(Expr[0, '\0', 0, 0, value])
+            } else {
+                let op: chr = node.op
+                if node.arity == 1 && (op == '(' || negations.(node.left) == i + 1) {
+                    // Grouping and a sign already folded into a literal are identities.
+                    op = '+'
+                }
+                typed.add(Expr[node.arity, op, node.left, node.right, 0])
+            }
         }
-        Result[TypedProgram[left, right], Diag.none()]
+        negations.free()
+        Result[TypedProgram[typed, program.body], error]
     }
 
-    priv fn check_int(source: Arr(byt), span: Diag.Span, ref value: int): bln {
+    priv fn check_int(source: Arr(byt), span: Diag.Span, negative: bln, ref result: int): bln {
+        let max: lng = @convert(lng, @max(int))
+        let limit: lng = if negative { max + 1 } else { max }
+        let magnitude: lng = 0
         for i: ulng in span.start..span.end {
-            let digit: int = @convert(int, source.(i)) - 48
-            if value > (@max(int) - digit) / 10 { ret false }
-            value = value * 10 + digit
+            let digit: lng = @convert(lng, source.(i)) - 48
+            if magnitude > (limit - digit) / 10 { ret false }
+            magnitude = magnitude * 10 + digit
         }
+        result = @convert(int, if negative { -magnitude } else { magnitude })
         true
-    }
-
-    priv fn out_of_range(span: Diag.Span): Result {
-        Result[TypedProgram[0, 0], Diag.Error[span.start, "integer literal does not fit in `int`"]]
     }
 }
