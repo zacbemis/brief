@@ -46,11 +46,13 @@ mod Ir {
         if node.kind == 'u' {
             let operand: Value = state.values.(node.left)
             if node.op == '!' { ret binary(state, Ops.eq(), 'b', operand, constant(0)) }
-            let value: Value = emit_temp(state, Inst['~', node.ty, operand, constant(0), 0, 0])
+            if node.op == '~' { ret binary(state, Ops.xor(), node.ty, operand, constant(@max(ulng))) }
+            let value: Value = emit_temp(state, Inst['N', node.ty, operand, constant(0), 0, 0])
             ret normalize(state, node.ty, value)
         }
         if node.kind == 'b' {
-            ret binary(state, node.op, nodes.(node.left).ty, state.values.(node.left), state.values.(node.right))
+            ret lower_binary(state, node.op, nodes.(node.left).ty, nodes.(node.right).ty,
+                state.values.(node.left), state.values.(node.right))
         }
         if node.kind == 's' {
             store(state, node.left, state.values.(node.right))
@@ -59,9 +61,9 @@ mod Ir {
             let rhs: Value = state.values.(node.right)
             if node.op != '=' {
                 // The target's load preceded the RHS, which can mutate that slot.
-                rhs = binary(state, node.op, target.ty, state.values.(node.left), rhs)
+                rhs = lower_binary(state, node.op, target.ty, nodes.(node.right).ty, state.values.(node.left), rhs)
             }
-            store(state, target.left, rhs)
+            if state.open { store(state, target.left, rhs) }
         } else if node.kind == 'r' {
             emit_return(state, state.values.(node.left))
         }
@@ -82,8 +84,8 @@ mod Ir {
         // Preserve the left operand on the bypass path.
         let left: Value = state.values.(node.left)
         store(state, slot, left)
-        let then_label: ulng = if node.op == Ops.and() { rhs } else { join }
-        let else_label: ulng = if node.op == Ops.and() { join } else { rhs }
+        let then_label: ulng = if node.op == Ops.logical_and() { rhs } else { join }
+        let else_label: ulng = if node.op == Ops.logical_and() { join } else { rhs }
         branch(state, left, then_label, else_label)
         start_block(state, rhs)
     }
@@ -145,6 +147,24 @@ mod Ir {
         value
     }
 
+    priv fn lower_binary(ref state: Lowerer, op: chr, ty: chr, rhs_ty: chr, left: Value, right: Value): Value {
+        if !Ops.is_shift(op) { ret binary(state, op, ty, left, right) }
+        let width: ulng = Types.size(ty) * 8
+        let count: Value = right
+        if right.is_temp {
+            // Check the original count before narrowing to QBE's word operand.
+            // Unsigned comparison also catches sign-extended negative counts.
+            let wide: bln = Types.size(rhs_ty) == 8
+            let valid: Value = emit_temp(state, Inst['<', if wide { 'L' } else { 'I' }, right, constant(width), 0, 0])
+            guard_trap(state, valid, false)
+            if wide { count = emit_temp(state, Inst['w', 'I', right, constant(0), 0, 0]) }
+        } else if right.constant >= width {
+            emit_halt(state)
+            ret constant(0)
+        }
+        binary(state, op, ty, left, count)
+    }
+
     priv fn binary(ref state: Lowerer, op: chr, ty: chr, left: Value, right: Value): Value {
         if Types.is_int(ty) && (op == '/' || op == '%') { guard_division(state, ty, left, right) }
         let value: Value = emit_temp(state, Inst[op, ty, left, right, 0, 0])
@@ -161,11 +181,20 @@ mod Ir {
             let overflow: Value = emit_temp(state, Inst[Ops.and(), 'b', is_min, is_neg_one, 0, 0])
             bad = emit_temp(state, Inst[Ops.or(), 'b', bad, overflow, 0, 0])
         }
+        guard_trap(state, bad, true)
+    }
+
+    priv fn guard_trap(ref state: Lowerer, condition: Value, when_true: bln) {
         let trap: ulng = new_label(state)
         let ok: ulng = new_label(state)
-        branch(state, bad, trap, ok)
+        branch(state, condition, if when_true { trap } else { ok }, if when_true { ok } else { trap })
         start_block(state, trap)
-        state.instructions.add(Inst['h', 'u', constant(0), constant(0), 0, 0])
+        emit_halt(state)
         start_block(state, ok)
+    }
+
+    priv fn emit_halt(ref state: Lowerer) {
+        state.instructions.add(Inst['h', 'u', constant(0), constant(0), 0, 0])
+        state.open = false
     }
 }

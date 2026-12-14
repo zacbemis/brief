@@ -43,7 +43,8 @@ mod Backend {
                 let ext: Str = if inst.ty == 'y' { "extub " } else { if inst.ty == 's' { "extsh " } else { "extuh " } }
                 ret write(ext) && emit_value(inst.left) && write("\n")
             }
-            if inst.op == '~' { ret write("neg ") && emit_value(inst.left) && write("\n") }
+            if inst.op == 'N' { ret write("neg ") && emit_value(inst.left) && write("\n") }
+            if inst.op == 'w' { ret write("copy ") && emit_value(inst.left) && write("\n") }
             let named: bln = if cmp { comparison(inst.op, inst.ty) } else { write(arithmetic(inst.op, inst.ty)) }
             named && write(" ") && emit_value(inst.left) && write(", ") && emit_value(inst.right) && write("\n")
         }
@@ -90,6 +91,9 @@ mod Backend {
             if op == '%' { ret if Types.is_unsigned(ty) { "urem" } else { "rem" } }
             if op == Ops.and() { ret "and" }
             if op == Ops.or() { ret "or" }
+            if op == Ops.xor() { ret "xor" }
+            if op == Ops.shl() { ret "shl" }
+            if op == Ops.shr() { ret if Types.is_signed(ty) { "sar" } else { "shr" } }
             @trap()
         }
 

@@ -114,16 +114,16 @@ negative and most positive finite values.
 
 ### Bitwise operators
 
-The Rust compiler supports `~`, `&`, `^`, `|`, `<<`, `>>`, and their binary
+Both compiler stages support `~`, `&`, `^`, `|`, `<<`, `>>`, and their binary
 compound assignments. They follow C precedence, but do not promote narrow
 integers. `&`, `^`, and `|` require matching integer types. A shift accepts any
 integer count and keeps the left operand's type. Left shifts discard high bits;
 right shifts sign-extend signed integers and zero-fill unsigned integers.
 Negative counts and counts at least the left operand's bit width trap.
 
-`&` still joins contract bounds in declarations such as `@Eq & @Hash`. See
-[`examples/bitwise.brf`](examples/bitwise.brf) for a stage-0 example that exits
-with status `42`.
+In stage 0, `&` still joins contract bounds in declarations such as `@Eq & @Hash`.
+[`examples/bitwise.brf`](examples/bitwise.brf) exits with status `42` under both
+compilers.
 
 ### Hashing
 
@@ -212,8 +212,9 @@ that division and remainder trap on zero or signed overflow. Floating-point
 arithmetic uses IEEE semantics, and `%` is integer-only. Comparisons support
 matching scalar operands, with ordering limited to numbers and Unicode
 characters. Boolean operators are `!`, `&&`, and `||`, with short-circuiting
-for the latter two. Stage 1 emits QBE IL to stdout; explicit conversions and
-stage-0 bitwise operators are not yet implemented in stage 1.
+for the latter two. Stage 1 also supports fixed-width bitwise operators and
+checked shifts. It emits QBE IL to stdout; explicit conversions are not yet
+implemented in stage 1.
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:

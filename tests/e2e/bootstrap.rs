@@ -1,3 +1,4 @@
+mod bitwise;
 mod primitives;
 
 use std::fs;
@@ -400,7 +401,7 @@ fn booleans_and_short_circuiting_match_stage_zero() {
         ("false < true\n0", "cannot order values of type `bln`"),
         ("ret true", "expected `int`, found `bln`"),
         ("false && { ret 42 }", "expected `int`, found `bln`"),
-        ("true & & false\n0", "expected `}`"),
+        ("true & & false\n0", "expected an arithmetic expression"),
     ] {
         fs::write(&source, format!("fn main(): int {{\n{body}\n}}\n"))
             .expect("write invalid boolean case");

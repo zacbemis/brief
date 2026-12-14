@@ -1,9 +1,10 @@
 // Stage 0: build/debug/brief examples/bitwise.brf -o build/bitwise
-// The program exits with status 42.
+// Both compiler stages produce a program that exits with status 42.
 fn main(): int {
     let input: byt = 170
     let low_nibble: byt = (input << 4) >> 4
-    let flags: int = 1 | @convert(int, low_nibble)
+    (low_nibble == 10) || { ret 0 }
+    let flags: int = 1 | (1 << 1) | (1 << 3)
     flags |= 1 << 5
     flags &= ~(1 << 0)
     flags

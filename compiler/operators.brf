@@ -3,12 +3,19 @@ mod Ops {
     // and ordering operators keep their source spelling.
     fn and(): chr { '&' }
     fn or(): chr { '|' }
+    fn xor(): chr { '^' }
+    fn shl(): chr { 'S' }
+    fn shr(): chr { 'R' }
+    fn logical_and(): chr { 'A' }
+    fn logical_or(): chr { 'O' }
     fn eq(): chr { '=' }
     fn ne(): chr { '!' }
     fn le(): chr { 'L' }
     fn ge(): chr { 'G' }
 
-    fn is_logical(op: chr): bln { op == and() || op == or() }
+    fn is_logical(op: chr): bln { op == logical_and() || op == logical_or() }
+    fn is_shift(op: chr): bln { op == shl() || op == shr() }
+    fn is_bitwise(op: chr): bln { op == and() || op == or() || op == xor() || is_shift(op) }
     fn is_equality(op: chr): bln { op == eq() || op == ne() }
     fn is_ordering(op: chr): bln { op == '<' || op == '>' || op == le() || op == ge() }
 }

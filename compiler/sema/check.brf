@@ -110,7 +110,11 @@ mod Sema {
         if node.kind == Kind.assign() {
             let ty: chr = state.typed.(node.left).ty
             if node.op != '=' { require_numeric(state, node.left, node.op, false) }
-            require_type(state, node.right, ty)
+            if Ops.is_shift(node.op) {
+                check_shift_count(state, node.right, node.op)
+            } else {
+                require_type(state, node.right, ty)
+            }
             ret Node['=', 'u', node.op, node.left, node.right, 0]
         }
         if node.kind == Kind.return_stmt() {
@@ -123,6 +127,13 @@ mod Sema {
 
     priv fn check_binary(ref state: Checker, node: Ast.Node): Node {
         let lhs: chr = state.typed.(node.left).ty
+        if Ops.is_shift(node.op) {
+            // Only the left expression participates in the result's type inference.
+            require_numeric(state, node.left, node.op, false)
+            check_shift_count(state, node.right, node.op)
+            let ty: chr = if state.typed.(node.right).ty == 'n' { 'n' } else { lhs }
+            ret Node['b', ty, node.op, node.left, node.right, 0]
+        }
         let rhs: chr = state.typed.(node.right).ty
         let equality: bln = Ops.is_equality(node.op)
         let ordering: bln = Ops.is_ordering(node.op)
@@ -160,13 +171,21 @@ mod Sema {
         Node['b', ty, node.op, node.left, node.right, 0]
     }
 
+    priv fn check_shift_count(ref state: Checker, id: ulng, op: chr) {
+        resolve_numeric(state, id, '\0')
+        require_numeric(state, id, op, false)
+    }
+
     priv fn require_numeric(ref state: Checker, id: ulng, op: chr, ordering: bln) {
         if !state.error.message.is_empty() { ret }
         let ty: chr = state.typed.(id).ty
         if ty == 'n' || Types.is_int(ty) || ty == 'N' { ret }
-        if op != '%' && (Types.is_float(ty) || ty == 'F' || (ordering && ty == 'c')) { ret }
+        let bitwise: bln = op == '~' || Ops.is_bitwise(op)
+        if !bitwise && op != '%' && (Types.is_float(ty) || ty == 'F' || (ordering && ty == 'c')) { ret }
         let message: Str = if ordering { "cannot order values of type" } else {
-            if op == '%' { "operator `%` requires integer type, found" } else { "expected numeric type, found" }
+            if op == '%' { "operator `%` requires integer type, found" } else {
+                if bitwise { "expected integer type, found" } else { "expected numeric type, found" }
+            }
         }
         let concrete: chr = if ty == 'F' { 'd' } else { ty }
         state.error = Diag.named(state.syntax.nodes.(id).span.start, message, Types.name(concrete), "")
@@ -193,7 +212,7 @@ mod Sema {
                 if node.kind == 'a' || (node.kind == 'u' && node.op != '!') {
                     state.work.add(node.left)
                 } else if node.kind == 'b' && !Ops.is_equality(node.op) && !Ops.is_ordering(node.op) {
-                    state.work.add(node.right)
+                    if !Ops.is_shift(node.op) { state.work.add(node.right) }
                     state.work.add(node.left)
                 }
                 cont
@@ -212,7 +231,7 @@ mod Sema {
                     state.error = unsigned_negation(state.syntax.nodes.(id).span.start, ty)
                     break
                 }
-                if node.kind == 'b' { state.work.add(node.right) }
+                if node.kind == 'b' && !Ops.is_shift(node.op) { state.work.add(node.right) }
                 state.work.add(node.left)
             }
             state.typed.(id) = node

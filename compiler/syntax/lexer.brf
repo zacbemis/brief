@@ -44,7 +44,11 @@ mod Syntax {
                         infix = Ops.eq()
                         self.offset += 1
                     }
-                } else if symbol == '+' || symbol == '-' || symbol == '*' || symbol == '/' || symbol == '%' {
+                } else if next_byte == first && (symbol == '&' || symbol == '|') {
+                    infix = if symbol == '&' { Ops.logical_and() } else { Ops.logical_or() }
+                    self.offset += 1
+                } else if symbol == '+' || symbol == '-' || symbol == '*' || symbol == '/' || symbol == '%'
+                    || symbol == '&' || symbol == '|' || symbol == '^' {
                     if has_equals {
                         assign = true
                         self.offset += 1
@@ -52,16 +56,25 @@ mod Syntax {
                         infix = symbol
                     }
                 } else if symbol == '<' || symbol == '>' {
-                    infix = symbol
-                    if has_equals {
+                    if next_byte == first {
+                        let shift: chr = if symbol == '<' { Ops.shl() } else { Ops.shr() }
+                        self.offset += 1
+                        if self.offset < length && self.source.(self.offset) == 61 {
+                            // Keep the decoded shift as the compound assignment operator.
+                            symbol = shift
+                            assign = true
+                            self.offset += 1
+                        } else {
+                            infix = shift
+                        }
+                    } else if has_equals {
                         infix = if symbol == '<' { Ops.le() } else { Ops.ge() }
                         self.offset += 1
+                    } else {
+                        infix = symbol
                     }
                 } else if symbol == '!' && has_equals {
                     infix = Ops.ne()
-                    self.offset += 1
-                } else if next_byte == first && (symbol == '&' || symbol == '|') {
-                    infix = if symbol == '&' { Ops.and() } else { Ops.or() }
                     self.offset += 1
                 }
             }

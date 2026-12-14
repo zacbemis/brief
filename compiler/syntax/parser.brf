@@ -182,9 +182,10 @@ mod Syntax {
                 advance(cursor)
                 ret push(cursor, Ast.Node[token.span, Kind.name(), '\0', 0, 0])
             }
-            if !token.is_assign && (token.symbol == '+' || token.symbol == '-' || (token.symbol == '!' && token.infix == '\0')) {
+            if !token.is_assign && (token.symbol == '+' || token.symbol == '-' || token.symbol == '~'
+                || (token.symbol == '!' && token.infix == '\0')) {
                 advance(cursor)
-                let operand: ulng = expression(cursor, 7, depth + 1, grouped)
+                let operand: ulng = expression(cursor, 11, depth + 1, grouped)
                 if !cursor.error.message.is_empty() { ret Ast.absent() }
                 let span: Diag.Span = Diag.Span[token.span.start, cursor.nodes.(operand).span.end]
                 ret push(cursor, Ast.Node[span, Kind.unary(), token.symbol, operand, 0])
@@ -203,12 +204,16 @@ mod Syntax {
         }
 
         priv fn binding_power(op: chr): int {
-            if op == Ops.or() { ret 1 }
-            if op == Ops.and() { ret 2 }
-            if Ops.is_equality(op) { ret 3 }
-            if Ops.is_ordering(op) { ret 4 }
-            if op == '+' || op == '-' { ret 5 }
-            if op == '*' || op == '/' || op == '%' { ret 6 }
+            if op == Ops.logical_or() { ret 1 }
+            if op == Ops.logical_and() { ret 2 }
+            if op == Ops.or() { ret 3 }
+            if op == Ops.xor() { ret 4 }
+            if op == Ops.and() { ret 5 }
+            if Ops.is_equality(op) { ret 6 }
+            if Ops.is_ordering(op) { ret 7 }
+            if Ops.is_shift(op) { ret 8 }
+            if op == '+' || op == '-' { ret 9 }
+            if op == '*' || op == '/' || op == '%' { ret 10 }
             0
         }
 
