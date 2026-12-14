@@ -6,18 +6,22 @@ use std.memory
 
 mod Diag {
     type Span [start: ulng, end: ulng]
-    type Error [offset: ulng, message: Str, subject: Str, suffix: Str]
+    type Error [offset: ulng, message: Str, subject: Str, suffix: Str, expected: chr]
 
     fn none(): Error {
         error(0, "")
     }
 
     fn error(offset: ulng, message: Str): Error {
-        Error[offset, message, "", ""]
+        Error[offset, message, "", "", '\0']
     }
 
     fn named(offset: ulng, message: Str, subject: Str, suffix: Str): Error {
-        Error[offset, message, subject, suffix]
+        Error[offset, message, subject, suffix, '\0']
+    }
+
+    fn type_mismatch(offset: ulng, expected: chr, actual: chr): Error {
+        Error[offset, "expected", Types.name(actual), "", expected]
     }
 
     fn report(path: Str, source: Arr(byt), error: Error) {
@@ -38,6 +42,11 @@ mod Diag {
         print_number(column)
         IO.eprint(": error: ")
         IO.eprint(error.message)
+        if error.expected != '\0' {
+            IO.eprint(" `")
+            IO.eprint(Types.name(error.expected))
+            IO.eprint("`, found")
+        }
         if !error.subject.is_empty() {
             IO.eprint(" `")
             IO.eprint(error.subject)

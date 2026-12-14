@@ -202,16 +202,18 @@ Generic function bodies are type-checked when specialized.
 
 The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
 [compiler written in Brief](compiler/), which is stage 1. Stage 1 currently
-accepts a parameterless `main(): int` with `int` and `bln` locals, `=` and
-integer compound assignments, and nested blocks. A nested block can shadow an
-outer local, but duplicate names in the same block are rejected. Use `ret` or a
-final expression to return a value.
+accepts a parameterless `main(): int` with scalar locals (`byt`, `sht`, `usht`,
+`int`, `uint`, `lng`, `ulng`, `flt`, `dbl`, `bln`, and `chr`) and the unit type
+`[]`. It supports assignment, numeric compound assignment, and nested blocks.
+Use `ret` or a final expression to return a value.
 
-Expressions support integer arithmetic, `true` and `false`, boolean negation
-(`!`), and short-circuiting `&&` and `||`. Use `==` and `!=` on operands of the
-same type, and `<`, `<=`, `>`, and `>=` on integers. Like stage 0, addition,
-subtraction, multiplication, and negation wrap; division and remainder trap
-on zero and on `-2147483648` with a divisor of `-1`. Stage 1 emits QBE IL to stdout.
+Numeric expressions keep their operand width: integer arithmetic wraps except
+that division and remainder trap on zero or signed overflow. Floating-point
+arithmetic uses IEEE semantics, and `%` is integer-only. Comparisons support
+matching scalar operands, with ordering limited to numbers and Unicode
+characters. Boolean operators are `!`, `&&`, and `||`, with short-circuiting
+for the latter two. Stage 1 emits QBE IL to stdout; explicit conversions and
+stage-0 bitwise operators are not yet implemented in stage 1.
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:

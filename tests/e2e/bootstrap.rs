@@ -1,3 +1,5 @@
+mod primitives;
+
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -387,7 +389,7 @@ fn booleans_and_short_circuiting_match_stage_zero() {
         ),
         (
             "let flag: bln = true\nflag += 1\n0",
-            "expected `int`, found `bln`",
+            "expected numeric type, found `bln`",
         ),
         ("!1\n0", "expected `bln`, found `int`"),
         ("1 && true\n0", "expected `bln`, found `int`"),

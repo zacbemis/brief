@@ -1,0 +1,52 @@
+use std.Arr
+use std.Str
+use std.Sys.CString
+use std.Sys.LibC as C
+use std.memory
+
+mod Sema {
+    priv mod Literals {
+        type Result [bits: ulng, error: Str]
+
+        fn integer(source: Arr(byt), span: Diag.Span, ty: chr, negative: bln): Result {
+            let limit: ulng = Types.int_limit(ty, negative)
+            let value: ulng = 0
+            for i: ulng in span.start..span.end {
+                let digit: ulng = @convert(ulng, source.(i)) - 48
+                if value > (limit - digit) / 10 { ret Result[0, "integer literal does not fit in"] }
+                value = value * 10 + digit
+            }
+            Result[if negative { 0 - value } else { value }, ""]
+        }
+
+        fn floating(source: Arr(byt), span: Diag.Span, ty: chr, negative: bln): Result {
+            let size: ulng = span.end - span.start
+            let text: Str = Str.from(source.data.adr + span.start, size)
+            ref buf: byt = CString.alloc(text)
+            if buf.adr == null { ret Result[0, "could not read float literal as"] }
+            let end: C.PtrSlot = C.PtrSlot[null]
+            let parsed: Result = if ty == 'f' { single(buf, end, size, negative) } else { double(buf, end, size, negative) }
+            memory.free(buf)
+            parsed
+        }
+
+        priv fn single(ref buf: byt, ref end: C.PtrSlot, len: ulng, negative: bln): Result {
+            let value: flt = C.strtof(buf, end)
+            if end.ptr.adr != buf.adr + len || !(value >= @min(flt) && value <= @max(flt)) {
+                ret Result[0, "float literal does not fit in"]
+            }
+            ref bits: uint = @cast(uint, value.adr)
+            let raw: ulng = @convert(ulng, bits)
+            Result[if negative { raw + 2147483648 } else { raw }, ""]
+        }
+
+        priv fn double(ref buf: byt, ref end: C.PtrSlot, len: ulng, negative: bln): Result {
+            let value: dbl = C.strtod(buf, end)
+            if end.ptr.adr != buf.adr + len || !(value >= @min(dbl) && value <= @max(dbl)) {
+                ret Result[0, "float literal does not fit in"]
+            }
+            ref bits: ulng = @cast(ulng, value.adr)
+            Result[if negative { bits + 9223372036854775808 } else { bits }, ""]
+        }
+    }
+}

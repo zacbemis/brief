@@ -1,7 +1,12 @@
 // Both compiler stages should return 42.
 fn main(): int {
+    let raw: byt = 255
+    raw += 2 // Wraps to 1 without promoting to int.
+    let scale: flt = 1.5
+    let total: lng = 4294967296
+    let mark: chr = '🚀'
     let x: int = 10
-    let ready: bln = x == 10 && !(x < 0)
+    let ready: bln = raw == 1 && scale * 2.0 == 3.0 && total > 4294967295 && mark == '\u{1F680}'
     ready && {
         x += (5 + 3) * 4
         true

@@ -1,0 +1,59 @@
+use std.Str
+
+mod Types {
+    fn from_name(name: Str): chr {
+        if name == "byt" { ret 'y' }
+        if name == "sht" { ret 's' }
+        if name == "usht" { ret 'h' }
+        if name == "int" { ret 'i' }
+        if name == "uint" { ret 'I' }
+        if name == "lng" { ret 'l' }
+        if name == "ulng" { ret 'L' }
+        if name == "flt" { ret 'f' }
+        if name == "dbl" { ret 'd' }
+        if name == "bln" { ret 'b' }
+        if name == "chr" { ret 'c' }
+        '\0'
+    }
+
+    fn name(ty: chr): Str {
+        if ty == 'y' { ret "byt" }
+        if ty == 's' { ret "sht" }
+        if ty == 'h' { ret "usht" }
+        if ty == 'i' { ret "int" }
+        if ty == 'I' { ret "uint" }
+        if ty == 'l' { ret "lng" }
+        if ty == 'L' { ret "ulng" }
+        if ty == 'f' { ret "flt" }
+        if ty == 'd' { ret "dbl" }
+        if ty == 'b' { ret "bln" }
+        if ty == 'c' { ret "chr" }
+        if ty == 'n' { ret "never" }
+        "[]"
+    }
+
+    fn size(ty: chr): ulng {
+        if ty == 'u' || ty == 'n' { ret 0 }
+        if ty == 'y' || ty == 'b' { ret 1 }
+        if ty == 's' || ty == 'h' { ret 2 }
+        if ty == 'l' || ty == 'L' || ty == 'd' { ret 8 }
+        4
+    }
+
+    fn is_signed(ty: chr): bln { ty == 's' || ty == 'i' || ty == 'l' }
+    fn is_unsigned(ty: chr): bln { ty == 'y' || ty == 'h' || ty == 'I' || ty == 'L' }
+    fn is_int(ty: chr): bln { is_signed(ty) || is_unsigned(ty) }
+    fn is_float(ty: chr): bln { ty == 'f' || ty == 'd' }
+    fn is_numeric(ty: chr): bln { is_int(ty) || is_float(ty) }
+    fn is_pending(ty: chr): bln { ty == 'N' || ty == 'F' }
+
+    fn int_limit(ty: chr, negative: bln): ulng {
+        if ty == 'y' { ret 255 }
+        if ty == 's' { ret if negative { 32768 } else { 32767 } }
+        if ty == 'h' { ret 65535 }
+        if ty == 'i' { ret if negative { 2147483648 } else { 2147483647 } }
+        if ty == 'I' { ret 4294967295 }
+        if ty == 'l' { ret if negative { 9223372036854775808 } else { 9223372036854775807 } }
+        @max(ulng)
+    }
+}

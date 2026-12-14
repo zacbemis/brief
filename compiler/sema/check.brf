@@ -5,11 +5,10 @@ use Syntax.Ast
 use Syntax.Ast.Kind
 
 mod Sema {
-    // Mirrors AST indices, with name references resolved to slot IDs. A local
-    // read ('n') produces a value; a plain assignment target ('p') only names a
-    // slot. A zero kind has no value to lower. Types are int, bln, unit, or never.
-    type Node [kind: chr, ty: chr, op: chr, left: ulng, right: ulng, value: int]
-    type TypedProgram [nodes: Vec(Node), body: ulng, local_count: ulng]
+    // Mirrors AST indices with resolved locals and constant bit patterns.
+    // A zero kind has no value to lower; pending numeric types never leave sema.
+    type Node [kind: chr, ty: chr, op: chr, left: ulng, right: ulng, value: ulng]
+    type TypedProgram [nodes: Vec(Node), body: ulng, locals: Vec(chr)]
     type Result [program: TypedProgram, error: Diag.Error]
 
     priv type Checker [
@@ -17,38 +16,39 @@ mod Sema {
         syntax: Ast.Program
         negations: Vec(ulng)
         typed: Vec(Node)
+        work: Vec(ulng)
+        locals: Vec(chr)
         scope: Scope
         error: Diag.Error
     ]
 
     fn check(source: Arr(byt), program: Ast.Program): Result {
         let count: ulng = program.nodes.len()
-        let state: Checker = Checker[source, program, find_negations(program), Vec(Node).with_capacity(count), Scope.new(), Diag.none()]
+        let state: Checker = Checker[source, program, find_negations(program), Vec(Node).with_capacity(count), Vec(ulng).new(), Vec(chr).new(), Scope.new(), Diag.none()]
         for i: ulng in 0..count {
             let typed: Node = check_node(state, i)
             if !state.error.message.is_empty() { break }
             state.typed.add(typed)
         }
-        if state.error.message.is_empty() {
-            require_type(state, program.body, 'i')
+        if state.error.message.is_empty() { require_type(state, program.body, 'i') }
+        // Discarded expressions have no enclosing type hint. Visit parents
+        // first so the entire pending expression gets one consistent default.
+        let i: ulng = state.typed.len()
+        for i > 0 && state.error.message.is_empty() {
+            i -= 1
+            resolve_numeric(state, i, '\0')
         }
         state.negations.free()
-        let local_count: ulng = state.scope.local_count
+        state.work.free()
         state.scope.free()
-        Result[TypedProgram[state.typed, program.body, local_count], state.error]
+        Result[TypedProgram[state.typed, program.body, state.locals], state.error]
     }
 
     priv fn check_node(ref state: Checker, id: ulng): Node {
         let node: Ast.Node = state.syntax.nodes.(id)
-        if node.kind == Kind.literal() {
-            let value: int = 0
-            let parent: ulng = state.negations.(id)
-            if !check_int(state.source, node.span, parent != 0, value) {
-                let start: ulng = if parent == 0 { node.span.start } else { state.syntax.nodes.(parent - 1).span.start }
-                state.error = Diag.error(start, "integer literal does not fit in `int`")
-            }
-            ret Node['i', 'i', '\0', 0, 0, value]
-        }
+        if node.kind == Kind.literal() { ret Node['i', node.op, '\0', 0, 0, 0] }
+        if node.kind == Kind.character() { ret Node['i', 'c', '\0', 0, 0, node.left] }
+        if node.kind == Kind.unit() { ret no_value('u') }
         if node.kind == Kind.boolean() {
             ret Node['i', 'b', '\0', 0, 0, if node.op == 't' { 1 } else { 0 }]
         }
@@ -62,14 +62,18 @@ mod Sema {
         }
         if node.kind == Kind.unary() {
             if node.op == '(' { ret alias(state, node.left) }
-            require_type(state, node.left, if node.op == '!' { 'b' } else { 'i' })
+            if node.op == '!' { require_type(state, node.left, 'b') }
+            else { require_numeric(state, node.left, node.op, false) }
             if node.op == '+' || state.negations.(node.left) == id + 1 { ret alias(state, node.left) }
-            ret Node['u', state.typed.(node.left).ty, node.op, node.left, 0, 0]
+            let ty: chr = state.typed.(node.left).ty
+            if node.op == '-' && Types.is_unsigned(ty) && state.error.message.is_empty() {
+                state.error = unsigned_negation(node.span.start, ty)
+            }
+            ret Node['u', ty, node.op, node.left, 0, 0]
         }
         if node.kind == Kind.binary() { ret check_binary(state, node) }
         if node.kind == Kind.logical_rhs() {
             require_type(state, node.left, 'b')
-            // A return in the RHS is conditional, so don't mark the outer block.
             state.scope.enter(false)
             ret Node['?', 'u', node.op, node.left, 0, 0]
         }
@@ -84,25 +88,28 @@ mod Sema {
             ret no_value('u')
         }
         if node.kind == Kind.end_block() {
-            if state.scope.exit() { ret no_value('n') }
-            if node.left == Ast.absent() { ret no_value('u') }
+            let diverges: bln = state.scope.exit()
+            if node.left == Ast.absent() { ret no_value(if diverges { 'n' } else { 'u' }) }
+            // Keep an unreachable tail's type hint even though this block never
+            // produces a value at runtime.
+            if diverges { ret Node['a', 'n', '\0', node.left, 0, 0] }
             ret alias(state, node.left)
         }
         if node.kind == Kind.binding() {
             require_type(state, node.left, node.op)
             if !state.error.message.is_empty() { ret no_value('u') }
-            // The initializer is checked before binding, so a shadowing initializer
-            // can read an outer binding but not its own uninitialized slot.
             let name: Str = spelling(state.source, node.span)
             let local: ulng = state.scope.define(name, node.op)
             if local == Scope.missing() {
                 state.error = Diag.named(node.span.start, "duplicate variable", name, " in the same scope")
+            } else {
+                state.locals.add(node.op)
             }
             ret Node['s', 'u', '\0', local, node.left, 0]
         }
         if node.kind == Kind.assign() {
             let ty: chr = state.typed.(node.left).ty
-            if node.op != '=' { require_type(state, node.left, 'i') }
+            if node.op != '=' { require_numeric(state, node.left, node.op, false) }
             require_type(state, node.right, ty)
             ret Node['=', 'u', node.op, node.left, node.right, 0]
         }
@@ -117,47 +124,124 @@ mod Sema {
     priv fn check_binary(ref state: Checker, node: Ast.Node): Node {
         let lhs: chr = state.typed.(node.left).ty
         let rhs: chr = state.typed.(node.right).ty
-        let comparison: bln = Ops.is_equality(node.op) || Ops.is_ordering(node.op)
-        if Ops.is_equality(node.op) {
-            if lhs == 'u' || rhs == 'u' {
+        let equality: bln = Ops.is_equality(node.op)
+        let ordering: bln = Ops.is_ordering(node.op)
+        if !equality && !ordering {
+            if lhs == rhs && Types.is_pending(lhs) {
+                require_numeric(state, node.left, node.op, false)
+                ret Node['b', lhs, node.op, node.left, node.right, 0]
+            }
+            if lhs == 'n' || rhs == 'n' {
+                require_numeric(state, node.left, node.op, false)
+                require_numeric(state, node.right, node.op, false)
+                if Types.is_numeric(lhs) { resolve_numeric(state, node.right, lhs) }
+                if Types.is_numeric(rhs) { resolve_numeric(state, node.left, rhs) }
+                ret Node['b', 'n', node.op, node.left, node.right, 0]
+            }
+        }
+
+        resolve_numeric(state, node.left, rhs)
+        lhs = state.typed.(node.left).ty
+        resolve_numeric(state, node.right, lhs)
+        rhs = state.typed.(node.right).ty
+        if equality {
+            if (lhs == 'u' || rhs == 'u') && state.error.message.is_empty() {
                 let operand: ulng = if lhs == 'u' { node.left } else { node.right }
                 state.error = Diag.error(state.syntax.nodes.(operand).span.start, "cannot compare values of type `[]`")
-            } else if lhs != 'n' {
-                require_type(state, node.right, lhs)
             }
-        } else if Ops.is_ordering(node.op) {
-            let ordered: ulng = if lhs == 'n' { node.right } else { node.left }
-            let ty: chr = state.typed.(ordered).ty
-            if ty != 'i' && ty != 'n' {
-                state.error = Diag.named(state.syntax.nodes.(ordered).span.start, "cannot order values of type", type_name(ty), "")
-            }
-            require_type(state, node.right, 'i')
+        } else if ordering {
+            require_numeric(state, if lhs == 'n' { node.right } else { node.left }, node.op, true)
         } else {
-            require_type(state, node.left, 'i')
-            require_type(state, node.right, 'i')
+            require_numeric(state, node.left, node.op, false)
+            require_numeric(state, node.right, node.op, false)
         }
-        let ty: chr = if lhs == 'n' || rhs == 'n' { 'n' } else { if comparison { 'b' } else { 'i' } }
+        if lhs != 'n' { require_type(state, node.right, lhs) }
+        let ty: chr = if lhs == 'n' || rhs == 'n' { 'n' } else { if equality || ordering { 'b' } else { lhs } }
         Node['b', ty, node.op, node.left, node.right, 0]
     }
 
+    priv fn require_numeric(ref state: Checker, id: ulng, op: chr, ordering: bln) {
+        if !state.error.message.is_empty() { ret }
+        let ty: chr = state.typed.(id).ty
+        if ty == 'n' || Types.is_int(ty) || ty == 'N' { ret }
+        if op != '%' && (Types.is_float(ty) || ty == 'F' || (ordering && ty == 'c')) { ret }
+        let message: Str = if ordering { "cannot order values of type" } else {
+            if op == '%' { "operator `%` requires integer type, found" } else { "expected numeric type, found" }
+        }
+        let concrete: chr = if ty == 'F' { 'd' } else { ty }
+        state.error = Diag.named(state.syntax.nodes.(id).span.start, message, Types.name(concrete), "")
+    }
+
     priv fn require_type(ref state: Checker, id: ulng, expected: chr) {
+        resolve_numeric(state, id, expected)
         let actual: chr = state.typed.(id).ty
         if state.error.message.is_empty() && actual != expected && actual != 'n' {
-            let message: Str = if expected == 'b' { "expected `bln`, found" } else { "expected `int`, found" }
-            state.error = Diag.named(state.syntax.nodes.(id).span.start, message, type_name(actual), "")
+            state.error = Diag.type_mismatch(state.syntax.nodes.(id).span.start, expected, actual)
         }
     }
 
-    priv fn type_name(ty: chr): Str {
-        if ty == 'b' { ret "bln" }
-        if ty == 'i' { ret "int" }
-        if ty == 'n' { ret "never" }
-        "[]"
+    priv fn resolve_numeric(ref state: Checker, root: ulng, hint: chr) {
+        let root_ty: chr = state.typed.(root).ty
+        if !state.error.message.is_empty() { ret }
+        if !Types.is_pending(root_ty) && !(root_ty == 'n' && Types.is_numeric(hint)) { ret }
+        state.work.clear()
+        state.work.add(root)
+        for !state.work.is_empty() && state.error.message.is_empty() {
+            let id: ulng = state.work.take()
+            let node: Node = state.typed.(id)
+            if node.ty == 'n' {
+                if node.kind == 'a' || (node.kind == 'u' && node.op != '!') {
+                    state.work.add(node.left)
+                } else if node.kind == 'b' && !Ops.is_equality(node.op) && !Ops.is_ordering(node.op) {
+                    state.work.add(node.right)
+                    state.work.add(node.left)
+                }
+                cont
+            }
+            if !Types.is_pending(node.ty) { cont }
+            let ty: chr = if node.ty == 'N' {
+                if Types.is_int(hint) { hint } else { 'i' }
+            } else {
+                if Types.is_float(hint) { hint } else { 'd' }
+            }
+            node.ty = ty
+            if node.kind == 'i' {
+                node.value = materialize(state, id, ty)
+            } else {
+                if node.kind == 'u' && node.op == '-' && Types.is_unsigned(ty) {
+                    state.error = unsigned_negation(state.syntax.nodes.(id).span.start, ty)
+                    break
+                }
+                if node.kind == 'b' { state.work.add(node.right) }
+                state.work.add(node.left)
+            }
+            state.typed.(id) = node
+        }
+    }
+
+    priv fn materialize(ref state: Checker, id: ulng, ty: chr): ulng {
+        let span: Diag.Span = state.syntax.nodes.(id).span
+        let parent: ulng = state.negations.(id)
+        let negative: bln = parent != 0
+        let start: ulng = if negative { state.syntax.nodes.(parent - 1).span.start } else { span.start }
+        if negative && Types.is_unsigned(ty) {
+            state.error = unsigned_negation(start, ty)
+            ret 0
+        }
+        let literal: Literals.Result = if Types.is_int(ty) { Literals.integer(state.source, span, ty, negative) }
+            else { Literals.floating(state.source, span, ty, negative) }
+        if !literal.error.is_empty() {
+            state.error = Diag.named(start, literal.error, Types.name(ty), "")
+        }
+        literal.bits
+    }
+
+    priv fn unsigned_negation(start: ulng, ty: chr): Diag.Error {
+        Diag.named(start, "cannot apply unary `-` to unsigned type", Types.name(ty), "")
     }
 
     priv fn alias(ref state: Checker, id: ulng): Node {
-        let ty: chr = state.typed.(id).ty
-        Node['a', ty, '\0', id, 0, 0]
+        Node['a', state.typed.(id).ty, '\0', id, 0, 0]
     }
 
     priv fn no_value(ty: chr): Node { Node['\0', ty, '\0', 0, 0, 0] }
@@ -178,18 +262,5 @@ mod Sema {
             }
         }
         negations
-    }
-
-    priv fn check_int(source: Arr(byt), span: Diag.Span, negative: bln, ref result: int): bln {
-        let max: lng = @convert(lng, @max(int))
-        let limit: lng = if negative { max + 1 } else { max }
-        let magnitude: lng = 0
-        for i: ulng in span.start..span.end {
-            let digit: lng = @convert(lng, source.(i)) - 48
-            if magnitude > (limit - digit) / 10 { ret false }
-            magnitude = magnitude * 10 + digit
-        }
-        result = @convert(int, if negative { -magnitude } else { magnitude })
-        true
     }
 }

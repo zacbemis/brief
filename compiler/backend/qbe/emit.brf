@@ -1,4 +1,3 @@
-use std.Int
 use std.Str
 use std.Ulng
 use std.Sys.LibC as C
@@ -8,85 +7,99 @@ mod Backend {
     mod Qbe {
         fn emit(program: Ir.Program): bln {
             if !write("export function w $main() {\n@start\n") { ret false }
-            for i: ulng in 0..program.local_count {
-                if !(write("    %l") && emit_index(i) && write(" =l alloc4 4\n")) { ret false }
+            for i: ulng in 0..program.locals.len() {
+                let size: ulng = Types.size(program.locals.(i))
+                if size == 0 { cont }
+                let alloc: Str = if size == 8 { " =l alloc8 " } else { " =l alloc4 " }
+                if !(write("    %l") && emit_number(i) && write(alloc) && emit_number(size) && write("\n")) { ret false }
             }
-            let has_trap: bln = false
             for i: ulng in 0..program.instructions.len() {
-                let inst: Ir.Inst = program.instructions.(i)
-                if inst.op == '/' || inst.op == '%' {
-                    if !emit_div_guard(inst, i) { ret false }
-                    has_trap = true
-                }
-                if !emit_inst(inst, i) { ret false }
+                if !emit_inst(program.instructions.(i), i) { ret false }
             }
-            if has_trap && !write("@trap\n    hlt\n") { ret false }
             write("}\n") && C.fflush(null) == 0
         }
 
         priv fn emit_inst(inst: Ir.Inst, index: ulng): bln {
-            if inst.op == ':' {
-                ret write("@b") && emit_index(inst.target) && write("\n")
-            }
-            if inst.op == 'j' {
-                ret write("    jmp @b") && emit_index(inst.target) && write("\n")
-            }
+            if inst.op == ':' { ret write("@b") && emit_number(inst.target) && write("\n") }
+            if inst.op == 'j' { ret write("    jmp @b") && emit_number(inst.target) && write("\n") }
             if inst.op == '?' {
-                ret write("    jnz ") && emit_value(inst.left) && write(", @b") && emit_index(inst.target)
-                    && write(", @b") && emit_index(inst.otherwise) && write("\n")
+                ret write("    jnz ") && emit_value(inst.left) && write(", @b") && emit_number(inst.target)
+                    && write(", @b") && emit_number(inst.otherwise) && write("\n")
             }
-            if inst.op == 'r' {
-                ret write("    ret ") && emit_value(inst.left) && write("\n")
-            }
-            if inst.op == 'l' {
-                ret write("    %t") && emit_index(index) && write(" =w loadw %l") && emit_index(inst.target) && write("\n")
-            }
+            if inst.op == 'r' { ret write("    ret ") && emit_value(inst.left) && write("\n") }
+            if inst.op == 'h' { ret write("    hlt\n") }
             if inst.op == 's' {
-                ret write("    storew ") && emit_value(inst.left) && write(", %l") && emit_index(inst.target) && write("\n")
+                ret write("    store") && write(storage(inst.ty)) && write(" ") && emit_value(inst.left)
+                    && write(", %l") && emit_number(inst.target) && write("\n")
             }
-            write("    %t") && emit_index(index) && write(" =w ") && write(mnemonic(inst.op))
-                && write(" ") && emit_value(inst.left) && write(", ") && emit_value(inst.right) && write("\n")
+
+            let cmp: bln = Ops.is_equality(inst.op) || Ops.is_ordering(inst.op)
+            let dst: Str = if cmp { "w" } else { base(inst.ty) }
+            if !(write("    %t") && emit_number(index) && write(" =") && write(dst) && write(" ")) { ret false }
+            if inst.op == 'l' {
+                ret write(load_mnemonic(inst.ty)) && write(" %l") && emit_number(inst.target) && write("\n")
+            }
+            if inst.op == 'e' {
+                let ext: Str = if inst.ty == 'y' { "extub " } else { if inst.ty == 's' { "extsh " } else { "extuh " } }
+                ret write(ext) && emit_value(inst.left) && write("\n")
+            }
+            if inst.op == '~' { ret write("neg ") && emit_value(inst.left) && write("\n") }
+            let named: bln = if cmp { comparison(inst.op, inst.ty) } else { write(arithmetic(inst.op, inst.ty)) }
+            named && write(" ") && emit_value(inst.left) && write(", ") && emit_value(inst.right) && write("\n")
         }
 
-        priv fn emit_div_guard(inst: Ir.Inst, index: ulng): bln {
-            let id: Str = Ulng.to_str(index)
-            // QBE leaves invalid integer division undefined. Branch before
-            // executing it, including for signed remainder (MIN % -1).
-            let written: bln = write("    %zero") && write(id) && write(" =w ceqw ") && emit_value(inst.right) && write(", 0\n")
-                && write("    %min") && write(id) && write(" =w ceqw ") && emit_value(inst.left) && write(", -2147483648\n")
-                && write("    %neg") && write(id) && write(" =w ceqw ") && emit_value(inst.right) && write(", -1\n")
-                && write("    %overflow") && write(id) && write(" =w and %min") && write(id) && write(", %neg") && write(id) && write("\n")
-                && write("    %bad") && write(id) && write(" =w or %zero") && write(id) && write(", %overflow") && write(id) && write("\n")
-                && write("    jnz %bad") && write(id) && write(", @trap, @ok") && write(id) && write("\n@ok") && write(id) && write("\n")
-            memory.free(id.data)
-            written
+        priv fn base(ty: chr): Str {
+            if ty == 'f' { ret "s" }
+            if ty == 'd' { ret "d" }
+            if Types.size(ty) == 8 { ret "l" }
+            "w"
         }
 
-        priv fn mnemonic(op: chr): Str {
+        priv fn storage(ty: chr): Str {
+            let size: ulng = Types.size(ty)
+            if size == 1 { ret "b" }
+            if size == 2 { ret "h" }
+            base(ty)
+        }
+
+        priv fn load_mnemonic(ty: chr): Str {
+            if ty == 'y' || ty == 'b' { ret "loadub" }
+            if ty == 's' { ret "loadsh" }
+            if ty == 'h' { ret "loaduh" }
+            if ty == 'f' { ret "loads" }
+            if ty == 'd' { ret "loadd" }
+            if Types.size(ty) == 8 { ret "loadl" }
+            "loadw"
+        }
+
+        priv fn comparison(op: chr, ty: chr): bln {
+            if op == Ops.eq() { ret write("ceq") && write(base(ty)) }
+            if op == Ops.ne() { ret write("cne") && write(base(ty)) }
+            let prefix: Str = if Types.is_float(ty) { "c" } else { if Types.is_signed(ty) { "cs" } else { "cu" } }
+            let relation: Str = if op == '<' { "lt" } else {
+                if op == '>' { "gt" } else { if op == Ops.le() { "le" } else { "ge" } }
+            }
+            write(prefix) && write(relation) && write(base(ty))
+        }
+
+        priv fn arithmetic(op: chr, ty: chr): Str {
             if op == '+' { ret "add" }
             if op == '-' { ret "sub" }
             if op == '*' { ret "mul" }
-            if op == '/' { ret "div" }
-            if op == '%' { ret "rem" }
-            if op == Ops.eq() { ret "ceqw" }
-            if op == Ops.ne() { ret "cnew" }
-            if op == '<' { ret "csltw" }
-            if op == Ops.le() { ret "cslew" }
-            if op == '>' { ret "csgtw" }
-            if op == Ops.ge() { ret "csgew" }
+            if op == '/' { ret if Types.is_unsigned(ty) { "udiv" } else { "div" } }
+            if op == '%' { ret if Types.is_unsigned(ty) { "urem" } else { "rem" } }
+            if op == Ops.and() { ret "and" }
+            if op == Ops.or() { ret "or" }
             @trap()
         }
 
         priv fn emit_value(value: Ir.Value): bln {
-            if value.is_temp { ret write("%t") && emit_index(value.index) }
-            let text: Str = Int.to_str(value.constant)
-            let written: bln = write(text)
-            memory.free(text.data)
-            written
+            if value.is_temp { ret write("%t") && emit_number(value.index) }
+            emit_number(value.constant)
         }
 
-        priv fn emit_index(index: ulng): bln {
-            let text: Str = Ulng.to_str(index)
+        priv fn emit_number(value: ulng): bln {
+            let text: Str = Ulng.to_str(value)
             let written: bln = write(text)
             memory.free(text.data)
             written

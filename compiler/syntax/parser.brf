@@ -89,17 +89,32 @@ mod Syntax {
             advance(cursor)
             expect(cursor, ":", "expected `:`")
             if !cursor.error.message.is_empty() { ret }
-            let ty: chr = 'i'
-            if cursor.lexer.matches(cursor.lookahead, "bln") {
-                ty = 'b'
-                advance(cursor)
-            } else {
-                expect(cursor, "int", "expected `int` or `bln` for local variable type")
-            }
+            let ty: chr = local_type(cursor)
+            if !cursor.error.message.is_empty() { ret }
             expect(cursor, "=", "expected `=`")
             let value: ulng = expression(cursor, 1, depth, false)
             boundary(cursor)
             push(cursor, Ast.Node[name.span, Kind.binding(), ty, value, 0])
+        }
+
+        priv fn local_type(ref cursor: Cursor): chr {
+            let token: Lexer.Token = cursor.lookahead
+            if token.symbol == '[' {
+                advance(cursor)
+                expect(cursor, "]", "expected `]`")
+                ret 'u'
+            }
+            if token.is_word {
+                let ty: chr = Types.from_name(cursor.lexer.text(token))
+                if ty != '\0' {
+                    advance(cursor)
+                    ret ty
+                }
+                cursor.error = Diag.named(token.span.start, "unknown type", cursor.lexer.text(token), "")
+            } else {
+                cursor.error = Diag.error(token.span.start, "expected local variable type")
+            }
+            '\0'
         }
 
         priv fn place(ref cursor: Cursor, expression_id: ulng): ulng {
@@ -140,9 +155,23 @@ mod Syntax {
 
         priv fn prefix(ref cursor: Cursor, depth: int, grouped: bln): ulng {
             let token: Lexer.Token = cursor.lookahead
-            if token.is_decimal {
+            if !token.error.is_empty() {
+                cursor.error = Diag.error(token.span.start, token.error)
+                ret Ast.absent()
+            }
+            if Types.is_pending(token.literal) {
                 advance(cursor)
-                ret push(cursor, Ast.Node[token.span, Kind.literal(), '\0', 0, 0])
+                ret push(cursor, Ast.Node[token.span, Kind.literal(), token.literal, 0, 0])
+            }
+            if token.literal == 'c' {
+                advance(cursor)
+                ret push(cursor, Ast.Node[token.span, Kind.character(), '\0', token.scalar, 0])
+            }
+            if token.symbol == '[' {
+                advance(cursor)
+                let end: ulng = cursor.lookahead.span.end
+                expect(cursor, "]", "expected `]`")
+                ret push(cursor, Ast.Node[Diag.Span[token.span.start, end], Kind.unit(), '\0', 0, 0])
             }
             if cursor.lexer.matches(token, "true") || cursor.lexer.matches(token, "false") {
                 let value: chr = if cursor.lexer.matches(token, "true") { 't' } else { 'f' }

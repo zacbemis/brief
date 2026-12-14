@@ -1,27 +1,26 @@
 use std.Vec
 
 mod Ir {
-    type Value [is_temp: bln, index: ulng, constant: int]
-    // An ordered stream of labeled blocks. Loads and stores use target as a
-    // slot; labels, jumps and branches use it as a block ID. Branches use the
-    // other target when their condition is false. Value-producing instructions
-    // define a temporary named by their index in the stream.
-    type Inst [op: chr, left: Value, right: Value, target: ulng, otherwise: ulng]
-    type Program [instructions: Vec(Inst), local_count: ulng]
+    // Constants store bits, including IEEE float bits, in the operand's QBE class.
+    type Value [is_temp: bln, index: ulng, constant: ulng]
+    // Ordered labeled blocks. For arithmetic and comparisons ty is the operand
+    // type; for memory instructions it describes the slot's storage type.
+    type Inst [op: chr, ty: chr, left: Value, right: Value, target: ulng, otherwise: ulng]
+    type Program [instructions: Vec(Inst), locals: Vec(chr)]
 
     priv type LogicalFrame [entered: bln, slot: ulng, join: ulng]
     priv type Lowerer [
         values: Vec(Value)
         instructions: Vec(Inst)
         logical: Vec(LogicalFrame)
-        local_count: ulng
+        locals: Vec(chr)
         next_label: ulng
         open: bln
     ]
 
     fn lower(program: Sema.TypedProgram): Program {
         let count: ulng = program.nodes.len()
-        let state: Lowerer = Lowerer[Vec(Value).with_capacity(count), Vec(Inst).new(), Vec(LogicalFrame).new(), program.local_count, 0, true]
+        let state: Lowerer = Lowerer[Vec(Value).with_capacity(count), Vec(Inst).new(), Vec(LogicalFrame).new(), program.locals, 0, true]
         for i: ulng in 0..count {
             let node: Sema.Node = program.nodes.(i)
             let value: Value = lower_node(state, program.nodes, node)
@@ -30,11 +29,10 @@ mod Ir {
         if state.open { emit_return(state, state.values.(program.body)) }
         state.values.free()
         state.logical.free()
-        Program[state.instructions, state.local_count]
+        Program[state.instructions, state.locals]
     }
 
     priv fn lower_node(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
-        // Even after a return, closing a logical RHS may reopen a reachable join.
         if node.kind == '?' {
             begin_rhs(state, node)
             ret constant(0)
@@ -46,21 +44,24 @@ mod Ir {
         if node.kind == 'n' { ret load(state, node.left) }
         if node.kind == 'a' { ret state.values.(node.left) }
         if node.kind == 'u' {
-            let op: chr = if node.op == '!' { Ops.eq() } else { '-' }
-            ret binary(state, op, constant(0), state.values.(node.left))
+            let operand: Value = state.values.(node.left)
+            if node.op == '!' { ret binary(state, Ops.eq(), 'b', operand, constant(0)) }
+            let value: Value = emit_temp(state, Inst['~', node.ty, operand, constant(0), 0, 0])
+            ret normalize(state, node.ty, value)
         }
         if node.kind == 'b' {
-            ret binary(state, node.op, state.values.(node.left), state.values.(node.right))
+            ret binary(state, node.op, nodes.(node.left).ty, state.values.(node.left), state.values.(node.right))
         }
         if node.kind == 's' {
             store(state, node.left, state.values.(node.right))
         } else if node.kind == '=' {
+            let target: Sema.Node = nodes.(node.left)
             let rhs: Value = state.values.(node.right)
             if node.op != '=' {
                 // The target's load preceded the RHS, which can mutate that slot.
-                rhs = binary(state, node.op, state.values.(node.left), rhs)
+                rhs = binary(state, node.op, target.ty, state.values.(node.left), rhs)
             }
-            store(state, nodes.(node.left).left, rhs)
+            store(state, target.left, rhs)
         } else if node.kind == 'r' {
             emit_return(state, state.values.(node.left))
         }
@@ -72,19 +73,18 @@ mod Ir {
             state.logical.add(LogicalFrame[false, 0, 0])
             ret
         }
-        let slot: ulng = state.local_count
-        state.local_count += 1
+        let slot: ulng = state.locals.len()
+        state.locals.add('b')
         let rhs: ulng = new_label(state)
         let join: ulng = new_label(state)
         state.logical.add(LogicalFrame[true, slot, join])
 
-        // On the bypass path the result is the LHS. On the RHS path it is
-        // overwritten only if evaluating the RHS reaches its end.
+        // Preserve the left operand on the bypass path.
         let left: Value = state.values.(node.left)
         store(state, slot, left)
         let then_label: ulng = if node.op == Ops.and() { rhs } else { join }
         let else_label: ulng = if node.op == Ops.and() { join } else { rhs }
-        state.instructions.add(Inst['?', left, constant(0), then_label, else_label])
+        branch(state, left, then_label, else_label)
         start_block(state, rhs)
     }
 
@@ -93,10 +93,14 @@ mod Ir {
         if !frame.entered { ret constant(0) }
         if state.open {
             store(state, frame.slot, state.values.(node.right))
-            state.instructions.add(Inst['j', constant(0), constant(0), frame.join, 0])
+            state.instructions.add(Inst['j', 'u', constant(0), constant(0), frame.join, 0])
         }
         start_block(state, frame.join)
         load(state, frame.slot)
+    }
+
+    priv fn branch(ref state: Lowerer, cond: Value, yes: ulng, no: ulng) {
+        state.instructions.add(Inst['?', 'b', cond, constant(0), yes, no])
     }
 
     priv fn new_label(ref state: Lowerer): ulng {
@@ -106,30 +110,62 @@ mod Ir {
     }
 
     priv fn start_block(ref state: Lowerer, id: ulng) {
-        state.instructions.add(Inst[':', constant(0), constant(0), id, 0])
+        state.instructions.add(Inst[':', 'u', constant(0), constant(0), id, 0])
         state.open = true
     }
 
     priv fn emit_return(ref state: Lowerer, value: Value) {
-        state.instructions.add(Inst['r', value, constant(0), 0, 0])
+        state.instructions.add(Inst['r', 'i', value, constant(0), 0, 0])
         state.open = false
     }
 
-    priv fn constant(value: int): Value { Value[false, 0, value] }
+    priv fn constant(value: ulng): Value { Value[false, 0, value] }
+
+    priv fn emit_temp(ref state: Lowerer, inst: Inst): Value {
+        let result: Value = Value[true, state.instructions.len(), 0]
+        state.instructions.add(inst)
+        result
+    }
 
     priv fn load(ref state: Lowerer, local: ulng): Value {
-        let result: Value = Value[true, state.instructions.len(), 0]
-        state.instructions.add(Inst['l', constant(0), constant(0), local, 0])
-        result
+        let ty: chr = state.locals.(local)
+        if Types.size(ty) == 0 { ret constant(0) }
+        emit_temp(state, Inst['l', ty, constant(0), constant(0), local, 0])
     }
 
     priv fn store(ref state: Lowerer, local: ulng, value: Value) {
-        state.instructions.add(Inst['s', value, constant(0), local, 0])
+        let ty: chr = state.locals.(local)
+        if Types.size(ty) > 0 { state.instructions.add(Inst['s', ty, value, constant(0), local, 0]) }
     }
 
-    priv fn binary(ref state: Lowerer, op: chr, left: Value, right: Value): Value {
-        let result: Value = Value[true, state.instructions.len(), 0]
-        state.instructions.add(Inst[op, left, right, 0, 0])
-        result
+    priv fn normalize(ref state: Lowerer, ty: chr, value: Value): Value {
+        if ty == 'y' || ty == 's' || ty == 'h' {
+            ret emit_temp(state, Inst['e', ty, value, constant(0), 0, 0])
+        }
+        value
+    }
+
+    priv fn binary(ref state: Lowerer, op: chr, ty: chr, left: Value, right: Value): Value {
+        if Types.is_int(ty) && (op == '/' || op == '%') { guard_division(state, ty, left, right) }
+        let value: Value = emit_temp(state, Inst[op, ty, left, right, 0, 0])
+        if Ops.is_equality(op) || Ops.is_ordering(op) { ret value }
+        normalize(state, ty, value)
+    }
+
+    priv fn guard_division(ref state: Lowerer, ty: chr, left: Value, right: Value) {
+        let bad: Value = emit_temp(state, Inst[Ops.eq(), ty, right, constant(0), 0, 0])
+        if Types.is_signed(ty) {
+            let min: Value = constant(0 - Types.int_limit(ty, true))
+            let is_min: Value = emit_temp(state, Inst[Ops.eq(), ty, left, min, 0, 0])
+            let is_neg_one: Value = emit_temp(state, Inst[Ops.eq(), ty, right, constant(@max(ulng)), 0, 0])
+            let overflow: Value = emit_temp(state, Inst[Ops.and(), 'b', is_min, is_neg_one, 0, 0])
+            bad = emit_temp(state, Inst[Ops.or(), 'b', bad, overflow, 0, 0])
+        }
+        let trap: ulng = new_label(state)
+        let ok: ulng = new_label(state)
+        branch(state, bad, trap, ok)
+        start_block(state, trap)
+        state.instructions.add(Inst['h', 'u', constant(0), constant(0), 0, 0])
+        start_block(state, ok)
     }
 }

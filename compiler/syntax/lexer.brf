@@ -4,7 +4,7 @@ use std.Str
 mod Syntax {
     mod Lexer {
         type Lexer [priv source: Arr(byt), priv offset: ulng]
-        type Token [span: Diag.Span, is_decimal: bln, is_word: bln, is_assign: bln, symbol: chr, infix: chr, newline_before: bln]
+        type Token [span: Diag.Span, literal: chr, scalar: ulng, is_word: bln, is_assign: bln, symbol: chr, infix: chr, newline_before: bln, error: Str]
 
         fn start(source: Arr(byt)): Lexer {
             Lexer[source, 0]
@@ -15,21 +15,22 @@ mod Syntax {
             let start: ulng = self.offset
             let length: ulng = self.source.len()
             if start == length {
-                ret Token[Diag.Span[start, start], false, false, false, '\0', '\0', newline]
+                ret Token[Diag.Span[start, start], '\0', 0, false, false, '\0', '\0', newline, ""]
             }
 
             let first: byt = self.source.(start)
-            let decimal: bln = is_digit(first)
-            let word: bln = !decimal && is_word_byte(first)
+            if first == 39 {
+                let parsed: Literals.Character = Literals.character(self.source, start)
+                self.offset = parsed.end
+                ret Token[Diag.Span[start, parsed.end], 'c', parsed.scalar, false, false, '\0', '\0', newline, parsed.error]
+            }
+            if is_digit(first) { ret number(self, newline) }
+            let word: bln = is_word_byte(first)
             let assign: bln = false
             let symbol: chr = '\0'
             let infix: chr = '\0'
             self.offset += 1
-            if decimal {
-                for self.offset < length && is_digit(self.source.(self.offset)) {
-                    self.offset += 1
-                }
-            } else if word {
+            if word {
                 for self.offset < length && is_word_byte(self.source.(self.offset)) {
                     self.offset += 1
                 }
@@ -64,7 +65,41 @@ mod Syntax {
                     self.offset += 1
                 }
             }
-            Token[Diag.Span[start, self.offset], decimal, word, assign, symbol, infix, newline]
+            Token[Diag.Span[start, self.offset], '\0', 0, word, assign, symbol, infix, newline, ""]
+        }
+
+        fn text(self: Lexer, token: Token): Str {
+            Str.from(self.source.data.adr + token.span.start, token.span.end - token.span.start)
+        }
+
+        priv fn number(ref self: Lexer, newline: bln): Token {
+            let start: ulng = self.offset
+            let length: ulng = self.source.len()
+            let ty: chr = 'N'
+            let error: Str = ""
+            skip_digits(self)
+            if self.offset + 1 < length && self.source.(self.offset) == 46 && is_digit(self.source.(self.offset + 1)) {
+                ty = 'F'
+                self.offset += 1
+                skip_digits(self)
+            }
+            if self.offset < length && (self.source.(self.offset) == 101 || self.source.(self.offset) == 69) {
+                ty = 'F'
+                self.offset += 1
+                if self.offset < length && (self.source.(self.offset) == 43 || self.source.(self.offset) == 45) {
+                    self.offset += 1
+                }
+                let digits: ulng = self.offset
+                skip_digits(self)
+                if digits == self.offset { error = "invalid float literal" }
+            }
+            Token[Diag.Span[start, self.offset], ty, 0, false, false, '\0', '\0', newline, error]
+        }
+
+        priv fn skip_digits(ref self: Lexer) {
+            for self.offset < self.source.len() && is_digit(self.source.(self.offset)) {
+                self.offset += 1
+            }
         }
 
         fn matches(self: Lexer, token: Token, spelling: Str): bln {

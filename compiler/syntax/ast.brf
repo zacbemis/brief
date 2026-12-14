@@ -5,6 +5,8 @@ mod Syntax {
         mod Kind {
             fn literal(): chr { '0' }
             fn boolean(): chr { 't' }
+            fn character(): chr { 'c' }
+            fn unit(): chr { '[' }
             fn logical_rhs(): chr { '?' }
             fn logical(): chr { '&' }
             fn name(): chr { 'n' }

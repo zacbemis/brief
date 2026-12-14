@@ -2,10 +2,13 @@ main.brf
 lib.brf
 diag.brf
 operators.brf
+types.brf
+syntax/literals.brf
 syntax/lexer.brf
 syntax/ast.brf
 syntax/parser.brf
 sema/scope.brf
+sema/literals.brf
 sema/check.brf
 ir/lower.brf
 backend/qbe/emit.brf

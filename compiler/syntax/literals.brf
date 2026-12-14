@@ -1,0 +1,104 @@
+use std.Arr
+use std.Str
+
+mod Syntax {
+    mod Literals {
+        type Character [end: ulng, scalar: ulng, error: Str]
+
+        fn character(source: Arr(byt), start: ulng): Character {
+            let at: ulng = start + 1
+            let lead: byt = peek(source, at)
+            if at >= source.len() || lead == 10 || lead == 13 {
+                ret Character[at, 0, "unterminated character literal"]
+            }
+            if lead == 39 { ret Character[at + 1, 0, "empty character literal"] }
+            let parsed: Character = if lead == 92 { escape(source, at + 1) } else { utf8(source, at) }
+            if !parsed.error.is_empty() { ret parsed }
+            if peek(source, parsed.end) != 39 {
+                ret Character[parsed.end, 0, "unterminated character literal"]
+            }
+            Character[parsed.end + 1, parsed.scalar, ""]
+        }
+
+        priv fn escape(source: Arr(byt), at: ulng): Character {
+            if at >= source.len() { ret Character[at, 0, "unterminated escape sequence"] }
+            let end: ulng = at + 1
+            let code: byt = source.(at)
+            if code == 110 { ret Character[end, 10, ""] }
+            if code == 114 { ret Character[end, 13, ""] }
+            if code == 116 { ret Character[end, 9, ""] }
+            if code == 48 { ret Character[end, 0, ""] }
+            if code == 39 || code == 34 || code == 92 { ret Character[end, @convert(ulng, code), ""] }
+            if code == 120 {
+                let high: int = hex_digit(peek(source, end))
+                let low: int = hex_digit(peek(source, end + 1))
+                if high < 0 || low < 0 { ret Character[end, 0, "invalid hex escape"] }
+                if high > 7 { ret Character[end + 2, 0, "hex escape out of ASCII range"] }
+                ret Character[end + 2, @convert(ulng, 16 * high + low), ""]
+            }
+            if code == 117 && peek(source, end) == 123 {
+                let first: ulng = end + 1
+                let i: ulng = first
+                let scalar: ulng = 0
+                for i - first < 6 {
+                    let digit: int = hex_digit(peek(source, i))
+                    if digit < 0 { break }
+                    scalar = scalar * 16 + @convert(ulng, digit)
+                    i += 1
+                }
+                if i == first || peek(source, i) != 125 || !valid_scalar(scalar) {
+                    ret Character[i, 0, "invalid Unicode escape"]
+                }
+                ret Character[i + 1, scalar, ""]
+            }
+            Character[end, 0, "invalid character escape"]
+        }
+
+        priv fn utf8(source: Arr(byt), at: ulng): Character {
+            let lead: ulng = @convert(ulng, source.(at))
+            if lead < 128 { ret Character[at + 1, lead, ""] }
+            let width: ulng = 0
+            let scalar: ulng = 0
+            let minimum: ulng = 0
+            if lead >= 194 && lead <= 223 {
+                width = 2
+                scalar = lead - 192
+                minimum = 128
+            } else if lead >= 224 && lead <= 239 {
+                width = 3
+                scalar = lead - 224
+                minimum = 2048
+            } else if lead >= 240 && lead <= 244 {
+                width = 4
+                scalar = lead - 240
+                minimum = 65536
+            }
+            if width == 0 || width > source.len() - at {
+                ret Character[at + 1, 0, "invalid UTF-8 character"]
+            }
+            for i: ulng in 1..width {
+                let byte: ulng = @convert(ulng, source.(at + i))
+                if byte < 128 || byte >= 192 { ret Character[at + i, 0, "invalid UTF-8 character"] }
+                scalar = scalar * 64 + byte - 128
+            }
+            if scalar < minimum || !valid_scalar(scalar) { ret Character[at + width, 0, "invalid UTF-8 character"] }
+            Character[at + width, scalar, ""]
+        }
+
+        priv fn valid_scalar(value: ulng): bln {
+            value <= 1114111 && (value < 55296 || value >= 57344)
+        }
+
+        priv fn peek(source: Arr(byt), at: ulng): byt {
+            if at < source.len() { source.(at) } else { 0 }
+        }
+
+        priv fn hex_digit(byte: byt): int {
+            let b: int = @convert(int, byte)
+            if b >= 48 && b <= 57 { ret b - 48 }
+            if b >= 65 && b <= 70 { ret b - 55 }
+            if b >= 97 && b <= 102 { ret b - 87 }
+            -1
+        }
+    }
+}

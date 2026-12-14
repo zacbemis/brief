@@ -15,12 +15,14 @@ mod Compiler {
         parsed.program.nodes.free()
         if !checked.error.message.is_empty() {
             checked.program.nodes.free()
+            checked.program.locals.free()
             ret Result[checked.error, false]
         }
         let program: Ir.Program = Ir.lower(checked.program)
         checked.program.nodes.free()
         let emitted: bln = Qbe.emit(program)
         program.instructions.free()
+        program.locals.free()
         Result[Diag.none(), emitted]
     }
 }
