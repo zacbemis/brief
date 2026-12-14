@@ -180,14 +180,31 @@ Generic function bodies are type-checked when specialized.
 - `std.Map(K, V)` / `std.Set(T)` — hash map and hash set for keys satisfying `@Hash`. Traverse with `Map.key_at(i)` and `Map.values().(i)`, or `Set.value_at(i)`.
 - `std.Arena` — bump allocator over chained chunks: `alloc`/`alloc_zeroed` (size + power-of-two alignment), `create(T)` for a single value, `alloc_array(T)` returning an `Arr(T)`, `reset` (keeps the newest chunk), and `free`. Allocation failures and invalid alignments trap.
 - `std.IO` — `print`, `println`, `eprint`, `eprintln`, and `flush`
-- `std.File` — file I/O (`open`, `read`, `write`, `write_str`, `read_all`, `flush`, `close`)
+- `std.File` — file I/O (`open`, `read`, `write`, `write_str`, `read_all`, `has_error`, `flush`, `close`)
 - `std.Process` — subprocess execution (`run`)
 - `std.Byt` / `std.Sht` / `std.Usht` / `std.Int` / `std.Uint` / `std.Lng` / `std.Ulng` / `std.Flt` / `std.Dbl` — numeric `parse` and `to_str`. Floating-point `parse` accepts finite numbers only. Release strings from `to_str` with `std.memory.free(s.data)` when done.
 - `std.memory` — `alloc`, `alloc_zeroed`, `alloc_array`, `alloc_aligned`, `realloc`, `realloc_array`, and `free`
 
+## Bootstrap
+
+The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
+[compiler written in Brief](compiler/), which is stage 1. Stage 1 currently
+accepts only a parameterless `main` returning the sum of two nonnegative decimal
+`int` literals and emits QBE IL to stdout.
+
+```sh
+make stage1
+build/brief-stage1 examples/add.brf
+```
+
+Run `make bootstrap-test` to assemble, link, and verify that the generated
+program exits with status `2`. This uses the vendored QBE and system `cc`;
+no separate QBE install is needed.
+
 ## Development
 
 - [`bootstrap/`](bootstrap/) — Rust compiler, Cargo manifest, and benchmarks
+- [`compiler/`](compiler/) — compiler written in Brief
 - [`std/`](std/) and [`vendor/qbe/`](vendor/qbe/) — shared standard library and backend
 - [`tests/`](tests/) and [`examples/`](examples/) — compiler tests and example programs
 - `build/` — gitignored build artifacts

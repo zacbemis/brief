@@ -1,15 +1,24 @@
 CARGO ?= cargo
 MANIFEST := bootstrap/Cargo.toml
+STAGE1_SOURCES := compiler/main.brf compiler/parser.brf compiler/codegen.brf
+STAGE1 := build/brief-stage1
 
-.PHONY: all stage0 release test check bench clean
+.PHONY: all stage0 stage1 release bootstrap-test test check bench clean
 
-all: stage0
+all: stage1
 
 stage0:
 	$(CARGO) build --locked --manifest-path $(MANIFEST)
 
+stage1:
+	mkdir -p build
+	$(CARGO) run --locked --manifest-path $(MANIFEST) -- $(STAGE1_SOURCES) -o $(STAGE1)
+
 release:
 	$(CARGO) build --release --locked --manifest-path $(MANIFEST)
+
+bootstrap-test:
+	$(CARGO) test --locked --manifest-path $(MANIFEST) --test e2e bootstrap
 
 test:
 	$(CARGO) test --locked --manifest-path $(MANIFEST)
@@ -24,3 +33,4 @@ bench:
 
 clean:
 	$(CARGO) clean --manifest-path $(MANIFEST)
+	rm -f $(STAGE1)

@@ -12,6 +12,7 @@ mod std {
             extern fn fopen(ref path: byt, ref mode: byt): ref byt
             extern fn fread(ref ptr: byt, size: ulng, count: ulng, ref stream: byt): ulng
             extern fn fwrite(ref ptr: byt, size: ulng, count: ulng, ref stream: byt): ulng
+            extern fn ferror(ref stream: byt): int
             extern fn fclose(ref stream: byt): int
             extern fn strtod(ref nptr: byt, ref endptr: PtrSlot): dbl
             extern fn strtof(ref nptr: byt, ref endptr: PtrSlot): flt

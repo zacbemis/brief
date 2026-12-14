@@ -1,4 +1,5 @@
 mod basics;
+mod bootstrap;
 mod builtins;
 mod cli;
 mod contracts;

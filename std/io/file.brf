@@ -34,6 +34,11 @@ mod std {
             self.handle.adr != null
         }
 
+        // Check before closing to distinguish a short read at EOF from an I/O error.
+        fn has_error(ref self: File): bln {
+            self.handle.adr != null && C.ferror(self.handle) != 0
+        }
+
         fn read(ref self: File, buffer: Arr(byt)): ulng {
             if self.handle.adr == null || buffer.length == 0 || buffer.data.adr == null {
                 ret 0

@@ -1,0 +1,108 @@
+use std.Arr
+use std.Str
+
+mod BootstrapParser {
+    type Result [
+        left: int
+        right: int
+        offset: ulng
+        error: Str
+    ]
+
+    priv type Cursor [
+        source: Arr(byt)
+        offset: ulng
+        error: Str
+    ]
+
+    fn parse(source: Arr(byt)): Result {
+        let cursor: Cursor = Cursor[source, 0, ""]
+        expect(cursor, "fn", "expected `fn`")
+        expect(cursor, "main", "expected `main`")
+        expect(cursor, "(", "expected `(`")
+        expect(cursor, ")", "expected `)`")
+        expect(cursor, ":", "expected `:`")
+        expect(cursor, "int", "expected `int`")
+        expect(cursor, "{", "expected `{`")
+        let left: int = integer(cursor)
+        expect(cursor, "+", "expected `+`")
+        let right: int = integer(cursor)
+        expect(cursor, "}", "expected `}`")
+        if cursor.error.is_empty() {
+            skip_trivia(cursor)
+            if cursor.offset != source.len() {
+                cursor.error = "expected end of file"
+            }
+        }
+        Result[left, right, cursor.offset, cursor.error]
+    }
+
+    priv fn expect(ref cursor: Cursor, text: Str, message: Str) {
+        if !cursor.error.is_empty() { ret }
+        skip_trivia(cursor)
+        if text.len() > cursor.source.len() - cursor.offset {
+            cursor.error = message
+            ret
+        }
+        for i: ulng in 0..text.len() {
+            if cursor.source.(cursor.offset + i) != text.byte_at(i) {
+                cursor.error = message
+                ret
+            }
+        }
+        let end: ulng = cursor.offset + text.len()
+        if is_word_byte(text.byte_at(0)) && end < cursor.source.len() && is_word_byte(cursor.source.(end)) {
+            cursor.error = message
+            ret
+        }
+        cursor.offset = end
+    }
+
+    priv fn integer(ref cursor: Cursor): int {
+        if !cursor.error.is_empty() { ret 0 }
+        skip_trivia(cursor)
+        let start: ulng = cursor.offset
+        let value: int = 0
+        for cursor.offset < cursor.source.len() {
+            let b: byt = cursor.source.(cursor.offset)
+            if !is_digit(b) { break }
+            let digit: int = @convert(int, b) - 48
+            if value > (@max(int) - digit) / 10 {
+                cursor.offset = start
+                cursor.error = "integer literal does not fit in `int`"
+                ret 0
+            }
+            value = value * 10 + digit
+            cursor.offset += 1
+        }
+        if cursor.offset == start {
+            cursor.error = "expected a decimal integer"
+        }
+        value
+    }
+
+    priv fn skip_trivia(ref cursor: Cursor) {
+        let length: ulng = cursor.source.len()
+        for cursor.offset < length {
+            let b: byt = cursor.source.(cursor.offset)
+            if b == 32 || b == 9 || b == 10 || b == 12 || b == 13 {
+                cursor.offset += 1
+            } else if b == 47 && cursor.offset + 1 < length && cursor.source.(cursor.offset + 1) == 47 {
+                cursor.offset += 2
+                for cursor.offset < length && cursor.source.(cursor.offset) != 10 {
+                    cursor.offset += 1
+                }
+            } else {
+                break
+            }
+        }
+    }
+
+    priv fn is_digit(b: byt): bln {
+        b >= 48 && b <= 57
+    }
+
+    priv fn is_word_byte(b: byt): bln {
+        is_digit(b) || b == 95 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+    }
+}

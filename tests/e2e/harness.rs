@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static TEST_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+pub const REPO_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 pub const ARENA_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/mem/arena.brf");
 pub const ARR_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/collections/arr.brf");
 pub const FILE_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../std/io/file.brf");
