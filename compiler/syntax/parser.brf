@@ -70,6 +70,8 @@ mod Syntax {
                     } else if !next.newline_before || at_eof(cursor) {
                         cursor.error = Diag.error(next.span.start, "expected `}`")
                         break
+                    } else {
+                        discard(cursor, value)
                     }
                 }
             }
@@ -178,6 +180,7 @@ mod Syntax {
                 advance(cursor)
                 ret push(cursor, Ast.Node[token.span, Kind.boolean(), value, 0, 0])
             }
+            if cursor.lexer.matches(token, "if") { ret if_expression(cursor, depth, grouped) }
             if cursor.lexer.is_ident(token) {
                 advance(cursor)
                 ret push(cursor, Ast.Node[token.span, Kind.name(), '\0', 0, 0])

@@ -205,7 +205,10 @@ The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
 accepts a parameterless `main(): int` with scalar locals (`byt`, `sht`, `usht`,
 `int`, `uint`, `lng`, `ulng`, `flt`, `dbl`, `bln`, and `chr`) and the unit type
 `[]`. It supports assignment, numeric compound assignment, and nested blocks.
-Use `ret` or a final expression to return a value.
+Use `ret` or a final expression to return a value. `if`, `else if`, and `else`
+accept `bln` conditions and evaluate only the selected branch. An `if` expression
+without a final `else` has type `[]` unless it diverges; branches used as a value
+must agree in type, excluding branches that return early.
 
 Numeric expressions keep their operand width: integer arithmetic wraps except
 that division and remainder trap on zero or signed overflow. Floating-point

@@ -13,6 +13,7 @@ mod Ir {
         values: Vec(Value)
         instructions: Vec(Inst)
         logical: Vec(LogicalFrame)
+        conditionals: Vec(IfFrame)
         locals: Vec(chr)
         next_label: ulng
         open: bln
@@ -20,7 +21,7 @@ mod Ir {
 
     fn lower(program: Sema.TypedProgram): Program {
         let count: ulng = program.nodes.len()
-        let state: Lowerer = Lowerer[Vec(Value).with_capacity(count), Vec(Inst).new(), Vec(LogicalFrame).new(), program.locals, 0, true]
+        let state: Lowerer = Lowerer[Vec(Value).with_capacity(count), Vec(Inst).new(), Vec(LogicalFrame).new(), Vec(IfFrame).new(), program.locals, 0, true]
         for i: ulng in 0..count {
             let node: Sema.Node = program.nodes.(i)
             let value: Value = lower_node(state, program.nodes, node)
@@ -29,6 +30,7 @@ mod Ir {
         if state.open { emit_return(state, state.values.(program.body)) }
         state.values.free()
         state.logical.free()
+        state.conditionals.free()
         Program[state.instructions, state.locals]
     }
 
@@ -38,6 +40,15 @@ mod Ir {
             ret constant(0)
         }
         if node.kind == '&' { ret end_rhs(state, node) }
+        if node.kind == 'T' {
+            begin_if(state, node.left, nodes.(node.right).ty)
+            ret constant(0)
+        }
+        if node.kind == 'E' {
+            begin_else(state, node.left)
+            ret constant(0)
+        }
+        if node.kind == 'I' { ret end_if(state, node.right) }
         if !state.open { ret constant(0) }
 
         if node.kind == 'i' { ret constant(node.value) }
@@ -95,7 +106,7 @@ mod Ir {
         if !frame.entered { ret constant(0) }
         if state.open {
             store(state, frame.slot, state.values.(node.right))
-            state.instructions.add(Inst['j', 'u', constant(0), constant(0), frame.join, 0])
+            jump(state, frame.join)
         }
         start_block(state, frame.join)
         load(state, frame.slot)
@@ -103,6 +114,11 @@ mod Ir {
 
     priv fn branch(ref state: Lowerer, cond: Value, yes: ulng, no: ulng) {
         state.instructions.add(Inst['?', 'b', cond, constant(0), yes, no])
+    }
+
+    priv fn jump(ref state: Lowerer, target: ulng) {
+        state.instructions.add(Inst['j', 'u', constant(0), constant(0), target, 0])
+        state.open = false
     }
 
     priv fn new_label(ref state: Lowerer): ulng {

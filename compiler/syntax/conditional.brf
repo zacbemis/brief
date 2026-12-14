@@ -1,0 +1,65 @@
+use Syntax.Ast
+use Syntax.Ast.Kind
+
+mod Syntax {
+    mod Parser {
+        priv fn if_expression(ref cursor: Cursor, depth: int, grouped: bln): ulng {
+            let keyword: Diag.Span = cursor.lookahead.span
+            if depth >= 128 {
+                cursor.error = Diag.error(keyword.start, "expression nesting limit exceeded")
+                ret Ast.absent()
+            }
+            advance(cursor)
+            let condition: ulng = expression(cursor, 1, depth + 1, grouped)
+            if !cursor.error.message.is_empty() { ret Ast.absent() }
+            let start: ulng = push(cursor, Ast.Node[keyword, Kind.if_then(), '\0', condition, 0])
+            let then_arm: ulng = block(cursor, depth + 1)
+            if !cursor.error.message.is_empty() { ret Ast.absent() }
+            let middle: ulng = push(cursor, Ast.Node[cursor.lookahead.span, Kind.if_else(), '\0', then_arm, start])
+
+            let else_arm: ulng = Ast.absent()
+            if cursor.lexer.matches(cursor.lookahead, "else") {
+                advance(cursor)
+                else_arm = if cursor.lexer.matches(cursor.lookahead, "if") {
+                    if_expression(cursor, depth + 1, grouped)
+                } else {
+                    block(cursor, depth + 1)
+                }
+            }
+            if !cursor.error.message.is_empty() { ret Ast.absent() }
+
+            let final_arm: ulng = if else_arm == Ast.absent() { then_arm } else { else_arm }
+            let last: Ast.Node = cursor.nodes.(final_arm)
+            let incomplete: bln = else_arm == Ast.absent() || (last.kind == Kind.conditional() && last.op == 'm')
+            if incomplete {
+                discard(cursor, then_arm)
+                discard(cursor, else_arm)
+            }
+            let mode: chr = if incomplete { 'm' } else { 'v' }
+            let span: Diag.Span = Diag.Span[keyword.start, last.span.end]
+            let result: ulng = push(cursor, Ast.Node[span, Kind.conditional(), mode, middle, else_arm])
+            cursor.nodes.(start).right = result
+            result
+        }
+
+        // Discarding a grouped expression or block also discards its tail.
+        // Other expression kinds still need the values of their operands.
+        priv fn discard(ref cursor: Cursor, expression_id: ulng) {
+            let id: ulng = expression_id
+            for id != Ast.absent() {
+                let node: Ast.Node = cursor.nodes.(id)
+                if node.kind == Kind.end_block() || (node.kind == Kind.unary() && node.op == '(') {
+                    id = node.left
+                } else if node.kind == Kind.conditional() {
+                    if node.op == 'd' { ret }
+                    cursor.nodes.(id).op = 'd'
+                    if node.op == 'm' { ret } // Its arm values already aren't needed.
+                    discard(cursor, cursor.nodes.(node.left).left)
+                    id = node.right
+                } else {
+                    ret
+                }
+            }
+        }
+    }
+}

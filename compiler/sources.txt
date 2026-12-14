@@ -7,8 +7,11 @@ syntax/literals.brf
 syntax/lexer.brf
 syntax/ast.brf
 syntax/parser.brf
+syntax/conditional.brf
 sema/scope.brf
 sema/literals.brf
 sema/check.brf
+sema/conditional.brf
 ir/lower.brf
+ir/conditional.brf
 backend/qbe/emit.brf

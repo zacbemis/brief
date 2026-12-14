@@ -72,6 +72,9 @@ mod Sema {
             ret Node['u', ty, node.op, node.left, 0, 0]
         }
         if node.kind == Kind.binary() { ret check_binary(state, node) }
+        if node.kind == Kind.if_then() { ret check_if_then(state, node) }
+        if node.kind == Kind.if_else() { ret check_if_else(state, node) }
+        if node.kind == Kind.conditional() { ret check_conditional(state, node) }
         if node.kind == Kind.logical_rhs() {
             require_type(state, node.left, 'b')
             state.scope.enter(false)
@@ -214,6 +217,9 @@ mod Sema {
                 } else if node.kind == 'b' && !Ops.is_equality(node.op) && !Ops.is_ordering(node.op) {
                     if !Ops.is_shift(node.op) { state.work.add(node.right) }
                     state.work.add(node.left)
+                } else if node.kind == 'I' && node.op == 'v' {
+                    state.work.add(node.right)
+                    state.work.add(node.left)
                 }
                 cont
             }
@@ -231,7 +237,9 @@ mod Sema {
                     state.error = unsigned_negation(state.syntax.nodes.(id).span.start, ty)
                     break
                 }
-                if node.kind == 'b' && !Ops.is_shift(node.op) { state.work.add(node.right) }
+                if (node.kind == 'b' && !Ops.is_shift(node.op)) || node.kind == 'I' {
+                    state.work.add(node.right)
+                }
                 state.work.add(node.left)
             }
             state.typed.(id) = node

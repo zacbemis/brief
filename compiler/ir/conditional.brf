@@ -1,0 +1,48 @@
+mod Ir {
+    priv type IfFrame [entered: bln, else_block: ulng, join: ulng, slot: ulng, then_falls_through: bln]
+
+    priv fn begin_if(ref state: Lowerer, condition: ulng, result_ty: chr) {
+        if !state.open {
+            state.conditionals.add(IfFrame[false, 0, 0, 0, false])
+            ret
+        }
+        let slot: ulng = @max(ulng)
+        if Types.size(result_ty) != 0 {
+            slot = state.locals.len()
+            state.locals.add(result_ty)
+        }
+        let then_block: ulng = new_label(state)
+        let else_block: ulng = new_label(state)
+        let join: ulng = new_label(state)
+        state.conditionals.add(IfFrame[true, else_block, join, slot, false])
+        branch(state, state.values.(condition), then_block, else_block)
+        start_block(state, then_block)
+    }
+
+    priv fn begin_else(ref state: Lowerer, then_arm: ulng) {
+        let frame: IfFrame = state.conditionals.last()
+        if !frame.entered { ret }
+        let falls_through: bln = finish_arm(state, frame, then_arm)
+        state.conditionals.last().then_falls_through = falls_through
+        start_block(state, frame.else_block)
+    }
+
+    priv fn end_if(ref state: Lowerer, else_arm: ulng): Value {
+        let frame: IfFrame = state.conditionals.take()
+        if !frame.entered { ret constant(0) }
+        let else_falls_through: bln = finish_arm(state, frame, else_arm)
+        if !frame.then_falls_through && !else_falls_through { ret constant(0) }
+        start_block(state, frame.join)
+        if frame.slot == @max(ulng) { ret constant(0) }
+        load(state, frame.slot)
+    }
+
+    priv fn finish_arm(ref state: Lowerer, frame: IfFrame, arm: ulng): bln {
+        if !state.open { ret false }
+        if frame.slot != @max(ulng) {
+            store(state, frame.slot, state.values.(arm))
+        }
+        jump(state, frame.join)
+        true
+    }
+}

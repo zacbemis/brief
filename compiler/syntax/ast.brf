@@ -9,6 +9,9 @@ mod Syntax {
             fn unit(): chr { '[' }
             fn logical_rhs(): chr { '?' }
             fn logical(): chr { '&' }
+            fn if_then(): chr { 'T' }
+            fn if_else(): chr { 'E' }
+            fn conditional(): chr { 'I' }
             fn name(): chr { 'n' }
             fn place(): chr { 'p' }
             fn unary(): chr { 'u' }
@@ -25,6 +28,9 @@ mod Syntax {
         // A name's span is its spelling; a binding uses its left operand for the
         // initializer. Assignments use left for the target and right for the RHS.
         // Short-circuit expressions bracket their RHS with logical_rhs and logical.
+        // An if_then points to the condition and final conditional node. The
+        // if_else points to the then arm and if_then; conditional points to
+        // if_else and the optional else arm.
         type Node [span: Diag.Span, kind: chr, op: chr, left: ulng, right: ulng]
         type Program [nodes: Vec(Node), body: ulng]
 
