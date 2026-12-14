@@ -199,14 +199,18 @@ Expressions support decimal `int` literals, local reads, parentheses, unary
 subtraction, multiplication, and negation wrap; division and remainder trap
 on zero and on `-2147483648` with a divisor of `-1`. Stage 1 emits QBE IL to stdout.
 
+[`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
+must return `42` under both compilers. To compare their generated QBE IL:
+
 ```sh
 make stage1
-build/brief-stage1 examples/add.brf
+build/debug/brief examples/bootstrap.brf --emit-qbe
+build/brief-stage1 examples/bootstrap.brf
 ```
 
-Run `make bootstrap-test` to verify that the example exits with status `2`
-and compare stage 1's arithmetic and locals with stage 0. This uses the vendored QBE
-and system `cc`; no separate QBE install is needed.
+The IL need not be identical. `make bootstrap-test` assembles and runs both
+outputs and compares their results. It also keeps `examples/add.brf` as the
+original smoke test (exit status `2`). No separate QBE install is needed.
 
 Stage 1 follows the same pipeline as `bootstrap/src/`:
 

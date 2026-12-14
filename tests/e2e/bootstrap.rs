@@ -123,6 +123,27 @@ fn bootstrap_compiles_integer_addition_to_a_native_program() {
 }
 
 #[test]
+fn bootstrap_example_matches_stage_zero() {
+    let root = Path::new(REPO_ROOT);
+    let dir = std::env::temp_dir().join(format!("brief_bootstrap_example_{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("create bootstrap example test directory");
+    let stage1 = dir.join("brief-stage1");
+    build_stage1(root, &stage1);
+    let wrapper = build_eval_wrapper(&dir);
+    let sample = root.join("examples/bootstrap.brf");
+    for output in run_both(&dir, &stage1, &sample, &wrapper) {
+        assert!(
+            output.status.success(),
+            "{}: {}",
+            sample.display(),
+            output.status
+        );
+        assert_eq!(output.stdout, b"42\n");
+    }
+    fs::remove_dir_all(&dir).expect("remove bootstrap example test directory");
+}
+
+#[test]
 fn integer_arithmetic_matches_stage_zero() {
     let root = Path::new(REPO_ROOT);
     let dir =
