@@ -580,22 +580,7 @@ impl Checker<'_> {
     ) -> Result<TypedExpr, CompileError> {
         let (typed_lhs, typed_rhs) =
             if is_contextual_literal(fn_scope, lhs) && !is_contextual_literal(fn_scope, rhs) {
-                let broke_before = fn_scope.loop_breaks.last().copied();
-                let right = self.check_expr(fn_scope, rhs, None, reachable)?;
-                let broke_on_right = fn_scope.loop_breaks.last().copied();
-                if let Some((broke, before)) = fn_scope.loop_breaks.last_mut().zip(broke_before) {
-                    *broke = before;
-                }
-                let hint = (right.ty != TypeId::NEVER).then_some(right.ty);
-                let left = self.check_expr(fn_scope, lhs, hint, reachable)?;
-                // Type inference visits the RHS first, but at runtime an exiting LHS prevents it.
-                if left.ty != TypeId::NEVER
-                    && let Some((broke, right_broke)) =
-                        fn_scope.loop_breaks.last_mut().zip(broke_on_right)
-                {
-                    *broke |= right_broke;
-                }
-                (left, right)
+                self.check_pair_rhs_first(fn_scope, lhs, rhs, reachable, |_| true)?
             } else {
                 let left = self.check_expr(fn_scope, lhs, None, reachable)?;
                 let hint = (left.ty != TypeId::NEVER).then_some(left.ty);
@@ -793,10 +778,7 @@ impl Checker<'_> {
         reachable: bool,
     ) -> Result<(TypedExpr, TypedExpr), CompileError> {
         if hint.is_none() && fn_scope.is_untyped_numeric(lhs) && !fn_scope.is_untyped_numeric(rhs) {
-            let typed_rhs = self.check_expr(fn_scope, rhs, None, reachable)?;
-            let rhs_hint = (typed_rhs.ty != TypeId::NEVER).then_some(typed_rhs.ty);
-            let typed_lhs = self.check_expr(fn_scope, lhs, rhs_hint, reachable)?;
-            Ok((typed_lhs, typed_rhs))
+            self.check_pair_rhs_first(fn_scope, lhs, rhs, reachable, |_| true)
         } else {
             let typed_lhs = self.check_expr(fn_scope, lhs, hint, reachable)?;
             let lhs_hint = if typed_lhs.ty != TypeId::NEVER {
@@ -812,6 +794,34 @@ impl Checker<'_> {
             )?;
             Ok((typed_lhs, typed_rhs))
         }
+    }
+
+    pub(super) fn check_pair_rhs_first(
+        &mut self,
+        fn_scope: &mut FunctionScope,
+        lhs: &Expr,
+        rhs: &Expr,
+        reachable: bool,
+        use_hint: impl FnOnce(&Type) -> bool,
+    ) -> Result<(TypedExpr, TypedExpr), CompileError> {
+        // The RHS can supply a type hint, but it runs only if the LHS completes.
+        // Isolate its contribution to the enclosing loop's reachable breaks.
+        let broke_before = fn_scope.loop_breaks.last().copied();
+        let right = self.check_expr(fn_scope, rhs, None, reachable);
+        let broke_on_right = fn_scope.loop_breaks.last().copied();
+        if let Some((broke, before)) = fn_scope.loop_breaks.last_mut().zip(broke_before) {
+            *broke = before;
+        }
+        let right = right?;
+        let hint =
+            (right.ty != TypeId::NEVER && use_hint(self.types.get(right.ty))).then_some(right.ty);
+        let left = self.check_expr(fn_scope, lhs, hint, reachable)?;
+        if left.ty != TypeId::NEVER
+            && let Some((broke, right_broke)) = fn_scope.loop_breaks.last_mut().zip(broke_on_right)
+        {
+            *broke |= right_broke;
+        }
+        Ok((left, right))
     }
 
     fn check_int_literal(

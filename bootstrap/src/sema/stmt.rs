@@ -287,12 +287,9 @@ impl Checker<'_> {
                             let (typed_start, typed_end) = if fn_scope.is_untyped_numeric(start)
                                 && !fn_scope.is_untyped_numeric(end)
                             {
-                                let te = self.check_expr(fn_scope, end, None, reachable)?;
-                                let hint = (te.ty != TypeId::NEVER
-                                    && self.types.get(te.ty).is_int())
-                                .then_some(te.ty);
-                                let ts = self.check_expr(fn_scope, start, hint, reachable)?;
-                                (ts, te)
+                                self.check_pair_rhs_first(fn_scope, start, end, reachable, |ty| {
+                                    ty.is_int()
+                                })?
                             } else {
                                 let ts = self.check_expr(fn_scope, start, None, reachable)?;
                                 let start_diverges = ts.ty == TypeId::NEVER;

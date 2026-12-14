@@ -28,6 +28,8 @@ fn main(): int {
     let ul: ulng = 1 << 63
     if u >> 31 != 1 || unsigned(ul, 63) != 1 || signed(@min(lng), 63) != -1 { ret 8 }
     if u >> 0 != u || (~ul & ul) != 0 { ret 9 }
+    let one: sht = 1
+    if (b << 4) >> 4 != 1 || (one << 15) >> 15 != -1 { ret 10 }
     0
 }
 "#,
@@ -81,6 +83,24 @@ fn main(): int {
     );
 }
 
+#[test]
+fn diverging_shift_keeps_unreachable_breaks_out_of_rhs_first_inference() {
+    for body in [
+        "for { (1 << { ret 42 }) ^ { break } }",
+        "for { (1 << { ret 42 }) == { break } }",
+        "for { for (1 << { ret 42 })..{ break } {} }",
+        "for { (1 << 3) ^ { break } }\n42",
+        "for { for (1 << 3)..{ break } {} }\n42",
+    ] {
+        let source = format!("fn f(): int {{ {body} }}\nfn main(): int {{ f() }}");
+        assert_eq!(
+            compile_source_and_run("bitwise_rhs_first", &source),
+            42,
+            "{source}"
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn invalid_shift_counts_trap_before_backend_narrowing() {
@@ -91,7 +111,7 @@ fn invalid_shift_counts_trap_before_backend_narrowing() {
         "let x: sht = -1\n let count: sht = -1\n x >>= count\n 0",
         "let x: ulng = 1\n let count: ulng = 64\n x <<= count\n 0",
         "let count: ulng = 4294967297\n 1 << count",
-        "let count: lng = -4294967296\n 1 >> count",
+        "let count: lng = -4294967295\n 1 >> count",
     ] {
         let source = format!("fn main(): int {{ {body} }}");
         assert!(
