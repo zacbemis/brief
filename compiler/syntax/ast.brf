@@ -4,6 +4,9 @@ mod Syntax {
     mod Ast {
         mod Kind {
             fn literal(): chr { '0' }
+            fn boolean(): chr { 't' }
+            fn logical_rhs(): chr { '?' }
+            fn logical(): chr { '&' }
             fn name(): chr { 'n' }
             fn place(): chr { 'p' }
             fn unary(): chr { 'u' }
@@ -19,6 +22,7 @@ mod Syntax {
         // Operands and block tails refer back to earlier nodes in the same arena.
         // A name's span is its spelling; a binding uses its left operand for the
         // initializer. Assignments use left for the target and right for the RHS.
+        // Short-circuit expressions bracket their RHS with logical_rhs and logical.
         type Node [span: Diag.Span, kind: chr, op: chr, left: ulng, right: ulng]
         type Program [nodes: Vec(Node), body: ulng]
 

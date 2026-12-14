@@ -7,7 +7,7 @@ use Syntax.Ast.Kind
 mod Sema {
     // Mirrors AST indices, with name references resolved to slot IDs. A local
     // read ('n') produces a value; a plain assignment target ('p') only names a
-    // slot. A zero kind has no value to lower. Types are int, unit, or never.
+    // slot. A zero kind has no value to lower. Types are int, bln, unit, or never.
     type Node [kind: chr, ty: chr, op: chr, left: ulng, right: ulng, value: int]
     type TypedProgram [nodes: Vec(Node), body: ulng, local_count: ulng]
     type Result [program: TypedProgram, error: Diag.Error]
@@ -30,7 +30,7 @@ mod Sema {
             state.typed.add(typed)
         }
         if state.error.message.is_empty() {
-            require_int(state, program.body)
+            require_type(state, program.body, 'i')
         }
         state.negations.free()
         let local_count: ulng = state.scope.local_count
@@ -49,28 +49,38 @@ mod Sema {
             }
             ret Node['i', 'i', '\0', 0, 0, value]
         }
+        if node.kind == Kind.boolean() {
+            ret Node['i', 'b', '\0', 0, 0, if node.op == 't' { 1 } else { 0 }]
+        }
         if node.kind == Kind.name() || node.kind == Kind.place() {
             let name: Str = spelling(state.source, node.span)
-            let local: ulng = state.scope.resolve(name)
-            if local == Scope.missing() {
+            let local: Scope.Local = state.scope.resolve(name)
+            if local.id == Scope.missing() {
                 state.error = Diag.named(node.span.start, "undefined variable", name, "")
             }
-            ret Node[node.kind, 'i', '\0', local, 0, 0]
+            ret Node[node.kind, local.ty, '\0', local.id, 0, 0]
         }
         if node.kind == Kind.unary() {
             if node.op == '(' { ret alias(state, node.left) }
-            require_int(state, node.left)
+            require_type(state, node.left, if node.op == '!' { 'b' } else { 'i' })
             if node.op == '+' || state.negations.(node.left) == id + 1 { ret alias(state, node.left) }
-            ret Node['u', state.typed.(node.left).ty, '-', node.left, 0, 0]
+            ret Node['u', state.typed.(node.left).ty, node.op, node.left, 0, 0]
         }
-        if node.kind == Kind.binary() {
-            require_int(state, node.left)
-            require_int(state, node.right)
-            let never: bln = state.typed.(node.left).ty == 'n' || state.typed.(node.right).ty == 'n'
-            ret Node['b', if never { 'n' } else { 'i' }, node.op, node.left, node.right, 0]
+        if node.kind == Kind.binary() { ret check_binary(state, node) }
+        if node.kind == Kind.logical_rhs() {
+            require_type(state, node.left, 'b')
+            // A return in the RHS is conditional, so don't mark the outer block.
+            state.scope.enter(false)
+            ret Node['?', 'u', node.op, node.left, 0, 0]
+        }
+        if node.kind == Kind.logical() {
+            state.scope.exit()
+            require_type(state, node.right, 'b')
+            let ty: chr = if state.typed.(node.left).ty == 'n' { 'n' } else { 'b' }
+            ret Node['&', ty, node.op, node.left, node.right, 0]
         }
         if node.kind == Kind.enter_block() {
-            state.scope.enter()
+            state.scope.enter(true)
             ret no_value('u')
         }
         if node.kind == Kind.end_block() {
@@ -79,33 +89,70 @@ mod Sema {
             ret alias(state, node.left)
         }
         if node.kind == Kind.binding() {
-            require_int(state, node.left)
+            require_type(state, node.left, node.op)
             if !state.error.message.is_empty() { ret no_value('u') }
             // The initializer is checked before binding, so a shadowing initializer
             // can read an outer binding but not its own uninitialized slot.
             let name: Str = spelling(state.source, node.span)
-            let local: ulng = state.scope.define(name)
+            let local: ulng = state.scope.define(name, node.op)
             if local == Scope.missing() {
                 state.error = Diag.named(node.span.start, "duplicate variable", name, " in the same scope")
             }
             ret Node['s', 'u', '\0', local, node.left, 0]
         }
         if node.kind == Kind.assign() {
-            require_int(state, node.right)
+            let ty: chr = state.typed.(node.left).ty
+            if node.op != '=' { require_type(state, node.left, 'i') }
+            require_type(state, node.right, ty)
             ret Node['=', 'u', node.op, node.left, node.right, 0]
         }
         if node.kind == Kind.return_stmt() {
-            require_int(state, node.left)
+            require_type(state, node.left, 'i')
             state.scope.mark_return()
             ret Node['r', 'n', '\0', node.left, 0, 0]
         }
         @trap()
     }
 
-    priv fn require_int(ref state: Checker, id: ulng) {
-        if state.error.message.is_empty() && state.typed.(id).ty == 'u' {
-            state.error = Diag.error(state.syntax.nodes.(id).span.start, "expected `int`, found `[]`")
+    priv fn check_binary(ref state: Checker, node: Ast.Node): Node {
+        let lhs: chr = state.typed.(node.left).ty
+        let rhs: chr = state.typed.(node.right).ty
+        let comparison: bln = Ops.is_equality(node.op) || Ops.is_ordering(node.op)
+        if Ops.is_equality(node.op) {
+            if lhs == 'u' || rhs == 'u' {
+                let operand: ulng = if lhs == 'u' { node.left } else { node.right }
+                state.error = Diag.error(state.syntax.nodes.(operand).span.start, "cannot compare values of type `[]`")
+            } else if lhs != 'n' {
+                require_type(state, node.right, lhs)
+            }
+        } else if Ops.is_ordering(node.op) {
+            let ordered: ulng = if lhs == 'n' { node.right } else { node.left }
+            let ty: chr = state.typed.(ordered).ty
+            if ty != 'i' && ty != 'n' {
+                state.error = Diag.named(state.syntax.nodes.(ordered).span.start, "cannot order values of type", type_name(ty), "")
+            }
+            require_type(state, node.right, 'i')
+        } else {
+            require_type(state, node.left, 'i')
+            require_type(state, node.right, 'i')
         }
+        let ty: chr = if lhs == 'n' || rhs == 'n' { 'n' } else { if comparison { 'b' } else { 'i' } }
+        Node['b', ty, node.op, node.left, node.right, 0]
+    }
+
+    priv fn require_type(ref state: Checker, id: ulng, expected: chr) {
+        let actual: chr = state.typed.(id).ty
+        if state.error.message.is_empty() && actual != expected && actual != 'n' {
+            let message: Str = if expected == 'b' { "expected `bln`, found" } else { "expected `int`, found" }
+            state.error = Diag.named(state.syntax.nodes.(id).span.start, message, type_name(actual), "")
+        }
+    }
+
+    priv fn type_name(ty: chr): Str {
+        if ty == 'b' { ret "bln" }
+        if ty == 'i' { ret "int" }
+        if ty == 'n' { ret "never" }
+        "[]"
     }
 
     priv fn alias(ref state: Checker, id: ulng): Node {

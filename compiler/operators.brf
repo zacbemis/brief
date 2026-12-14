@@ -1,0 +1,14 @@
+mod Ops {
+    // Internal codes for two-character operators. Single-character arithmetic
+    // and ordering operators keep their source spelling.
+    fn and(): chr { '&' }
+    fn or(): chr { '|' }
+    fn eq(): chr { '=' }
+    fn ne(): chr { '!' }
+    fn le(): chr { 'L' }
+    fn ge(): chr { 'G' }
+
+    fn is_logical(op: chr): bln { op == and() || op == or() }
+    fn is_equality(op: chr): bln { op == eq() || op == ne() }
+    fn is_ordering(op: chr): bln { op == '<' || op == '>' || op == le() || op == ge() }
+}

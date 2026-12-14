@@ -4,7 +4,7 @@ use std.Str
 mod Syntax {
     mod Lexer {
         type Lexer [priv source: Arr(byt), priv offset: ulng]
-        type Token [span: Diag.Span, is_decimal: bln, is_word: bln, is_assign: bln, symbol: chr, newline_before: bln]
+        type Token [span: Diag.Span, is_decimal: bln, is_word: bln, is_assign: bln, symbol: chr, infix: chr, newline_before: bln]
 
         fn start(source: Arr(byt)): Lexer {
             Lexer[source, 0]
@@ -15,7 +15,7 @@ mod Syntax {
             let start: ulng = self.offset
             let length: ulng = self.source.len()
             if start == length {
-                ret Token[Diag.Span[start, start], false, false, false, '\0', newline]
+                ret Token[Diag.Span[start, start], false, false, false, '\0', '\0', newline]
             }
 
             let first: byt = self.source.(start)
@@ -23,6 +23,7 @@ mod Syntax {
             let word: bln = !decimal && is_word_byte(first)
             let assign: bln = false
             let symbol: chr = '\0'
+            let infix: chr = '\0'
             self.offset += 1
             if decimal {
                 for self.offset < length && is_digit(self.source.(self.offset)) {
@@ -34,16 +35,36 @@ mod Syntax {
                 }
             } else {
                 symbol = @convert(chr, @convert(uint, first))
-                let has_equals: bln = self.offset < length && self.source.(self.offset) == 61
+                let next_byte: byt = if self.offset < length { self.source.(self.offset) } else { 0 }
+                let has_equals: bln = next_byte == 61
                 if symbol == '=' {
                     assign = !has_equals
-                    if has_equals { self.offset += 1 }
-                } else if has_equals && (symbol == '+' || symbol == '-' || symbol == '*' || symbol == '/' || symbol == '%') {
-                    assign = true
+                    if has_equals {
+                        infix = Ops.eq()
+                        self.offset += 1
+                    }
+                } else if symbol == '+' || symbol == '-' || symbol == '*' || symbol == '/' || symbol == '%' {
+                    if has_equals {
+                        assign = true
+                        self.offset += 1
+                    } else {
+                        infix = symbol
+                    }
+                } else if symbol == '<' || symbol == '>' {
+                    infix = symbol
+                    if has_equals {
+                        infix = if symbol == '<' { Ops.le() } else { Ops.ge() }
+                        self.offset += 1
+                    }
+                } else if symbol == '!' && has_equals {
+                    infix = Ops.ne()
+                    self.offset += 1
+                } else if next_byte == first && (symbol == '&' || symbol == '|') {
+                    infix = if symbol == '&' { Ops.and() } else { Ops.or() }
                     self.offset += 1
                 }
             }
-            Token[Diag.Span[start, self.offset], decimal, word, assign, symbol, newline]
+            Token[Diag.Span[start, self.offset], decimal, word, assign, symbol, infix, newline]
         }
 
         fn matches(self: Lexer, token: Token, spelling: Str): bln {

@@ -88,11 +88,18 @@ mod Syntax {
             }
             advance(cursor)
             expect(cursor, ":", "expected `:`")
-            expect(cursor, "int", "expected `int` for local variable type")
+            if !cursor.error.message.is_empty() { ret }
+            let ty: chr = 'i'
+            if cursor.lexer.matches(cursor.lookahead, "bln") {
+                ty = 'b'
+                advance(cursor)
+            } else {
+                expect(cursor, "int", "expected `int` or `bln` for local variable type")
+            }
             expect(cursor, "=", "expected `=`")
             let value: ulng = expression(cursor, 1, depth, false)
             boundary(cursor)
-            push(cursor, Ast.Node[name.span, Kind.binding(), '\0', value, 0])
+            push(cursor, Ast.Node[name.span, Kind.binding(), ty, value, 0])
         }
 
         priv fn place(ref cursor: Cursor, expression_id: ulng): ulng {
@@ -114,14 +121,19 @@ mod Syntax {
             let left: ulng = prefix(cursor, depth, grouped)
             for cursor.error.message.is_empty() {
                 let token: Lexer.Token = cursor.lookahead
-                let power: int = binding_power(token.symbol)
-                if token.is_assign || power < minimum { break }
-                if !grouped && token.newline_before && (token.symbol == '+' || token.symbol == '-') { break }
+                let op: chr = token.infix
+                let power: int = binding_power(op)
+                if power < minimum { break }
+                if !grouped && token.newline_before && (op == '+' || op == '-') { break }
                 advance(cursor)
+                let kind: chr = if Ops.is_logical(op) {
+                    push(cursor, Ast.Node[token.span, Kind.logical_rhs(), op, left, 0])
+                    Kind.logical()
+                } else { Kind.binary() }
                 let right: ulng = expression(cursor, power + 1, depth + 1, grouped)
                 if !cursor.error.message.is_empty() { break }
                 let span: Diag.Span = Diag.Span[cursor.nodes.(left).span.start, cursor.nodes.(right).span.end]
-                left = push(cursor, Ast.Node[span, Kind.binary(), token.symbol, left, right])
+                left = push(cursor, Ast.Node[span, kind, op, left, right])
             }
             left
         }
@@ -132,13 +144,18 @@ mod Syntax {
                 advance(cursor)
                 ret push(cursor, Ast.Node[token.span, Kind.literal(), '\0', 0, 0])
             }
+            if cursor.lexer.matches(token, "true") || cursor.lexer.matches(token, "false") {
+                let value: chr = if cursor.lexer.matches(token, "true") { 't' } else { 'f' }
+                advance(cursor)
+                ret push(cursor, Ast.Node[token.span, Kind.boolean(), value, 0, 0])
+            }
             if cursor.lexer.is_ident(token) {
                 advance(cursor)
                 ret push(cursor, Ast.Node[token.span, Kind.name(), '\0', 0, 0])
             }
-            if !token.is_assign && (token.symbol == '+' || token.symbol == '-') {
+            if !token.is_assign && (token.symbol == '+' || token.symbol == '-' || (token.symbol == '!' && token.infix == '\0')) {
                 advance(cursor)
-                let operand: ulng = expression(cursor, 3, depth + 1, grouped)
+                let operand: ulng = expression(cursor, 7, depth + 1, grouped)
                 if !cursor.error.message.is_empty() { ret Ast.absent() }
                 let span: Diag.Span = Diag.Span[token.span.start, cursor.nodes.(operand).span.end]
                 ret push(cursor, Ast.Node[span, Kind.unary(), token.symbol, operand, 0])
@@ -157,8 +174,12 @@ mod Syntax {
         }
 
         priv fn binding_power(op: chr): int {
-            if op == '+' || op == '-' { ret 1 }
-            if op == '*' || op == '/' || op == '%' { ret 2 }
+            if op == Ops.or() { ret 1 }
+            if op == Ops.and() { ret 2 }
+            if Ops.is_equality(op) { ret 3 }
+            if Ops.is_ordering(op) { ret 4 }
+            if op == '+' || op == '-' { ret 5 }
+            if op == '*' || op == '/' || op == '%' { ret 6 }
             0
         }
 

@@ -20,17 +20,29 @@ mod Backend {
                 }
                 if !emit_inst(inst, i) { ret false }
             }
-            if !(write("    ret ") && emit_value(program.return_value) && write("\n")) { ret false }
             if has_trap && !write("@trap\n    hlt\n") { ret false }
             write("}\n") && C.fflush(null) == 0
         }
 
         priv fn emit_inst(inst: Ir.Inst, index: ulng): bln {
+            if inst.op == ':' {
+                ret write("@b") && emit_index(inst.target) && write("\n")
+            }
+            if inst.op == 'j' {
+                ret write("    jmp @b") && emit_index(inst.target) && write("\n")
+            }
+            if inst.op == '?' {
+                ret write("    jnz ") && emit_value(inst.left) && write(", @b") && emit_index(inst.target)
+                    && write(", @b") && emit_index(inst.otherwise) && write("\n")
+            }
+            if inst.op == 'r' {
+                ret write("    ret ") && emit_value(inst.left) && write("\n")
+            }
             if inst.op == 'l' {
-                ret write("    %t") && emit_index(index) && write(" =w loadw %l") && emit_index(inst.local) && write("\n")
+                ret write("    %t") && emit_index(index) && write(" =w loadw %l") && emit_index(inst.target) && write("\n")
             }
             if inst.op == 's' {
-                ret write("    storew ") && emit_value(inst.left) && write(", %l") && emit_index(inst.local) && write("\n")
+                ret write("    storew ") && emit_value(inst.left) && write(", %l") && emit_index(inst.target) && write("\n")
             }
             write("    %t") && emit_index(index) && write(" =w ") && write(mnemonic(inst.op))
                 && write(" ") && emit_value(inst.left) && write(", ") && emit_value(inst.right) && write("\n")
@@ -56,6 +68,12 @@ mod Backend {
             if op == '*' { ret "mul" }
             if op == '/' { ret "div" }
             if op == '%' { ret "rem" }
+            if op == Ops.eq() { ret "ceqw" }
+            if op == Ops.ne() { ret "cnew" }
+            if op == '<' { ret "csltw" }
+            if op == Ops.le() { ret "cslew" }
+            if op == '>' { ret "csgtw" }
+            if op == Ops.ge() { ret "csgew" }
             @trap()
         }
 

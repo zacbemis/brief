@@ -1,6 +1,7 @@
 main.brf
 lib.brf
 diag.brf
+operators.brf
 syntax/lexer.brf
 syntax/ast.brf
 syntax/parser.brf

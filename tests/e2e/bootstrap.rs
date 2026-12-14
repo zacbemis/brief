@@ -321,6 +321,113 @@ fn locals_and_returns_match_stage_zero() {
     fs::remove_dir_all(&dir).expect("remove local variables test directory");
 }
 
+#[test]
+fn booleans_and_short_circuiting_match_stage_zero() {
+    let dir = std::env::temp_dir().join(format!("brief_bootstrap_booleans_{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("create boolean test directory");
+    let stage1 = dir.join("brief-stage1");
+    build_stage1(Path::new(REPO_ROOT), &stage1);
+    let wrapper = build_eval_wrapper(&dir);
+    let source = dir.join("booleans.brf");
+
+    // Subset-compatible cases from basics::booleans_comparisons_and_short_circuit.
+    // A boolean guard with a returning RHS makes the value observable without `if`.
+    for (body, expected) in [
+        (
+            "let flag: bln = false\nflag = !flag\nflag && { ret 42 }\n0",
+            42,
+        ),
+        ("(!true || !!false) && { ret 1 }\n42", 42),
+        (
+            "let min: int = -2147483648\nlet max: int = 2147483647\n(min < max && min <= min && max > min && max >= max && min != max && min == min) && { ret 42 }\n0",
+            42,
+        ),
+        (
+            "let p: bln = true == true && true != false\np && { ret 42 }\n0",
+            42,
+        ),
+        ("(true || false && false) && { ret 42 }\n0", 42),
+        ("(1 + 2 == 3 && 4 * 2 > 7 || false) && { ret 42 }\n0", 42),
+        ("(false == 1 < 2) || { ret 42 }\n0", 42),
+        (
+            "let ticks: int = 0\nlet a: bln = false && {\nticks += 1\ntrue\n}\nlet b: bln = true || {\nticks += 10\nfalse\n}\nlet c: bln = true && {\nticks += 100\ntrue\n}\nlet d: bln = false || {\nticks += 1000\nfalse\n}\n(a || !b || !c || d) && { ret -1 }\nticks",
+            1100,
+        ),
+        (
+            "let x: int = 2\nlet eq_mut: bln = {\nx += 3\nx * 2\n} == {\nx += 1\nx * 2 - 2\n}\n(eq_mut && x == 6) && { ret 42 }\n0",
+            42,
+        ),
+        (
+            "let z: int = 0\nfalse && (1 / z == 0)\ntrue || (-2147483648 % -1 == 0)\n42",
+            42,
+        ),
+        (
+            "false && { ret 1 }\ntrue || { ret 2 }\nfalse || (true && { ret 42 })\n0",
+            42,
+        ),
+        (
+            "let outer: bln = true\nlet answer: bln = false || {\nlet outer: bln = !outer\nouter\n}\n(outer && !answer) && { ret 42 }\n0",
+            42,
+        ),
+        ("({ ret 42 }) || (false && { ret 1 })\n0", 42),
+    ] {
+        fs::write(&source, format!("fn main(): int {{\n{body}\n}}\n")).expect("write boolean case");
+        for output in run_both(&dir, &stage1, &source, &wrapper) {
+            assert!(output.status.success(), "{body}: {}", output.status);
+            assert_eq!(output.stdout, format!("{expected}\n").as_bytes(), "{body}");
+        }
+    }
+
+    for (body, diagnostic) in [
+        ("let x: bln = 1\n0", "expected `bln`, found `int`"),
+        ("let x: int = true\n0", "expected `int`, found `bln`"),
+        (
+            "let flag: bln = true\nflag = 1\n0",
+            "expected `bln`, found `int`",
+        ),
+        (
+            "let flag: bln = true\nflag += 1\n0",
+            "expected `int`, found `bln`",
+        ),
+        ("!1\n0", "expected `bln`, found `int`"),
+        ("1 && true\n0", "expected `bln`, found `int`"),
+        ("true || 0\n0", "expected `bln`, found `int`"),
+        ("false && {}\n0", "expected `bln`, found `[]`"),
+        ("false && missing\n0", "undefined variable `missing`"),
+        ("true == 1\n0", "expected `bln`, found `int`"),
+        ("false < true\n0", "cannot order values of type `bln`"),
+        ("ret true", "expected `int`, found `bln`"),
+        ("false && { ret 42 }", "expected `int`, found `bln`"),
+        ("true & & false\n0", "expected `}`"),
+    ] {
+        fs::write(&source, format!("fn main(): int {{\n{body}\n}}\n"))
+            .expect("write invalid boolean case");
+        let stage0 = Command::new(env!("CARGO_BIN_EXE_brief"))
+            .arg("--emit-qbe")
+            .arg(&source)
+            .output()
+            .expect("run stage 0");
+        assert!(!stage0.status.success(), "stage 0 accepted {body}");
+        assert_failure(Command::new(&stage1).arg(&source), None, diagnostic);
+    }
+
+    #[cfg(unix)]
+    for body in ["true && (1 / 0 == 0)\n0", "false || (1 % 0 == 0)\n0"] {
+        use std::os::unix::process::ExitStatusExt;
+
+        fs::write(&source, format!("fn main(): int {{\n{body}\n}}\n"))
+            .expect("write boolean trap case");
+        for output in run_both(&dir, &stage1, &source, &wrapper) {
+            assert!(
+                output.status.signal().is_some(),
+                "{body}: {}",
+                output.status
+            );
+        }
+    }
+    fs::remove_dir_all(&dir).expect("remove boolean test directory");
+}
+
 fn build_eval_wrapper(dir: &Path) -> std::path::PathBuf {
     // Compare the full 32-bit result, not just the eight bits of exit status.
     let wrapper = dir.join("wrapper.c");

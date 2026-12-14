@@ -189,13 +189,14 @@ Generic function bodies are type-checked when specialized.
 
 The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
 [compiler written in Brief](compiler/), which is stage 1. Stage 1 currently
-accepts a parameterless `main(): int` with local `let name: int = value`
-bindings, `=` and compound assignments, and nested blocks. A nested block can
-shadow an outer local, but duplicate names in the same block are rejected.
-Use `ret` or a final expression to return a value.
+accepts a parameterless `main(): int` with `int` and `bln` locals, `=` and
+integer compound assignments, and nested blocks. A nested block can shadow an
+outer local, but duplicate names in the same block are rejected. Use `ret` or a
+final expression to return a value.
 
-Expressions support decimal `int` literals, local reads, parentheses, unary
-`+` and `-`, and binary `+`, `-`, `*`, `/`, and `%`. Like stage 0, addition,
+Expressions support integer arithmetic, `true` and `false`, boolean negation
+(`!`), and short-circuiting `&&` and `||`. Use `==` and `!=` on operands of the
+same type, and `<`, `<=`, `>`, and `>=` on integers. Like stage 0, addition,
 subtraction, multiplication, and negation wrap; division and remainder trap
 on zero and on `-2147483648` with a divisor of `-1`. Stage 1 emits QBE IL to stdout.
 
