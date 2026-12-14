@@ -76,7 +76,6 @@ fn bootstrap_compiles_integer_addition_to_a_native_program() {
             ":1:18: error: integer literal does not fit in `int`",
         ),
         ("fn main(): int { (1 + 2 }", ":1:25: error: expected `)`"),
-        ("fn main(): int { 1\n + 2 }", ":2:2: error: expected `}`"),
         (
             "fn main(): int { 1 + 1 } garbage",
             ":1:26: error: expected end of file",
@@ -132,22 +131,7 @@ fn integer_arithmetic_matches_stage_zero() {
     let stage1 = dir.join("brief-stage1");
     build_stage1(root, &stage1);
 
-    // Call each emitted function from C to compare all 32 bits of its result,
-    // instead of relying on the low eight bits exposed by the process exit status.
-    let wrapper = dir.join("wrapper.c");
-    let object = dir.join("wrapper.o");
-    fs::write(
-        &wrapper,
-        "#include <stdio.h>\nextern int eval(void);\nint main(void) { printf(\"%d\\n\", eval()); return 0; }\n",
-    )
-    .expect("write arithmetic wrapper");
-    assert_ok(
-        Command::new("cc")
-            .arg("-c")
-            .arg(&wrapper)
-            .arg("-o")
-            .arg(&object),
-    );
+    let object = build_eval_wrapper(&dir);
 
     let source = dir.join("arithmetic.brf");
     for (expression, expected) in [
@@ -212,6 +196,127 @@ fn integer_arithmetic_matches_stage_zero() {
         }
     }
     fs::remove_dir_all(&dir).expect("remove arithmetic test directory");
+}
+
+#[test]
+fn locals_and_returns_match_stage_zero() {
+    let dir = std::env::temp_dir().join(format!("brief_bootstrap_locals_{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("create local variables test directory");
+    let stage1 = dir.join("brief-stage1");
+    build_stage1(Path::new(REPO_ROOT), &stage1);
+    let object = build_eval_wrapper(&dir);
+    let source = dir.join("locals.brf");
+
+    // Cases adapted from basics::variables_scoping_shadowing_and_assignments
+    // and frontend/sema/basics.rs, within stage 1's int-only subset.
+    for (body, expected) in [
+        ("let x: int = 10\nret x", 10),
+        ("let x: int = 10\nlet y: int = x + 5\nx = y * 2\nx", 30),
+        ("let x: int = 10\n-x", -10),
+        (
+            "let x: int = 10\nlet y: int = {\nlet x: int = x + 5\nx\n}\nx + y",
+            25,
+        ),
+        ("let x: int = 4\n{\nlet x: int = 7\nx += 1\n}\nx", 4),
+        ("let x: int = 4\n{ x = 7 }\nret x", 7),
+        (
+            "let x: int = 0\nx = 10\nx += 2 * 3\nx -= 1\nx *= 4\nx /= 2 + 4\nx %= 7\nx",
+            3,
+        ),
+        ("let a: int = 3\n(a) += {\na = 100\n5\n}\na", 8),
+        ("let a: int = 3\na = {\na = 100\n5\n} + a\na", 105),
+        ("let a: int = 3\na + {\na = 100\n5\n}", 8),
+        ("let x: int = { ret 10\n1 / 0 }\nx", 10),
+        ("ret 7\nlet x: int = 1 / 0\nx", 7),
+        ("1\n+2", 2),
+    ] {
+        fs::write(&source, format!("fn main(): int {{\n{body}\n}}\n"))
+            .expect("write local variables case");
+        for output in run_both(&dir, &stage1, &source, &object) {
+            assert!(output.status.success(), "{body}: {}", output.status);
+            assert_eq!(output.stdout, format!("{expected}\n").as_bytes(), "{body}");
+        }
+    }
+
+    for (body, diagnostic) in [
+        ("x", "undefined variable `x`"),
+        ("x = 1\n1", "undefined variable `x`"),
+        ("let x: int = x + 1\nx", "undefined variable `x`"),
+        (
+            "let x: int = 1\nlet x: int = 2\nx",
+            "duplicate variable `x` in the same scope",
+        ),
+        (
+            "{\nlet inner: int = 1\ninner\n}\ninner",
+            "undefined variable `inner`",
+        ),
+        ("ret 1\nx", "undefined variable `x`"),
+        ("let x = 1\nx", "expected `:`"),
+        ("let let: int = 1\n1", "expected variable name"),
+        ("let x: int = 1 x", "expected newline or `}`"),
+        (
+            "let x: int = 1\nlet y: int = 2\nx = y = 3\nx",
+            "expected newline or `}`",
+        ),
+        (
+            "let x: int = 1\nx + = 2\nx",
+            "expected an arithmetic expression",
+        ),
+        (
+            "let x: int = 1\nx\n+= 2\nx",
+            "expected an arithmetic expression",
+        ),
+        ("let x: int = 1\nx = {}\nx", "expected `int`, found `[]`"),
+        ("let x: int = 1", "expected `int`, found `[]`"),
+        ("ret\n1", "expected a return value"),
+    ] {
+        fs::write(&source, format!("fn main(): int {{\n{body}\n}}\n"))
+            .expect("write invalid locals case");
+        let stage0 = Command::new(env!("CARGO_BIN_EXE_brief"))
+            .arg("--emit-qbe")
+            .arg(&source)
+            .output()
+            .expect("run stage 0");
+        assert!(!stage0.status.success(), "stage 0 accepted {body}");
+        assert_failure(Command::new(&stage1).arg(&source), None, diagnostic);
+    }
+    #[cfg(unix)]
+    for body in [
+        "let x: int = 42\nx /= x - 42\nx",
+        "let x: int = -2147483648\nx %= {\nx = 5\n-1\n}\nx",
+    ] {
+        use std::os::unix::process::ExitStatusExt;
+
+        fs::write(&source, format!("fn main(): int {{\n{body}\n}}\n"))
+            .expect("write local arithmetic trap");
+        for output in run_both(&dir, &stage1, &source, &object) {
+            assert!(
+                output.status.signal().is_some(),
+                "{body}: {}",
+                output.status
+            );
+        }
+    }
+    fs::remove_dir_all(&dir).expect("remove local variables test directory");
+}
+
+fn build_eval_wrapper(dir: &Path) -> std::path::PathBuf {
+    // Compare the full 32-bit result, not just the eight bits of exit status.
+    let wrapper = dir.join("wrapper.c");
+    let object = dir.join("wrapper.o");
+    fs::write(
+        &wrapper,
+        "#include <stdio.h>\nextern int eval(void);\nint main(void) { printf(\"%d\\n\", eval()); return 0; }\n",
+    )
+    .expect("write eval wrapper");
+    assert_ok(
+        Command::new("cc")
+            .arg("-c")
+            .arg(&wrapper)
+            .arg("-o")
+            .arg(&object),
+    );
+    object
 }
 
 fn build_stage1(root: &Path, output: &Path) {

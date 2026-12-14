@@ -8,6 +8,9 @@ mod Backend {
     mod Qbe {
         fn emit(program: Ir.Program): bln {
             if !write("export function w $main() {\n@start\n") { ret false }
+            for i: ulng in 0..program.local_count {
+                if !(write("    %l") && emit_index(i) && write(" =l alloc4 4\n")) { ret false }
+            }
             let has_trap: bln = false
             for i: ulng in 0..program.instructions.len() {
                 let inst: Ir.Inst = program.instructions.(i)
@@ -23,6 +26,12 @@ mod Backend {
         }
 
         priv fn emit_inst(inst: Ir.Inst, index: ulng): bln {
+            if inst.op == 'l' {
+                ret write("    %t") && emit_index(index) && write(" =w loadw %l") && emit_index(inst.local) && write("\n")
+            }
+            if inst.op == 's' {
+                ret write("    storew ") && emit_value(inst.left) && write(", %l") && emit_index(inst.local) && write("\n")
+            }
             write("    %t") && emit_index(index) && write(" =w ") && write(mnemonic(inst.op))
                 && write(" ") && emit_value(inst.left) && write(", ") && emit_value(inst.right) && write("\n")
         }

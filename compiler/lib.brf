@@ -8,17 +8,17 @@ mod Compiler {
     fn compile_to_qbe(source: Arr(byt)): Result {
         let parsed: Parser.Result = Parser.parse(source)
         if !parsed.error.message.is_empty() {
-            parsed.program.expressions.free()
+            parsed.program.nodes.free()
             ret Result[parsed.error, false]
         }
         let checked: Sema.Result = Sema.check(source, parsed.program)
-        parsed.program.expressions.free()
+        parsed.program.nodes.free()
         if !checked.error.message.is_empty() {
-            checked.program.expressions.free()
+            checked.program.nodes.free()
             ret Result[checked.error, false]
         }
         let program: Ir.Program = Ir.lower(checked.program)
-        checked.program.expressions.free()
+        checked.program.nodes.free()
         let emitted: bln = Qbe.emit(program)
         program.instructions.free()
         Result[Diag.none(), emitted]

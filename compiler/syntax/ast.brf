@@ -2,9 +2,26 @@ use std.Vec
 
 mod Syntax {
     mod Ast {
-        // Operands are indices into Program.expressions. Children precede parents.
-        // Arity 0 is a decimal literal, 1 a prefix or group (`(`), and 2 a binary op.
-        type Expr [span: Diag.Span, arity: byt, op: chr, left: ulng, right: ulng]
-        type Program [expressions: Vec(Expr), body: ulng]
+        mod Kind {
+            fn literal(): chr { '0' }
+            fn name(): chr { 'n' }
+            fn place(): chr { 'p' }
+            fn unary(): chr { 'u' }
+            fn binary(): chr { 'b' }
+            fn enter_block(): chr { '{' }
+            fn end_block(): chr { '}' }
+            fn binding(): chr { 'l' }
+            fn assign(): chr { '=' }
+            fn return_stmt(): chr { 'r' }
+        }
+
+        // Nodes are in source evaluation order, with enter/end markers for each block.
+        // Operands and block tails refer back to earlier nodes in the same arena.
+        // A name's span is its spelling; a binding uses its left operand for the
+        // initializer. Assignments use left for the target and right for the RHS.
+        type Node [span: Diag.Span, kind: chr, op: chr, left: ulng, right: ulng]
+        type Program [nodes: Vec(Node), body: ulng]
+
+        fn absent(): ulng { @max(ulng) }
     }
 }

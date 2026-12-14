@@ -189,11 +189,15 @@ Generic function bodies are type-checked when specialized.
 
 The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
 [compiler written in Brief](compiler/), which is stage 1. Stage 1 currently
-accepts a parameterless `main` whose body is a single `int` expression: decimal
-literals, parentheses, unary `+` and `-`, and binary `+`, `-`, `*`, `/`, and `%`.
-It emits QBE IL to stdout. Like stage 0, addition, subtraction, multiplication,
-and negation wrap; division and remainder trap on zero and on `-2147483648`
-with a divisor of `-1`.
+accepts a parameterless `main(): int` with local `let name: int = value`
+bindings, `=` and compound assignments, and nested blocks. A nested block can
+shadow an outer local, but duplicate names in the same block are rejected.
+Use `ret` or a final expression to return a value.
+
+Expressions support decimal `int` literals, local reads, parentheses, unary
+`+` and `-`, and binary `+`, `-`, `*`, `/`, and `%`. Like stage 0, addition,
+subtraction, multiplication, and negation wrap; division and remainder trap
+on zero and on `-2147483648` with a divisor of `-1`. Stage 1 emits QBE IL to stdout.
 
 ```sh
 make stage1
@@ -201,7 +205,7 @@ build/brief-stage1 examples/add.brf
 ```
 
 Run `make bootstrap-test` to verify that the example exits with status `2`
-and compare stage 1's arithmetic with stage 0. This uses the vendored QBE
+and compare stage 1's arithmetic and locals with stage 0. This uses the vendored QBE
 and system `cc`; no separate QBE install is needed.
 
 Stage 1 follows the same pipeline as `bootstrap/src/`:

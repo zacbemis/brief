@@ -1,0 +1,58 @@
+use std.Str
+use std.Vec
+
+mod Sema {
+    priv mod Scope {
+        priv type Binding [name: Str, id: ulng]
+        priv type Frame [first: ulng, diverges: bln]
+        type Scope [priv bindings: Vec(Binding), priv frames: Vec(Frame), local_count: ulng]
+
+        fn new(): Scope {
+            Scope[Vec(Binding).new(), Vec(Frame).new(), 0]
+        }
+
+        fn enter(ref self: Scope) {
+            self.frames.add(Frame[self.bindings.len(), false])
+        }
+
+        fn exit(ref self: Scope): bln {
+            let frame: Frame = self.frames.take()
+            self.bindings.truncate(frame.first)
+            if frame.diverges && !self.frames.is_empty() { mark_return(self) }
+            frame.diverges
+        }
+
+        fn mark_return(ref self: Scope) {
+            self.frames.last().diverges = true
+        }
+
+        fn define(ref self: Scope, name: Str): ulng {
+            if find(self, name, self.frames.last().first) != missing() { ret missing() }
+            let id: ulng = self.local_count
+            self.local_count += 1
+            self.bindings.add(Binding[name, id])
+            id
+        }
+
+        fn resolve(self: Scope, name: Str): ulng {
+            find(self, name, 0)
+        }
+
+        fn missing(): ulng { @max(ulng) }
+
+        fn free(ref self: Scope) {
+            self.bindings.free()
+            self.frames.free()
+        }
+
+        priv fn find(self: Scope, name: Str, first: ulng): ulng {
+            let i: ulng = self.bindings.len()
+            for i > first {
+                i -= 1
+                let binding: Binding = self.bindings.(i)
+                if binding.name == name { ret binding.id }
+            }
+            missing()
+        }
+    }
+}

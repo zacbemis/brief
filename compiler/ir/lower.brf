@@ -2,33 +2,62 @@ use std.Vec
 
 mod Ir {
     type Value [is_temp: bln, index: ulng, constant: int]
-    // The instruction's index is its destination temporary. Division and
-    // remainder require a trap on zero or signed overflow.
-    type Inst [op: chr, left: Value, right: Value]
-    type Program [instructions: Vec(Inst), return_value: Value]
+    // The instruction's index is the destination for loads and arithmetic.
+    // Loads ('l') and stores ('s') address a local slot. Division and remainder
+    // require a trap on zero or signed overflow.
+    type Inst [op: chr, left: Value, right: Value, local: ulng]
+    type Program [instructions: Vec(Inst), return_value: Value, local_count: ulng]
 
     fn lower(program: Sema.TypedProgram): Program {
-        let count: ulng = program.expressions.len()
+        let count: ulng = program.nodes.len()
         let values: Vec(Value) = Vec(Value).with_capacity(count)
         let instructions: Vec(Inst) = Vec(Inst).new()
+        let zero: Value = constant(0)
+        let result: Value = zero
+        let returned: bln = false
         for i: ulng in 0..count {
-            let node: Sema.Expr = program.expressions.(i)
-            if node.arity == 0 {
-                values.add(Value[false, 0, node.value])
-            } else if node.arity == 1 && node.op == '+' {
-                values.add(values.(node.left))
-            } else {
-                let slot: ulng = instructions.len()
-                if node.arity == 1 {
-                    instructions.add(Inst['-', Value[false, 0, 0], values.(node.left)])
-                } else {
-                    instructions.add(Inst[node.op, values.(node.left), values.(node.right)])
+            let node: Sema.Node = program.nodes.(i)
+            let value: Value = zero
+            if node.kind == 'i' {
+                value = constant(node.value)
+            } else if node.kind == 'n' {
+                value = temporary(instructions.len())
+                instructions.add(Inst['l', zero, zero, node.left])
+            } else if node.kind == 'a' {
+                value = values.(node.left)
+            } else if node.kind == 'u' {
+                value = arithmetic(instructions, '-', zero, values.(node.left))
+            } else if node.kind == 'b' {
+                value = arithmetic(instructions, node.op, values.(node.left), values.(node.right))
+            } else if node.kind == 's' {
+                instructions.add(Inst['s', values.(node.right), zero, node.left])
+            } else if node.kind == '=' {
+                let rhs: Value = values.(node.right)
+                if node.op != '=' {
+                    // The target's load preceded the RHS, which can mutate that slot.
+                    rhs = arithmetic(instructions, node.op, values.(node.left), rhs)
                 }
-                values.add(Value[true, slot, 0])
+                let local: ulng = program.nodes.(node.left).left
+                instructions.add(Inst['s', rhs, zero, local])
+            } else if node.kind == 'r' {
+                result = values.(node.left)
+                returned = true
+                break
             }
+            values.add(value)
         }
-        let result: Value = values.(program.body)
+        if !returned { result = values.(program.body) }
         values.free()
-        Program[instructions, result]
+        Program[instructions, result, program.local_count]
+    }
+
+    priv fn constant(value: int): Value { Value[false, 0, value] }
+
+    priv fn temporary(index: ulng): Value { Value[true, index, 0] }
+
+    priv fn arithmetic(ref instructions: Vec(Inst), op: chr, left: Value, right: Value): Value {
+        let result: Value = temporary(instructions.len())
+        instructions.add(Inst[op, left, right, 0])
+        result
     }
 }

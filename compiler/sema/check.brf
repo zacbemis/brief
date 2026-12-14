@@ -1,50 +1,136 @@
 use std.Arr
+use std.Str
 use std.Vec
 use Syntax.Ast
+use Syntax.Ast.Kind
 
 mod Sema {
-    // Matches the AST's child indices, but literals are resolved to `int` values.
-    type Expr [arity: byt, op: chr, left: ulng, right: ulng, value: int]
-    type TypedProgram [expressions: Vec(Expr), body: ulng]
+    // Mirrors AST indices, with name references resolved to slot IDs. A local
+    // read ('n') produces a value; a plain assignment target ('p') only names a
+    // slot. A zero kind has no value to lower. Types are int, unit, or never.
+    type Node [kind: chr, ty: chr, op: chr, left: ulng, right: ulng, value: int]
+    type TypedProgram [nodes: Vec(Node), body: ulng, local_count: ulng]
     type Result [program: TypedProgram, error: Diag.Error]
 
+    priv type Checker [
+        source: Arr(byt)
+        syntax: Ast.Program
+        negations: Vec(ulng)
+        typed: Vec(Node)
+        scope: Scope
+        error: Diag.Error
+    ]
+
     fn check(source: Arr(byt), program: Ast.Program): Result {
-        let count: ulng = program.expressions.len()
+        let count: ulng = program.nodes.len()
+        let state: Checker = Checker[source, program, find_negations(program), Vec(Node).with_capacity(count), Scope.new(), Diag.none()]
+        for i: ulng in 0..count {
+            let typed: Node = check_node(state, i)
+            if !state.error.message.is_empty() { break }
+            state.typed.add(typed)
+        }
+        if state.error.message.is_empty() {
+            require_int(state, program.body)
+        }
+        state.negations.free()
+        let local_count: ulng = state.scope.local_count
+        state.scope.free()
+        Result[TypedProgram[state.typed, program.body, local_count], state.error]
+    }
+
+    priv fn check_node(ref state: Checker, id: ulng): Node {
+        let node: Ast.Node = state.syntax.nodes.(id)
+        if node.kind == Kind.literal() {
+            let value: int = 0
+            let parent: ulng = state.negations.(id)
+            if !check_int(state.source, node.span, parent != 0, value) {
+                let start: ulng = if parent == 0 { node.span.start } else { state.syntax.nodes.(parent - 1).span.start }
+                state.error = Diag.error(start, "integer literal does not fit in `int`")
+            }
+            ret Node['i', 'i', '\0', 0, 0, value]
+        }
+        if node.kind == Kind.name() || node.kind == Kind.place() {
+            let name: Str = spelling(state.source, node.span)
+            let local: ulng = state.scope.resolve(name)
+            if local == Scope.missing() {
+                state.error = Diag.named(node.span.start, "undefined variable", name, "")
+            }
+            ret Node[node.kind, 'i', '\0', local, 0, 0]
+        }
+        if node.kind == Kind.unary() {
+            if node.op == '(' { ret alias(state, node.left) }
+            require_int(state, node.left)
+            if node.op == '+' || state.negations.(node.left) == id + 1 { ret alias(state, node.left) }
+            ret Node['u', state.typed.(node.left).ty, '-', node.left, 0, 0]
+        }
+        if node.kind == Kind.binary() {
+            require_int(state, node.left)
+            require_int(state, node.right)
+            let never: bln = state.typed.(node.left).ty == 'n' || state.typed.(node.right).ty == 'n'
+            ret Node['b', if never { 'n' } else { 'i' }, node.op, node.left, node.right, 0]
+        }
+        if node.kind == Kind.enter_block() {
+            state.scope.enter()
+            ret no_value('u')
+        }
+        if node.kind == Kind.end_block() {
+            if state.scope.exit() { ret no_value('n') }
+            if node.left == Ast.absent() { ret no_value('u') }
+            ret alias(state, node.left)
+        }
+        if node.kind == Kind.binding() {
+            require_int(state, node.left)
+            if !state.error.message.is_empty() { ret no_value('u') }
+            // The initializer is checked before binding, so a shadowing initializer
+            // can read an outer binding but not its own uninitialized slot.
+            let name: Str = spelling(state.source, node.span)
+            let local: ulng = state.scope.define(name)
+            if local == Scope.missing() {
+                state.error = Diag.named(node.span.start, "duplicate variable", name, " in the same scope")
+            }
+            ret Node['s', 'u', '\0', local, node.left, 0]
+        }
+        if node.kind == Kind.assign() {
+            require_int(state, node.right)
+            ret Node['=', 'u', node.op, node.left, node.right, 0]
+        }
+        if node.kind == Kind.return_stmt() {
+            require_int(state, node.left)
+            state.scope.mark_return()
+            ret Node['r', 'n', '\0', node.left, 0, 0]
+        }
+        @trap()
+    }
+
+    priv fn require_int(ref state: Checker, id: ulng) {
+        if state.error.message.is_empty() && state.typed.(id).ty == 'u' {
+            state.error = Diag.error(state.syntax.nodes.(id).span.start, "expected `int`, found `[]`")
+        }
+    }
+
+    priv fn alias(ref state: Checker, id: ulng): Node {
+        let ty: chr = state.typed.(id).ty
+        Node['a', ty, '\0', id, 0, 0]
+    }
+
+    priv fn no_value(ty: chr): Node { Node['\0', ty, '\0', 0, 0, 0] }
+
+    priv fn spelling(source: Arr(byt), span: Diag.Span): Str {
+        Str.from(source.data.adr + span.start, span.end - span.start)
+    }
+
+    priv fn find_negations(program: Ast.Program): Vec(ulng) {
+        let count: ulng = program.nodes.len()
         let negations: Vec(ulng) = Vec(ulng).with_capacity(count)
         for 0..count { negations.add(0) }
-        // Record the parent index plus one for directly negated literals. Only
-        // these literals can use the magnitude of the minimum int.
+        // Only directly negated literals can use the magnitude of the minimum int.
         for i: ulng in 0..count {
-            let node: Ast.Expr = program.expressions.(i)
-            if node.arity == 1 && node.op == '-' && program.expressions.(node.left).arity == 0 {
+            let node: Ast.Node = program.nodes.(i)
+            if node.kind == Kind.unary() && node.op == '-' && program.nodes.(node.left).kind == Kind.literal() {
                 negations.(node.left) = i + 1
             }
         }
-
-        let typed: Vec(Expr) = Vec(Expr).with_capacity(count)
-        let error: Diag.Error = Diag.none()
-        for i: ulng in 0..count {
-            let node: Ast.Expr = program.expressions.(i)
-            if node.arity == 0 {
-                let value: int = 0
-                let parent: ulng = negations.(i)
-                if !check_int(source, node.span, parent != 0, value) {
-                    let start: ulng = if parent == 0 { node.span.start } else { program.expressions.(parent - 1).span.start }
-                    error = Diag.Error[start, "integer literal does not fit in `int`"]
-                    break
-                }
-                typed.add(Expr[0, '\0', 0, 0, value])
-            } else {
-                let op: chr = node.op
-                if node.arity == 1 && (op == '(' || negations.(node.left) == i + 1) {
-                    // Grouping and a sign already folded into a literal are identities.
-                    op = '+'
-                }
-                typed.add(Expr[node.arity, op, node.left, node.right, 0])
-            }
-        }
-        negations.free()
-        Result[TypedProgram[typed, program.body], error]
+        negations
     }
 
     priv fn check_int(source: Arr(byt), span: Diag.Span, negative: bln, ref result: int): bln {

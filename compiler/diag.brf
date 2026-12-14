@@ -6,10 +6,18 @@ use std.memory
 
 mod Diag {
     type Span [start: ulng, end: ulng]
-    type Error [offset: ulng, message: Str]
+    type Error [offset: ulng, message: Str, subject: Str, suffix: Str]
 
     fn none(): Error {
-        Error[0, ""]
+        error(0, "")
+    }
+
+    fn error(offset: ulng, message: Str): Error {
+        Error[offset, message, "", ""]
+    }
+
+    fn named(offset: ulng, message: Str, subject: Str, suffix: Str): Error {
+        Error[offset, message, subject, suffix]
     }
 
     fn report(path: Str, source: Arr(byt), error: Error) {
@@ -29,7 +37,13 @@ mod Diag {
         IO.eprint(":")
         print_number(column)
         IO.eprint(": error: ")
-        IO.eprintln(error.message)
+        IO.eprint(error.message)
+        if !error.subject.is_empty() {
+            IO.eprint(" `")
+            IO.eprint(error.subject)
+            IO.eprint("`")
+        }
+        IO.eprintln(error.suffix)
     }
 
     priv fn print_number(value: ulng) {
