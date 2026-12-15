@@ -1,0 +1,23 @@
+use std.Str
+
+mod Backend {
+    mod Qbe {
+        priv fn conversion(src: chr, dst: chr): Str {
+            if Types.is_int(src) {
+                let signed: bln = Types.is_signed(src)
+                if Types.is_int(dst) {
+                    if Types.size(dst) < Types.size(src) { ret "copy" }
+                    ret if signed { "extsw" } else { "extuw" }
+                }
+                if Types.size(src) == 8 { ret if signed { "sltof" } else { "ultof" } }
+                ret if signed { "swtof" } else { "uwtof" }
+            }
+            if Types.is_int(dst) {
+                let signed: bln = Types.is_signed(dst)
+                if src == 'f' { ret if signed { "stosi" } else { "stoui" } }
+                ret if signed { "dtosi" } else { "dtoui" }
+            }
+            if src == 'f' { "exts" } else { "truncd" }
+        }
+    }
+}

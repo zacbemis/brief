@@ -1,0 +1,19 @@
+mod Ir {
+    priv fn lower_hash(ref state: Lowerer, ty: chr, value: Value): Value {
+        let x: Value = value
+        if Types.size(ty) < 8 {
+            // Match stage 0: int sign-extends; other word values zero-extend
+            // their already normalized representation (including sht).
+            x = convert_scalar(state, if ty == 'i' { 'i' } else { 'I' }, 'L', x)
+        }
+        // MurmurHash3's 64-bit finalizer, as used by stage 0.
+        x = binary(state, '*', 'L', hash_xor_shift(state, x), constant(18397679294719823053))
+        x = binary(state, '*', 'L', hash_xor_shift(state, x), constant(14181476777654086739))
+        hash_xor_shift(state, x)
+    }
+
+    priv fn hash_xor_shift(ref state: Lowerer, x: Value): Value {
+        let shifted: Value = binary(state, Ops.shr(), 'L', x, constant(33))
+        binary(state, Ops.xor(), 'L', x, shifted)
+    }
+}

@@ -35,8 +35,7 @@ mod Sema {
             if end.ptr.adr != buf.adr + len || !(value >= @min(flt) && value <= @max(flt)) {
                 ret Result[0, "float literal does not fit in"]
             }
-            ref bits: uint = @cast(uint, value.adr)
-            let raw: ulng = @convert(ulng, bits)
+            let raw: ulng = Types.float_bits(value)
             Result[if negative { raw + 2147483648 } else { raw }, ""]
         }
 
@@ -45,8 +44,8 @@ mod Sema {
             if end.ptr.adr != buf.adr + len || !(value >= @min(dbl) && value <= @max(dbl)) {
                 ret Result[0, "float literal does not fit in"]
             }
-            ref bits: ulng = @cast(ulng, value.adr)
-            Result[if negative { bits + 9223372036854775808 } else { bits }, ""]
+            let raw: ulng = Types.double_bits(value)
+            Result[if negative { raw + 9223372036854775808 } else { raw }, ""]
         }
     }
 }

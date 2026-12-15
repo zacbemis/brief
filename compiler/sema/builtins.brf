@@ -1,0 +1,124 @@
+use std.Str
+use Syntax.Ast
+use Syntax.Ast.Kind
+
+mod Sema {
+    priv fn check_builtin(ref state: Checker, node: Ast.Node): Node {
+        if node.op == 'c' { ret check_convert(state, node) }
+        if node.op == 's' || node.op == 'a' { ret check_layout(state, node) }
+        if node.op == '<' || node.op == '>' { ret check_limit(state, node) }
+        if node.op == 'h' { ret check_hash(state, node) }
+        if node.op == 't' {
+            state.scope.mark_diverging()
+            ret Node['!', 'n', '\0', 0, 0, 0]
+        }
+        @trap()
+    }
+
+    priv fn check_type_operand(ref state: Checker, node: Ast.Node): Node {
+        if node.op == 'u' { ret no_value('u') }
+        let name: Str = spelling(state.source, node.span)
+        let ty: chr = Types.from_name(name)
+        if ty == '\0' { state.error = Diag.named(node.span.start, "unknown type", name, "") }
+        no_value(ty)
+    }
+
+    priv fn check_layout_name(ref state: Checker, node: Ast.Node): Node {
+        let name: Str = spelling(state.source, node.span)
+        let local: Scope.Local = state.scope.resolve(name)
+        if local.id != Scope.missing() { ret no_value(local.ty) }
+        let ty: chr = Types.from_name(name)
+        if ty == '\0' { state.error = Diag.named(node.span.start, "undefined variable or type", name, "") }
+        no_value(ty)
+    }
+
+    priv fn begin_unevaluated(ref state: Checker, node: Ast.Node): Node {
+        state.unevaluated.add(state.locals.len())
+        state.scope.enter(false)
+        Node['U', 'u', '\0', node.left, 0, 0]
+    }
+
+    priv fn check_layout(ref state: Checker, node: Ast.Node): Node {
+        resolve_numeric(state, node.left, '\0')
+        let ty: chr = state.typed.(node.left).ty
+        let saved: ulng = state.unevaluated.take()
+        state.scope.exit_unevaluated(saved)
+        state.locals.truncate(saved)
+        if ty == 'n' && state.error.message.is_empty() {
+            let message: Str = if node.op == 's' { "cannot get size of diverging expression" }
+                else { "cannot get alignment of diverging expression" }
+            state.error = Diag.error(state.syntax.nodes.(node.left).span.start, message)
+        }
+        Node['i', 'L', '\0', 0, 0, if node.op == 's' { Types.size(ty) } else { Types.align(ty) }]
+    }
+
+    priv fn check_limit(ref state: Checker, node: Ast.Node): Node {
+        let ty: chr = state.typed.(node.right).ty
+        let max: bln = node.op == '>'
+        let bits: ulng = 0
+        if Types.is_int(ty) {
+            if max { bits = Types.int_limit(ty, false) }
+            else if Types.is_signed(ty) { bits = 0 - Types.int_limit(ty, true) }
+        } else if ty == 'f' {
+            bits = Types.float_bits(if max { @max(flt) } else { @min(flt) })
+        } else if ty == 'd' {
+            bits = Types.double_bits(if max { @max(dbl) } else { @min(dbl) })
+        } else {
+            let message: Str = if max { "`@max` requires a primitive numeric type, found" }
+                else { "`@min` requires a primitive numeric type, found" }
+            state.error = Diag.named(state.syntax.nodes.(node.right).span.start, message, Types.name(ty), "")
+        }
+        Node['i', ty, '\0', 0, 0, bits]
+    }
+
+    priv fn check_convert(ref state: Checker, node: Ast.Node): Node {
+        let dst: chr = state.typed.(node.right).ty
+        let hint: chr = '\0'
+        if Types.is_pending(state.typed.(node.left).ty) && is_untyped_operand(state, node.left) {
+            hint = if dst == 'c' { 'I' } else { dst }
+        }
+        resolve_numeric(state, node.left, hint)
+        let src: chr = state.typed.(node.left).ty
+        if src == dst || src == 'n' { ret alias(state, node.left) }
+        if (Types.is_numeric(src) && Types.is_numeric(dst)) || (src == 'c' && dst == 'I') || (src == 'I' && dst == 'c') {
+            ret Node['v', dst, '\0', node.left, 0, 0]
+        }
+        if state.error.message.is_empty() {
+            state.error = Diag.conversion(node.span.start, src, dst)
+        }
+        no_value(dst)
+    }
+
+    // Match stage 0's conversion hint: literals and ordinary arithmetic inherit
+    // the target type, but a block or conditional starts with its default type.
+    priv fn is_untyped_operand(ref state: Checker, root: ulng): bln {
+        state.work.clear()
+        state.work.add(root)
+        for !state.work.is_empty() {
+            let id: ulng = state.work.take()
+            let node: Ast.Node = state.syntax.nodes.(id)
+            if node.kind == Kind.literal() { cont }
+            if node.kind == Kind.unary() {
+                state.work.add(node.left)
+            } else if node.kind == Kind.binary() {
+                state.work.add(node.left)
+                if !Ops.is_shift(node.op) { state.work.add(node.right) }
+            } else {
+                ret false
+            }
+        }
+        true
+    }
+
+    priv fn check_hash(ref state: Checker, node: Ast.Node): Node {
+        resolve_numeric(state, node.left, '\0')
+        let ty: chr = state.typed.(node.left).ty
+        if ty == 'n' { ret alias(state, node.left) }
+        if !Types.is_int(ty) && ty != 'b' && ty != 'c' && state.error.message.is_empty() {
+            let message: Str = if Types.is_float(ty) { "cannot hash" } else { "cannot hash values of type" }
+            let suffix: Str = if Types.is_float(ty) { ": floating-point `==` is not an equivalence (NaN != NaN)" } else { "" }
+            state.error = Diag.named(state.syntax.nodes.(node.left).span.start, message, Types.name(ty), suffix)
+        }
+        Node['m', 'L', '\0', node.left, 0, 0]
+    }
+}

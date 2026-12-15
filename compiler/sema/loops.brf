@@ -46,7 +46,7 @@ mod Sema {
         if state.loops.is_empty() {
             let message: Str = if node.op == 'b' { "`break` outside of a loop" } else { "`cont` outside of a loop" }
             state.error = Diag.error(node.span.start, message)
-        } else if node.op == 'b' && state.scope.reachable() {
+        } else if node.op == 'b' && state.scope.reachable() && state.unevaluated.is_empty() {
             state.loops.last().broke = true
         }
         state.scope.mark_diverging()

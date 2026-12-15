@@ -6,22 +6,26 @@ use std.memory
 
 mod Diag {
     type Span [start: ulng, end: ulng]
-    type Error [offset: ulng, message: Str, subject: Str, suffix: Str, expected: chr]
+    type Error [offset: ulng, message: Str, subject: Str, suffix: Str, expected: chr, converted_to: chr]
 
     fn none(): Error {
         error(0, "")
     }
 
     fn error(offset: ulng, message: Str): Error {
-        Error[offset, message, "", "", '\0']
+        Error[offset, message, "", "", '\0', '\0']
     }
 
     fn named(offset: ulng, message: Str, subject: Str, suffix: Str): Error {
-        Error[offset, message, subject, suffix, '\0']
+        Error[offset, message, subject, suffix, '\0', '\0']
     }
 
     fn type_mismatch(offset: ulng, expected: chr, actual: chr): Error {
-        Error[offset, "expected", Types.name(actual), "", expected]
+        Error[offset, "expected", Types.name(actual), "", expected, '\0']
+    }
+
+    fn conversion(offset: ulng, src: chr, dst: chr): Error {
+        Error[offset, "cannot convert", Types.name(src), "", '\0', dst]
     }
 
     fn report(path: Str, source: Arr(byt), error: Error) {
@@ -50,6 +54,11 @@ mod Diag {
         if !error.subject.is_empty() {
             IO.eprint(" `")
             IO.eprint(error.subject)
+            IO.eprint("`")
+        }
+        if error.converted_to != '\0' {
+            IO.eprint(" to `")
+            IO.eprint(Types.name(error.converted_to))
             IO.eprint("`")
         }
         IO.eprintln(error.suffix)

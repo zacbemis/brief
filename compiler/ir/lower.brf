@@ -5,6 +5,7 @@ mod Ir {
     type Value [is_temp: bln, index: ulng, constant: ulng]
     // Ordered labeled blocks. For arithmetic and comparisons ty is the operand
     // type; for memory instructions it describes the slot's storage type.
+    // Scalar conversions use the destination type and encode the source type in target.
     type Inst [op: chr, ty: chr, left: Value, right: Value, target: ulng, otherwise: ulng]
     type Argument [ty: chr, value: Value]
     type Call [callee: ulng, first: ulng, count: ulng]
@@ -52,10 +53,15 @@ mod Ir {
             Vec(ulng).new(), Vec(LoopFrame).new(), function.locals.clone(), Vec(Call).new(), Vec(Argument).new(),
             function.return_ty, 0, true
         ]
+        let resume: ulng = 0
         for i: ulng in 0..count {
+            if i < resume {
+                state.values.add(constant(0))
+                cont
+            }
             let node: Sema.Node = function.nodes.(i)
-            let value: Value = lower_node(state, function.nodes, node)
-            state.values.add(value)
+            if node.kind == 'U' { resume = node.left }
+            state.values.add(lower_node(state, function.nodes, node))
         }
         if state.open { emit_return(state, state.values.(function.body)) }
         state.values.free()
@@ -100,6 +106,9 @@ mod Ir {
         }
 
         if node.kind == 'C' { ret lower_call(state, nodes, node) }
+        if node.kind == 'v' { ret lower_conversion(state, nodes.(node.left).ty, node.ty, state.values.(node.left)) }
+        if node.kind == 'm' { ret lower_hash(state, nodes.(node.left).ty, state.values.(node.left)) }
+        if node.kind == '!' { emit_halt(state) }
         if node.kind == 'i' { ret constant(node.value) }
         if node.kind == 'n' { ret load(state, node.left) }
         if node.kind == 'a' { ret state.values.(node.left) }

@@ -1,0 +1,71 @@
+mod Ir {
+    priv fn lower_conversion(ref state: Lowerer, src: chr, dst: chr, value: Value): Value {
+        if src == 'c' { ret value } // chr -> uint preserves its bits.
+        if dst == 'c' {
+            // A Unicode scalar is at most U+10FFFF and not a surrogate.
+            let in_range: Value = binary(state, Ops.le(), 'I', value, constant(1114111))
+            guard_trap(state, in_range, false)
+            let low: Value = binary(state, Ops.ge(), 'I', value, constant(55296))
+            let high: Value = binary(state, Ops.le(), 'I', value, constant(57343))
+            guard_trap(state, binary(state, Ops.and(), 'b', low, high), true)
+            ret value
+        }
+        if Types.is_int(src) && Types.is_int(dst) { ret lower_integer_conversion(state, src, dst, value) }
+        if Types.is_float(src) && Types.is_int(dst) { guard_float_to_int(state, src, dst, value) }
+        normalize(state, dst, convert_scalar(state, src, dst, value))
+    }
+
+    priv fn lower_integer_conversion(ref state: Lowerer, src: chr, dst: chr, value: Value): Value {
+        // Compare in the source type. Bounds are emitted only when the source
+        // can be outside them, so each bound fits in its comparison class.
+        let src_neg: ulng = if Types.is_signed(src) { Types.int_limit(src, true) } else { 0 }
+        let dst_neg: ulng = if Types.is_signed(dst) { Types.int_limit(dst, true) } else { 0 }
+        if src_neg > dst_neg {
+            let valid: Value = binary(state, Ops.ge(), src, value, constant(0 - dst_neg))
+            guard_trap(state, valid, false)
+        }
+        let dst_max: ulng = Types.int_limit(dst, false)
+        if Types.int_limit(src, false) > dst_max {
+            let valid: Value = binary(state, Ops.le(), src, value, constant(dst_max))
+            guard_trap(state, valid, false)
+        }
+        let src_wide: bln = Types.size(src) == 8
+        let dst_wide: bln = Types.size(dst) == 8
+        if src_wide != dst_wide { ret normalize(state, dst, convert_scalar(state, src, dst, value)) }
+        value
+    }
+
+    priv fn convert_scalar(ref state: Lowerer, src: chr, dst: chr, value: Value): Value {
+        emit_temp(state, Inst['v', dst, value, constant(0), @convert(ulng, @convert(uint, src)), 0])
+    }
+
+    priv fn guard_float_to_int(ref state: Lowerer, src: chr, dst: chr, value: Value) {
+        let bounds: FloatBounds = float_to_int_bounds(src, dst)
+        let above_low: Value = binary(state, bounds.low_op, src, value, float_constant(src, bounds.low))
+        guard_trap(state, above_low, false)
+        let below_high: Value = binary(state, '<', src, value, float_constant(src, bounds.high))
+        guard_trap(state, below_high, false)
+    }
+
+    priv type FloatBounds [low_op: chr, low: dbl, high: dbl]
+
+    // Compare before truncating toward zero. The lower bound is exclusive
+    // min - 1 except when that rounds to min in the source float format.
+    // Ordered comparisons also reject NaNs and infinities.
+    priv fn float_to_int_bounds(src: chr, dst: chr): FloatBounds {
+        if dst == 'y' { ret FloatBounds['>', -1.0, 256.0] }
+        if dst == 's' { ret FloatBounds['>', -32769.0, 32768.0] }
+        if dst == 'h' { ret FloatBounds['>', -1.0, 65536.0] }
+        if dst == 'i' {
+            if src == 'f' { ret FloatBounds[Ops.ge(), -2147483648.0, 2147483648.0] }
+            ret FloatBounds['>', -2147483649.0, 2147483648.0]
+        }
+        if dst == 'I' { ret FloatBounds['>', -1.0, 4294967296.0] }
+        if dst == 'l' { ret FloatBounds[Ops.ge(), -9223372036854775808.0, 9223372036854775808.0] }
+        FloatBounds['>', -1.0, 18446744073709551616.0]
+    }
+
+    priv fn float_constant(ty: chr, value: dbl): Value {
+        constant(if ty == 'f' { Types.float_bits(@convert(flt, value)) } else { Types.double_bits(value) })
+    }
+}

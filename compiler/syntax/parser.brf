@@ -195,6 +195,7 @@ mod Syntax {
                 ret push(cursor, Ast.Node[token.span, Kind.boolean(), value, 0, 0])
             }
             if cursor.lexer.matches(token, "if") { ret if_expression(cursor, depth, grouped) }
+            if token.symbol == '@' { ret builtin(cursor, depth) }
             if cursor.lexer.is_ident(token) {
                 advance(cursor)
                 if cursor.lookahead.symbol == '(' && (grouped || !cursor.lookahead.newline_before) {

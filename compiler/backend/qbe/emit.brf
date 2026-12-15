@@ -41,6 +41,10 @@ mod Backend {
                 let ext: Str = if inst.ty == 'y' { "extub " } else { if inst.ty == 's' { "extsh " } else { "extuh " } }
                 ret write(ext) && emit_value(inst.left) && write("\n")
             }
+            if inst.op == 'v' {
+                let src: chr = @convert(chr, @convert(uint, inst.target))
+                ret write(conversion(src, inst.ty)) && write(" ") && emit_value(inst.left) && write("\n")
+            }
             if inst.op == 'N' { ret write("neg ") && emit_value(inst.left) && write("\n") }
             if inst.op == 'w' { ret write("copy ") && emit_value(inst.left) && write("\n") }
             let named: bln = if cmp { comparison(inst.op, inst.ty) } else { write(arithmetic(inst.op, inst.ty)) }

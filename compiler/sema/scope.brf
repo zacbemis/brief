@@ -6,7 +6,7 @@ mod Sema {
         type Local [id: ulng, ty: chr]
         priv type Binding [name: Str, local: Local]
         priv type Frame [first: ulng, diverges: bln, propagates_divergence: bln]
-        type Scope [priv bindings: Vec(Binding), priv frames: Vec(Frame), priv dead_frames: ulng, local_count: ulng]
+        type Scope [priv bindings: Vec(Binding), priv frames: Vec(Frame), priv dead_frames: ulng, priv local_count: ulng]
 
         fn new(): Scope {
             Scope[Vec(Binding).new(), Vec(Frame).new(), 0, 0]
@@ -24,6 +24,13 @@ mod Sema {
                 if frame.propagates_divergence && !self.frames.is_empty() { mark_diverging(self) }
             }
             frame.diverges
+        }
+
+        // The discarded operand has no runtime slots. Its scope (including
+        // all nested bindings) must be gone before IDs can be reused.
+        fn exit_unevaluated(ref self: Scope, saved: ulng) {
+            exit(self)
+            self.local_count = saved
         }
 
         fn mark_diverging(ref self: Scope) {

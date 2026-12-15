@@ -1,10 +1,10 @@
 // Both compiler stages should return 42.
 fn main(): int {
-    let raw: byt = 255
+    let raw: byt = @max(byt)
     raw += 2 // Wraps to 1 without promoting to int.
     let scale: flt = 1.5
     let total: lng = 4294967296
-    let mark: chr = '🚀'
+    let mark: chr = @convert(chr, 128640)
     let x: int = 0
     for i: int in 0..=5 {
         if i == 0 { cont }
@@ -12,14 +12,15 @@ fn main(): int {
         x += i
     }
     let flags: int = (1 << 5) | (1 << 3)
-    let ready: bln = raw == 1 && scale * 2.0 == 3.0 && total > 4294967295 && mark == '\u{1F680}'
+    let ready: bln = @convert(int, raw) == 1 && scale * 2.0 == 3.0
+        && @size(total) == 8 && total > 4294967295 && mark == '\u{1F680}'
         && x == sum_to(4)
     let bonus: int = if ready {
         clear_bit(flags, 3)
     } else if x == 0 {
         0
     } else {
-        ret 1
+        @trap()
     }
     ret x + bonus
 }

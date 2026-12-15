@@ -1,4 +1,5 @@
 mod bitwise;
+mod builtins;
 mod conditional;
 mod functions;
 mod loops;

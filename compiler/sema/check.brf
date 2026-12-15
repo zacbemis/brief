@@ -21,6 +21,7 @@ mod Sema {
         negations: Vec(ulng)
         typed: Vec(Node)
         work: Vec(ulng)
+        unevaluated: Vec(ulng)
         locals: Vec(chr)
         loop_headers: Vec(ulng)
         loops: Vec(LoopFrame)
@@ -32,7 +33,7 @@ mod Sema {
         let count: ulng = syntax.nodes.len()
         let state: Checker = Checker[
             source, syntax, functions, symbols, Vec(CallFrame).new(), find_negations(syntax.nodes), Vec(Node).with_capacity(count),
-            Vec(ulng).new(), Vec(chr).new(), Vec(ulng).new(), Vec(LoopFrame).new(), Scope.new(), Diag.none()
+            Vec(ulng).new(), Vec(ulng).new(), Vec(chr).new(), Vec(ulng).new(), Vec(LoopFrame).new(), Scope.new(), Diag.none()
         ]
         state.scope.enter(true)
         check_parameters(state)
@@ -54,6 +55,7 @@ mod Sema {
         }
         state.negations.free()
         state.work.free()
+        state.unevaluated.free()
         state.loop_headers.free()
         state.loops.free()
         state.scope.free()
@@ -92,6 +94,10 @@ mod Sema {
         if node.kind == Kind.call_start() { ret check_call_start(state, node) }
         if node.kind == Kind.call_arg() { ret check_call_argument(state, node) }
         if node.kind == Kind.call() { ret check_call_end(state, node) }
+        if node.kind == Kind.builtin() { ret check_builtin(state, node) }
+        if node.kind == Kind.type_operand() { ret check_type_operand(state, node) }
+        if node.kind == Kind.layout_name() { ret check_layout_name(state, node) }
+        if node.kind == Kind.unevaluated() { ret begin_unevaluated(state, node) }
         if node.kind == Kind.if_then() { ret check_if_then(state, node) }
         if node.kind == Kind.if_else() { ret check_if_else(state, node) }
         if node.kind == Kind.conditional() { ret check_conditional(state, node) }

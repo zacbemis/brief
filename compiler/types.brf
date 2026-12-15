@@ -40,6 +40,18 @@ mod Types {
         4
     }
 
+    fn align(ty: chr): ulng { if ty == 'u' || ty == 'n' { 1 } else { size(ty) } }
+
+    fn float_bits(value: flt): ulng {
+        ref bits: uint = @cast(uint, value.adr)
+        @convert(ulng, bits)
+    }
+
+    fn double_bits(value: dbl): ulng {
+        ref bits: ulng = @cast(ulng, value.adr)
+        bits
+    }
+
     fn is_signed(ty: chr): bln { ty == 's' || ty == 'i' || ty == 'l' }
     fn is_unsigned(ty: chr): bln { ty == 'y' || ty == 'h' || ty == 'I' || ty == 'L' }
     fn is_int(ty: chr): bln { is_signed(ty) || is_unsigned(ty) }

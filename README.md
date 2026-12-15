@@ -227,8 +227,16 @@ arithmetic uses IEEE semantics, and `%` is integer-only. Comparisons support
 matching scalar operands, with ordering limited to numbers and Unicode
 characters. Boolean operators are `!`, `&&`, and `||`, with short-circuiting
 for the latter two. Stage 1 also supports fixed-width bitwise operators and
-checked shifts. It emits QBE IL to stdout. Explicit conversions, references,
-generic functions, and modules are not yet implemented in stage 1.
+checked shifts. `@convert(Type, value)` supports numeric conversions and
+`uint` ↔ `chr`. Out-of-range integer conversions and invalid Unicode scalars
+trap. Float-to-integer conversion truncates toward zero and traps on NaN,
+infinity, or a result outside the destination type's range.
+
+Stage 1 also supports `@min` and `@max` for numeric types, `@size` and `@align`
+for scalar or unit types and unevaluated expressions, `@hash` for integers,
+`bln`, and `chr`, and `@trap()` to halt execution. It emits QBE IL to stdout.
+References, address builtins (`@cast` and `@stack`), generic functions, and
+modules are not yet implemented in stage 1.
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:

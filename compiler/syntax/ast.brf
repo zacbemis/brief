@@ -20,6 +20,10 @@ mod Syntax {
             fn call_start(): chr { 'Q' }
             fn call_arg(): chr { 'P' }
             fn call(): chr { 'C' }
+            fn builtin(): chr { '@' }
+            fn type_operand(): chr { 'Y' }
+            fn layout_name(): chr { 'A' }
+            fn unevaluated(): chr { 'U' }
             fn name(): chr { 'n' }
             fn place(): chr { 'p' }
             fn unary(): chr { 'u' }
@@ -43,6 +47,8 @@ mod Syntax {
         // refers to the finished header expressions and opens the loop scope.
         // A call starts with its name and arity. Argument markers link back to
         // the previous argument; the call node points to the last one.
+        // Layout queries bracket their operand with an unevaluated marker and
+        // the builtin node. The marker points forward to that builtin.
         type Node [span: Diag.Span, kind: chr, op: chr, left: ulng, right: ulng]
         type Param [name: Diag.Span, ty: chr]
         type Function [name: Diag.Span, return_span: Diag.Span, return_ty: chr, params: Vec(Param), nodes: Vec(Node), body: ulng]

@@ -51,15 +51,29 @@ mod Syntax {
 
         priv fn call(ref cursor: Cursor, name: Diag.Span, depth: int): ulng {
             let start: ulng = push(cursor, Ast.Node[name, Kind.call_start(), '\0', 0, 0])
-            advance(cursor)
+            let args: Arguments = arguments(cursor, depth, true)
+            if !cursor.error.message.is_empty() { ret Ast.absent() }
+            cursor.nodes.(start).left = args.count
+            push(cursor, Ast.Node[Diag.Span[name.start, args.end], Kind.call(), '\0', start, args.last])
+        }
+
+        // Calls keep a linked list of argument markers; fixed-arity builtins
+        // only need the IDs of the first and last expressions.
+        priv type Arguments [first: ulng, last: ulng, count: ulng, end: ulng]
+
+        priv fn arguments(ref cursor: Cursor, depth: int, linked: bln): Arguments {
+            expect(cursor, "(", "expected `(`")
+            let first: ulng = Ast.absent()
             let last: ulng = Ast.absent()
             let count: ulng = 0
             if cursor.lookahead.symbol != ')' {
                 for cursor.error.message.is_empty() {
                     let arg: ulng = expression(cursor, 1, depth + 1, true)
-                    if !cursor.error.message.is_empty() { ret Ast.absent() }
-                    let span: Diag.Span = cursor.nodes.(arg).span
-                    last = push(cursor, Ast.Node[span, Kind.call_arg(), '\0', arg, last])
+                    if !cursor.error.message.is_empty() { break }
+                    if count == 0 { first = arg }
+                    last = if linked {
+                        push(cursor, Ast.Node[cursor.nodes.(arg).span, Kind.call_arg(), '\0', arg, last])
+                    } else { arg }
                     count += 1
                     if cursor.lookahead.symbol != ',' { break }
                     advance(cursor)
@@ -67,9 +81,7 @@ mod Syntax {
             }
             let end: ulng = cursor.lookahead.span.end
             expect(cursor, ")", "expected `)`")
-            if !cursor.error.message.is_empty() { ret Ast.absent() }
-            cursor.nodes.(start).left = count
-            push(cursor, Ast.Node[Diag.Span[name.start, end], Kind.call(), '\0', start, last])
+            Arguments[first, last, count, end]
         }
     }
 }
