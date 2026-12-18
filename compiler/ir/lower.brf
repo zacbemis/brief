@@ -131,6 +131,8 @@ mod Ir {
         if node.kind == 'D' { ret load_address(state, node.ty, load(state, node.left)) }
         if node.kind == 'v' { ret lower_conversion(state, nodes.(node.left).ty, node.ty, state.values.(node.left)) }
         if node.kind == 'm' { ret lower_hash(state, nodes.(node.left).ty, state.values.(node.left)) }
+        if node.kind == 'h' { ret lower_hash_contract(state, nodes, node) }
+        if node.kind == 'Q' { ret lower_comparison_contract(state, nodes, node) }
         if node.kind == '!' { emit_halt(state) }
         if node.kind == 'i' { ret constant(node.value) }
         if node.kind == 'n' { ret load(state, node.left) }

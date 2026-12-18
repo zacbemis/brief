@@ -11,7 +11,8 @@ mod Sema {
     priv type Lookup [item: Item, error: Diag.Error]
     priv type Context [module: ulng, file: ulng, type_params: Arr(Diag.Span), type_args: Arr(chr), depth: ulng]
     priv type Module [parent: ulng, name: Str, qualified: Str, owns_name: bln, template: ulng, depth: ulng,
-        associated: Item, items: Map(Str, Item), fragments: Map(ulng, ulng)]
+        associated: Item, items: Map(Str, Item), fragments: Map(ulng, ulng),
+        contracts: Map(chr, bln), contract_functions: Map(chr, ulng)]
     priv type ModuleTemplate [fragment: ulng, parent: ulng]
     priv type ImportEntry [syntax: Ast.Import, context: Context, slot: ulng]
     priv type Resolver [source: Arr(byt), modules: Vec(Module), templates: Vec(ModuleTemplate),
@@ -21,7 +22,8 @@ mod Sema {
     priv fn missing_item(): Item { Item['\0', 0, 0, false] }
 
     priv fn namespace(parent: ulng, name: Str, qualified: Str, owns_name: bln, template: ulng, depth: ulng): Module {
-        Module[parent, name, qualified, owns_name, template, depth, missing_item(), Map(Str, Item).new(), Map(ulng, ulng).new()]
+        Module[parent, name, qualified, owns_name, template, depth, missing_item(), Map(Str, Item).new(), Map(ulng, ulng).new(),
+            Map(chr, bln).new(), Map(chr, ulng).new()]
     }
 
     priv fn new_resolver(source: Arr(byt)): Resolver {
@@ -44,6 +46,8 @@ mod Sema {
             if module.owns_name { memory.free(module.qualified.data) }
             module.items.free()
             module.fragments.free()
+            module.contracts.free()
+            module.contract_functions.free()
         }
         for i: ulng in 0..resolver.imports.len() { resolver.imports.(i).free() }
         resolver.instances.free()
@@ -62,6 +66,8 @@ mod Sema {
         resolver.imports.add(Map(Str, Item).new())
         resolver.modules.(module).fragments.add(ast.file, slot)
         let context: Context = Context[module, ast.file, Arr(Diag.Span).empty(), Arr(chr).empty(), resolver.modules.(module).depth]
+        let error: Diag.Error = declare_contracts(declarations, ast.contracts, context)
+        if !error.message.is_empty() { ret error }
         let items: Fragment = declarations.fragments.(fragment)
         for i: ulng in 0..items.children.len() {
             let error: Diag.Error = register_module(declarations, items.children.(i), module)
@@ -92,6 +98,8 @@ mod Sema {
             if !error.message.is_empty() { ret error }
             let valid: Diag.Error = validate_module_params(declarations, fragment)
             if !valid.message.is_empty() { ret valid }
+            let contracts: Diag.Error = validate_template_contracts(declarations, fragment)
+            if !contracts.message.is_empty() { ret contracts }
             resolver.templates.add(ModuleTemplate[fragment, parent])
             ret Diag.none()
         }

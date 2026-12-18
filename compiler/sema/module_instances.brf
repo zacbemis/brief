@@ -11,13 +11,15 @@ mod Sema {
         let names: Map(Str, bln) = Map(Str, bln).new()
         let error: Diag.Error = Diag.none()
         for i: ulng in 0..ast.params.len() {
-            let param: Diag.Span = ast.params.(i)
+            let param: Diag.Span = ast.params.(i).name
             let name: Str = spelling(source, param)
             if Types.from_name(name) != '\0' || name == "Any" || names.has(name) {
                 error = Diag.named(param.start, if names.has(name) { "duplicate type parameter" } else { "reserved type parameter name" }, name, "")
                 break
             }
             names.add(name, true)
+            error = validate_bounds(source, ast.params.(i).bounds)
+            if !error.message.is_empty() { break }
         }
         if error.message.is_empty() {
             let items: Fragment = declarations.fragments.(fragment)
@@ -33,7 +35,9 @@ mod Sema {
             }
             if error.message.is_empty() {
                 for i: ulng in 0..items.functions.len() {
-                    error = parameter_collision(source, names, declarations.program.functions.(items.functions.(i)).name)
+                    let func: Ast.Function = declarations.program.functions.(items.functions.(i))
+                    if func.is_contract { cont }
+                    error = parameter_collision(source, names, func.name)
                     if !error.message.is_empty() { break }
                 }
             }
@@ -106,6 +110,8 @@ mod Sema {
         }
         let key: SpecializationKey = SpecializationKey[template, args.values()]
         if resolver.instances.has(key) { ret Lookup[Item['m', resolver.instances.(key), entry.parent, false], Diag.none()] }
+        let bounds: Diag.Error = check_module_bounds(declarations, decl, args, span)
+        if !bounds.message.is_empty() { ret Lookup[missing_item(), bounds] }
         let depth: ulng = caller.depth + 1
         if depth > 64 {
             ret Lookup[missing_item(), Diag.named(span.start, "module instantiation depth limit exceeded while instantiating", name, "")]
@@ -119,7 +125,7 @@ mod Sema {
         // In particular, `ref next: Node(T)` must name this very instance.
         resolver.instances.add(SpecializationKey[template, owned.values()], id)
         for i: ulng in 0..decl.params.len() {
-            let param: Str = spelling(resolver.source, decl.params.(i))
+            let param: Str = spelling(resolver.source, decl.params.(i).name)
             resolver.modules.(id).items.add(param, Item['y', @convert(ulng, @convert(uint, args.(i))), id, false])
         }
         let error: Diag.Error = populate_fragment(declarations, entry.fragment, id)

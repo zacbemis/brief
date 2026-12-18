@@ -30,7 +30,7 @@ mod Syntax {
             let lexer: Lexer = Lexer.start(source, start)
             let first: Lexer.Token = lexer.next()
             let root: ulng = program.modules.len()
-            program.modules.add(Ast.Module[Diag.Span[start, start], Ast.absent(), file, false, Vec(Diag.Span).new()])
+            program.modules.add(Ast.Module[Diag.Span[start, start], Ast.absent(), file, false, Vec(Ast.ModuleParam).new(), Vec(Ast.Contract).new()])
             let cursor: Cursor = Cursor[lexer, first, Diag.none(), Vec(Ast.Node).new(), program.annotations, root]
             items(cursor, program, 0)
             program.annotations = cursor.annotations

@@ -58,24 +58,31 @@ mod Syntax {
                 cursor.error = Diag.error(name.start, "module nesting limit exceeded")
                 ret
             }
-            let params: Vec(Diag.Span) = Vec(Diag.Span).new()
+            let params: Vec(Ast.ModuleParam) = Vec(Ast.ModuleParam).new()
+            let contracts: Vec(Ast.Contract) = Vec(Ast.Contract).new()
             if cursor.lookahead.symbol == '(' { module_params(cursor, params) }
+            if cursor.error.message.is_empty() && cursor.lookahead.symbol == ':' {
+                advance(cursor)
+                contract_list(cursor, contracts)
+            }
             expect(cursor, "{", "expected `{` after module name")
             let parent: ulng = cursor.scope
             cursor.scope = program.modules.len()
-            program.modules.add(Ast.Module[name, parent, program.modules.(parent).file, is_private, params])
+            program.modules.add(Ast.Module[name, parent, program.modules.(parent).file, is_private, params, contracts])
             items(cursor, program, depth + 1)
             expect(cursor, "}", "expected `}` after module items")
             cursor.scope = parent
         }
 
-        priv fn module_params(ref cursor: Cursor, ref params: Vec(Diag.Span)) {
+        priv fn module_params(ref cursor: Cursor, ref params: Vec(Ast.ModuleParam)) {
             advance(cursor)
             for cursor.error.message.is_empty() {
                 let span: Diag.Span = identifier(cursor, "expected module type parameter")
                 expect(cursor, ":", "expected `:`")
-                expect(cursor, "Any", "stage 1 only supports `Any` module type parameters")
-                params.add(span)
+                let bounds: Vec(Ast.Contract) = Vec(Ast.Contract).new()
+                if cursor.lexer.matches(cursor.lookahead, "Any") { advance(cursor) }
+                else { contract_list(cursor, bounds) }
+                params.add(Ast.ModuleParam[span, bounds])
                 if cursor.lookahead.symbol != ',' { break }
                 advance(cursor)
             }

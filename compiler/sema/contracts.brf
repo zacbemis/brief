@@ -1,0 +1,303 @@
+use std.Arr
+use std.Map
+use std.Str
+use std.Vec
+use Syntax.Ast
+
+mod Sema {
+    priv type ContractEntry [syntax: Ast.Contract, context: Context, kind: chr]
+    priv type ContractBody [module: ulng, span: Diag.Span, kind: chr]
+    priv type ContractImpl [callee: ulng, key: chr, element: chr]
+    priv type ContractTable [decls: Vec(ContractEntry), bodies: Vec(ContractBody), by_type: Map(ulng, ContractImpl),
+        next_decl: ulng, next_body: ulng]
+
+    priv fn contract_table(): ContractTable {
+        ContractTable[Vec(ContractEntry).new(), Vec(ContractBody).new(), Map(ulng, ContractImpl).new(), 0, 0]
+    }
+
+    priv fn free_contract_table(ref table: ContractTable) {
+        table.decls.free()
+        table.bodies.free()
+        table.by_type.free()
+    }
+
+    priv fn contract_kind(name: Str): chr {
+        if name == "Eq" { ret 'e' }
+        if name == "Ord" { ret 'o' }
+        if name == "Hash" { ret 'h' }
+        if name == "Index" { ret 'i' }
+        if name == "Sequence" { ret 's' }
+        if name == "StrLiteral" { ret 't' }
+        '\0'
+    }
+
+    priv fn contract_function_kind(name: Str): chr {
+        if name == "eq" { ret 'e' }
+        if name == "ord" { ret 'o' }
+        if name == "hash" { ret 'h' }
+        if name == "index" { ret 'i' }
+        if name == "sequence" { ret 's' }
+        if name == "str_literal" { ret 't' }
+        '\0'
+    }
+
+    priv fn contract_name(kind: chr): Str {
+        if kind == 'e' { ret "@Eq" }
+        if kind == 'o' { ret "@Ord" }
+        if kind == 'h' { ret "@Hash" }
+        if kind == 'i' { ret "@Index" }
+        if kind == 's' { ret "@Sequence" }
+        "@StrLiteral"
+    }
+
+    priv fn validate_contract_name(source: Arr(byt), decl: Ast.Contract): Diag.Error {
+        let name: Str = spelling(source, decl.name)
+        let kind: chr = contract_kind(name)
+        if kind == '\0' { ret Diag.named(decl.name.start, "unknown contract", name, "") }
+        let count: ulng = if kind == 'i' { 2 } else if kind == 's' { 1 } else { 0 }
+        if count != decl.args.len() {
+            ret Diag.named(decl.name.start, "wrong number of type arguments for contract", contract_name(kind), "")
+        }
+        Diag.none()
+    }
+
+    priv fn validate_template_contracts(declarations: Catalog, fragment: ulng): Diag.Error {
+        let ast: Ast.Module = declarations.program.modules.(fragment)
+        let source: Arr(byt) = declarations.resolver.source
+        let items: Fragment = declarations.fragments.(fragment)
+        for i: ulng in 0..ast.contracts.len() {
+            let contract: Ast.Contract = ast.contracts.(i)
+            let error: Diag.Error = validate_contract_name(source, contract)
+            if !error.message.is_empty() { ret error }
+            let name: Str = spelling(source, contract.name)
+            for j: ulng in 0..i {
+                if spelling(source, ast.contracts.(j).name) == name {
+                    ret Diag.named(contract.name.start, "duplicate contract", contract_name(contract_kind(name)), "")
+                }
+            }
+        }
+        if !ast.contracts.is_empty() {
+            let found: bln = false
+            let name: Str = spelling(source, ast.name)
+            for i: ulng in 0..items.records.len() {
+                if spelling(source, declarations.program.records.(items.records.(i)).name) == name { found = true
+                    break
+                }
+            }
+            if !found { ret Diag.named(ast.name.start, "contracts require a same-named record in module", name, "") }
+        }
+        for i: ulng in 0..items.functions.len() {
+            let func: Ast.Function = declarations.program.functions.(items.functions.(i))
+            if !func.is_contract { cont }
+            let name: Str = spelling(source, func.name)
+            let kind: chr = contract_function_kind(name)
+            if kind == '\0' { ret Diag.named(func.name.start, "unknown contract function", name, "") }
+            for j: ulng in 0..i {
+                let previous: Ast.Function = declarations.program.functions.(items.functions.(j))
+                if previous.is_contract && spelling(source, previous.name) == name {
+                    ret Diag.named(func.name.start, "duplicate contract function", name, "")
+                }
+            }
+            let found: bln = false
+            for j: ulng in 0..ast.contracts.len() {
+                if contract_kind(spelling(source, ast.contracts.(j).name)) == kind { found = true
+                    break
+                }
+            }
+            if !found { ret Diag.named(func.name.start, "contract function requires its module to declare", contract_name(kind), "") }
+        }
+        Diag.none()
+    }
+
+    priv fn validate_bounds(source: Arr(byt), bounds: Vec(Ast.Contract)): Diag.Error {
+        for i: ulng in 0..bounds.len() {
+            let bound: Ast.Contract = bounds.(i)
+            let error: Diag.Error = validate_contract_name(source, bound)
+            if !error.message.is_empty() { ret error }
+            let name: Str = spelling(source, bound.name)
+            let kind: chr = contract_kind(name)
+            if kind != 'e' && kind != 'o' && kind != 'h' {
+                ret Diag.named(bound.name.start, "contract cannot bound a type parameter:", contract_name(kind), "")
+            }
+            for j: ulng in 0..i {
+                if spelling(source, bounds.(j).name) == name {
+                    ret Diag.named(bound.name.start, "duplicate bound", contract_name(kind), "")
+                }
+            }
+        }
+        Diag.none()
+    }
+
+    priv fn check_module_bounds(declarations: Catalog, decl: Ast.Module, args: Vec(chr), span: Diag.Span): Diag.Error {
+        for i: ulng in 0..args.len() {
+            let bounds: Vec(Ast.Contract) = decl.params.(i).bounds
+            for j: ulng in 0..bounds.len() {
+                let kind: chr = contract_kind(spelling(declarations.resolver.source, bounds.(j).name))
+                if !satisfies_bound(declarations, args.(i), kind) {
+                    let suffix: Str = if kind == 'e' { " does not satisfy `@Eq`" }
+                        else if kind == 'o' { " does not satisfy `@Ord`" } else { " does not satisfy `@Hash`" }
+                    ret Diag.typed(span.start, "type", args.(i), suffix)
+                }
+            }
+        }
+        Diag.none()
+    }
+
+    priv fn declare_contracts(ref declarations: Catalog, contracts: Vec(Ast.Contract), context: Context): Diag.Error {
+        for i: ulng in 0..contracts.len() {
+            let decl: Ast.Contract = contracts.(i)
+            let error: Diag.Error = validate_contract_name(declarations.resolver.source, decl)
+            if !error.message.is_empty() { ret error }
+            let kind: chr = contract_kind(spelling(declarations.resolver.source, decl.name))
+            ref module: Module = declarations.resolver.modules.(context.module)
+            if module.contracts.has(kind) { ret Diag.named(decl.name.start, "duplicate contract", contract_name(kind), "") }
+            module.contracts.add(kind, true)
+            declarations.contracts.decls.add(ContractEntry[decl, context, kind])
+        }
+        Diag.none()
+    }
+
+    priv fn declare_contract_function(ref declarations: Catalog, func: Ast.Function, context: Context, id: ulng): Diag.Error {
+        if context.module == 0 { ret Diag.error(func.name.start, "contract functions must be defined in a module") }
+        if func.is_private { ret Diag.error(func.name.start, "contract functions cannot be `priv`") }
+        if func.body == Ast.absent() { ret Diag.error(func.name.start, "contract functions cannot be `extern`") }
+        if func.groups.len() != 1 || !func.type_params.is_empty() {
+            ret Diag.error(func.name.start, "a contract function must have a single runtime parameter group")
+        }
+        let name: Str = spelling(declarations.resolver.source, func.name)
+        let kind: chr = contract_function_kind(name)
+        if kind == '\0' { ret Diag.named(func.name.start, "unknown contract function", name, "") }
+        ref module: Module = declarations.resolver.modules.(context.module)
+        if module.contract_functions.has(kind) { ret Diag.named(func.name.start, "duplicate contract function", name, "") }
+        module.contract_functions.add(kind, id)
+        declarations.contracts.bodies.add(ContractBody[context.module, func.name, kind])
+        Diag.none()
+    }
+
+    priv fn flush_contracts(ref declarations: Catalog): Diag.Error {
+        let error: Diag.Error = flush_signatures(declarations, Ast.absent())
+        if !error.message.is_empty() { ret error }
+        // Resolving a contract's type arguments can discover new instances.
+        // Their declarations and bodies join the same queues.
+        for {
+            if declarations.contracts.next_body < declarations.contracts.bodies.len() {
+                let body: ContractBody = declarations.contracts.bodies.(declarations.contracts.next_body)
+                declarations.contracts.next_body += 1
+                if !declarations.resolver.modules.(body.module).contracts.has(body.kind) {
+                    ret Diag.named(body.span.start, "contract function requires its module to declare", contract_name(body.kind), "")
+                }
+            } else if declarations.contracts.next_decl < declarations.contracts.decls.len() {
+                let entry: ContractEntry = declarations.contracts.decls.(declarations.contracts.next_decl)
+                declarations.contracts.next_decl += 1
+                error = validate_contract_signature(declarations, entry)
+                if !error.message.is_empty() { ret error }
+            } else { break }
+        }
+        Diag.none()
+    }
+
+    priv fn validate_contract_signature(ref declarations: Catalog, entry: ContractEntry): Diag.Error {
+        let module: Module = declarations.resolver.modules.(entry.context.module)
+        let span: Diag.Span = entry.syntax.name
+        let name: Str = contract_name(entry.kind)
+        if module.associated.kind != 't' {
+            ret Diag.named(span.start, "contract requires a same-named record type for", name, "")
+        }
+        if entry.kind == 'h' && !module.contracts.has('e') {
+            ret Diag.error(span.start, "contract `@Hash` requires `@Eq` as well")
+        }
+        let contract_error: Diag.Error = Diag.named(span.start, "missing or invalid implementation of contract", name, "")
+        let owner: chr = Types.record_id(module.associated.id)
+        let key: chr = '\0'
+        let element: chr = '\0'
+        if entry.kind == 'i' || entry.kind == 's' {
+            let arg: TypeRef = resolve_type(declarations, entry.context, entry.syntax.args.(0))
+            if !arg.error.message.is_empty() { ret arg.error }
+            if entry.kind == 'i' {
+                key = arg.ty
+                let value: TypeRef = resolve_type(declarations, entry.context, entry.syntax.args.(1))
+                if !value.error.message.is_empty() { ret value.error }
+                element = value.ty
+            } else { element = arg.ty }
+        }
+        if entry.kind == 's' && declarations.types.size(element) == 0 {
+            ret Diag.typed(span.start, "`@Sequence` cannot use zero-sized element type", element, "")
+        }
+        if !module.contract_functions.has(entry.kind) { ret contract_error }
+        let error: Diag.Error = flush_signatures(declarations, Ast.absent())
+        if !error.message.is_empty() { ret error }
+        let callee: ulng = declarations.functions.concrete.(module.contract_functions.(entry.kind))
+        let signature: Signature = declarations.functions.entries.(callee).signature
+        if !contract_signature_valid(signature, owner, entry.kind, key, element) { ret contract_error }
+        declarations.contracts.by_type.add(contract_key(owner, entry.kind), ContractImpl[callee, key, element])
+        Diag.none()
+    }
+
+    priv fn contract_signature_valid(signature: Signature, owner: chr, kind: chr, key: chr, element: chr): bln {
+        let params: Vec(chr) = signature.params
+        let result: chr = signature.return_ty
+        if kind == 'h' { ret params.len() == 1 && params.(0) == owner && result == 'L' }
+        if params.len() != 2 { ret false }
+        if kind == 'e' || kind == 'o' {
+            ret params.(0) == owner && params.(1) == owner && result == (if kind == 'e' { 'b' } else { 'i' })
+        }
+        if kind == 'i' {
+            ret (params.(0) == owner || params.(0) == Types.reference(owner)) && params.(1) == key
+                && (result == element || result == Types.reference(element))
+        }
+        let input: chr = if kind == 's' { element } else { 'y' }
+        params.(0) == Types.reference(input) && params.(1) == 'L' && result == owner
+    }
+
+    priv fn contract_key(ty: chr, kind: chr): ulng {
+        @convert(ulng, @convert(uint, ty)) * 256 + @convert(ulng, @convert(uint, kind))
+    }
+
+    priv fn lookup_contract(ref state: Checker, ty: chr, kind: chr): ContractImpl {
+        let missing: ContractImpl = ContractImpl[Ast.absent(), '\0', '\0']
+        if !Types.is_record(ty) || !state.error.message.is_empty() { ret missing }
+        state.error = flush_contracts(state.declarations)
+        if !state.error.message.is_empty() { ret missing }
+        let key: ulng = contract_key(ty, kind)
+        let contracts: Map(ulng, ContractImpl) = state.declarations.contracts.by_type
+        if contracts.has(key) { ret contracts.(key) }
+        missing
+    }
+
+    priv fn check_comparison(ref state: Checker, node: Ast.Node, lhs: chr, rhs: chr, equality: bln): Node {
+        let operand: ulng = if lhs == 'n' { node.right } else { node.left }
+        let kind: chr = if equality { 'e' } else { 'o' }
+        let ty: chr = state.typed.(operand).ty
+        let implementation: ContractImpl = lookup_contract(state, ty, kind)
+        if equality {
+            if (ty == 'u' || (Types.is_record(ty) && implementation.callee == Ast.absent())) && state.error.message.is_empty() {
+                state.error = Diag.typed(state.syntax.nodes.(operand).span.start, "cannot compare values of type", ty, "")
+            }
+            if lhs != 'n' && rhs != lhs && state.error.message.is_empty() {
+                let other: ContractImpl = lookup_contract(state, rhs, kind)
+                if (rhs == 'u' || (Types.is_record(rhs) && other.callee == Ast.absent())) && state.error.message.is_empty() {
+                    state.error = Diag.typed(state.syntax.nodes.(node.right).span.start, "cannot compare values of type", rhs, "")
+                }
+            }
+        } else if !Types.is_address(ty) && ty != '0' && implementation.callee == Ast.absent() {
+            require_numeric(state, operand, node.op, true)
+        }
+        if lhs != 'n' { require_type(state, node.right, lhs) }
+        let result: chr = if lhs == 'n' || rhs == 'n' { 'n' } else { 'b' }
+        if implementation.callee != Ast.absent() { ret Node['Q', result, node.op, node.left, node.right, implementation.callee] }
+        Node['b', result, node.op, node.left, node.right, 0]
+    }
+
+    priv fn hashable_primitive(ty: chr): bln { Types.is_int(ty) || ty == 'b' || ty == 'c' }
+
+    priv fn satisfies_bound(declarations: Catalog, ty: chr, kind: chr): bln {
+        if Types.is_record(ty) {
+            let record: Types.Record = declarations.types.record(ty)
+            let module: Module = declarations.resolver.modules.(record.owner)
+            ret module.associated.kind == 't' && module.associated.id == Types.record_index(ty) && module.contracts.has(kind)
+        }
+        if kind == 'h' { ret hashable_primitive(ty) }
+        if kind == 'o' { ret Types.is_numeric(ty) || ty == 'c' || Types.is_address(ty) }
+        ty != 'u'
+    }
+}

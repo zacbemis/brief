@@ -11,6 +11,7 @@ syntax/paths.brf
 syntax/ast.brf
 syntax/parser.brf
 syntax/modules.brf
+syntax/contracts.brf
 syntax/functions.brf
 syntax/records.brf
 syntax/builtins.brf
@@ -20,6 +21,7 @@ sema/scope.brf
 sema/catalog.brf
 sema/modules.brf
 sema/module_instances.brf
+sema/contracts.brf
 sema/literals.brf
 sema/check.brf
 sema/functions.brf

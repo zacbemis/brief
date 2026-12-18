@@ -7,6 +7,8 @@ mod Syntax {
     mod Parser {
         priv fn function_decl(ref cursor: Cursor, is_private: bln, external: bln): Ast.Function {
             expect(cursor, "fn", "expected `fn`")
+            let is_contract: bln = cursor.lookahead.symbol == '@'
+            if is_contract { advance(cursor) }
             let name: Lexer.Token = cursor.lookahead
             let params: Vec(Ast.Param) = Vec(Ast.Param).new()
             let type_params: Vec(Diag.Span) = Vec(Diag.Span).new()
@@ -41,7 +43,7 @@ mod Syntax {
                 body = block_contents(cursor, 0, false)
                 if cursor.error.message.is_empty() && return_ty.unit && !return_ty.reference { discard(cursor, body) }
             }
-            Ast.Function[name.span, return_ty, params, type_params, groups, cursor.nodes, body, cursor.scope, is_private]
+            Ast.Function[name.span, return_ty, params, type_params, groups, cursor.nodes, body, cursor.scope, is_private, is_contract]
         }
 
         priv fn parameters(ref cursor: Cursor, ref params: Vec(Ast.Param), ref type_params: Vec(Diag.Span), external: bln): Ast.ParamGroup {

@@ -1,6 +1,7 @@
 mod bitwise;
 mod builtins;
 mod conditional;
+mod contracts;
 mod externs;
 mod functions;
 mod generics;

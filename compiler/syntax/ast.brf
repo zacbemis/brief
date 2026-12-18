@@ -71,10 +71,12 @@ mod Syntax {
         type ParamGroup [count: ulng, is_type: bln]
         // An extern declaration shares the signature grammar but has no body.
         type Function [name: Diag.Span, return_ty: TypeName, params: Vec(Param), type_params: Vec(Diag.Span),
-            groups: Vec(ParamGroup), nodes: Vec(Node), body: ulng, scope: ulng, is_private: bln]
+            groups: Vec(ParamGroup), nodes: Vec(Node), body: ulng, scope: ulng, is_private: bln, is_contract: bln]
         // Roots are per file. Non-root entries are module fragments, which
         // semantic analysis merges by path before resolving declarations.
-        type Module [name: Diag.Span, parent: ulng, file: ulng, is_private: bln, params: Vec(Diag.Span)]
+        type Contract [name: Diag.Span, args: Vec(TypeName)]
+        type ModuleParam [name: Diag.Span, bounds: Vec(Contract)]
+        type Module [name: Diag.Span, parent: ulng, file: ulng, is_private: bln, params: Vec(ModuleParam), contracts: Vec(Contract)]
         type Import [name: Diag.Span, path: Diag.Span, scope: ulng, is_alias: bln, is_private: bln]
         type Program [functions: Vec(Function), records: Vec(Record), annotations: Vec(TypeName),
             modules: Vec(Module), imports: Vec(Import)]
@@ -90,9 +92,19 @@ mod Syntax {
             for i: ulng in 0..program.records.len() { program.records.(i).fields.free() }
             program.records.free()
             program.annotations.free()
-            for i: ulng in 0..program.modules.len() { program.modules.(i).params.free() }
+            for i: ulng in 0..program.modules.len() {
+                ref module: Module = program.modules.(i)
+                for j: ulng in 0..module.params.len() { free_contracts(module.params.(j).bounds) }
+                module.params.free()
+                free_contracts(module.contracts)
+            }
             program.modules.free()
             program.imports.free()
+        }
+
+        priv fn free_contracts(ref contracts: Vec(Contract)) {
+            for i: ulng in 0..contracts.len() { contracts.(i).args.free() }
+            contracts.free()
         }
 
         // The lexer has already established that this expression's spelling

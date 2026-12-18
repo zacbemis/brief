@@ -143,7 +143,9 @@ mod Sema {
         resolve_numeric(state, node.left, '\0')
         let ty: chr = state.typed.(node.left).ty
         if ty == 'n' { ret alias(state, node.left) }
-        if !Types.is_int(ty) && ty != 'b' && ty != 'c' && state.error.message.is_empty() {
+        let contract: ContractImpl = lookup_contract(state, ty, 'h')
+        if contract.callee != Ast.absent() { ret Node['h', 'L', '\0', node.left, 0, contract.callee] }
+        if !hashable_primitive(ty) && state.error.message.is_empty() {
             let message: Str = if Types.is_float(ty) { "cannot hash" } else { "cannot hash values of type" }
             let suffix: Str = if Types.is_float(ty) { ": floating-point `==` is not an equivalence (NaN != NaN)" } else { "" }
             state.error = Diag.typed(state.syntax.nodes.(node.left).span.start, message, ty, suffix)

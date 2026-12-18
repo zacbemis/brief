@@ -15,6 +15,7 @@ mod Sema {
         let entry: Item = member(declarations.resolver, 0, "main")
         let main_decl: ulng = if entry.kind == 'f' { entry.id } else { Ast.absent() }
         if error.message.is_empty() { error = flush_signatures(declarations, main_decl) }
+        if error.message.is_empty() { error = flush_contracts(declarations) }
         let checked: TypedProgram = TypedProgram[Vec(TypedFunction).new(), Ast.absent(), declarations.types]
         if error.message.is_empty() {
             if main_decl == Ast.absent() { error = Diag.error(0, "missing `main` function") }
@@ -31,7 +32,7 @@ mod Sema {
                 let body: FunctionResult = check_function(declarations, decl, func)
                 checked.functions.add(body.function)
                 error = body.error
-                if error.message.is_empty() { error = flush_signatures(declarations, main_decl) }
+                if error.message.is_empty() { error = flush_contracts(declarations) }
             }
         }
         checked.types = declarations.types

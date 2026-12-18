@@ -238,21 +238,11 @@ mod Sema {
         resolve_numeric(state, node.right, lhs)
         if equality || ordering { resolve_null(state, node.right, lhs) }
         rhs = state.typed.(node.right).ty
-        if equality {
-            if (lhs == 'u' || rhs == 'u' || Types.is_record(lhs) || Types.is_record(rhs)) && state.error.message.is_empty() {
-                let operand: ulng = if lhs == 'u' || Types.is_record(lhs) { node.left } else { node.right }
-                state.error = Diag.typed(state.syntax.nodes.(operand).span.start, "cannot compare values of type", state.typed.(operand).ty, "")
-            }
-        } else if ordering {
-            let operand: ulng = if lhs == 'n' { node.right } else { node.left }
-            let ty: chr = state.typed.(operand).ty
-            if !Types.is_address(ty) && ty != '0' { require_numeric(state, operand, node.op, true) }
-        } else {
-            require_numeric(state, node.left, node.op, false)
-            require_numeric(state, node.right, node.op, false)
-        }
+        if equality || ordering { ret check_comparison(state, node, lhs, rhs, equality) }
+        require_numeric(state, node.left, node.op, false)
+        require_numeric(state, node.right, node.op, false)
         if lhs != 'n' { require_type(state, node.right, lhs) }
-        let ty: chr = if lhs == 'n' || rhs == 'n' { 'n' } else { if equality || ordering { 'b' } else { lhs } }
+        let ty: chr = if lhs == 'n' || rhs == 'n' { 'n' } else { lhs }
         Node['b', ty, node.op, node.left, node.right, 0]
     }
 

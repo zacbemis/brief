@@ -273,8 +273,11 @@ and returns can be scalars or references, and a return may be `[]` (C `void`).
 Pass records by reference at the C boundary. Declarations in different modules
 that link to the same C symbol must have matching signatures.
 
-Contracts and their literals, contract bounds on module parameters, and
-automatic standard-library loading are not yet implemented in stage 1.
+Modules can implement `@Eq`, `@Ord`, and `@Hash` on their same-named record.
+Stage 1 uses those contracts for comparisons, `@hash`, and module type parameter
+bounds. It checks the signatures for `@Index`, `@StrLiteral`, and `@Sequence`
+declarations, but does not yet dispatch indexing or contract-based literals.
+Automatic standard-library loading is also not yet implemented.
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:

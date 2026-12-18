@@ -19,15 +19,8 @@ mod Ir {
         for i: ulng in 0..(count / 2) {
             state.arguments.swap(first + i, first + count - 1 - i)
         }
-        let call: ulng = state.calls.len()
-        state.calls.add(Call[node.value, first, count])
         let abi_ty: chr = @convert(chr, @convert(uint, node.left))
-        let inst: Inst = Inst['C', abi_ty, constant(0), constant(0), call, 0]
-        if state.types.size(abi_ty) == 0 {
-            state.instructions.add(inst)
-            ret constant(0)
-        }
-        let value: Value = emit_temp(state, inst)
+        let value: Value = emit_call(state, node.value, abi_ty, first, count)
         if Types.is_ref(abi_ty) {
             if node.op == 'w' || node.op == 'm' { ret indirect_place(state, id, node, value) }
             if node.op == '\0' { ret load_address(state, node.ty, value) }
@@ -36,5 +29,31 @@ mod Ir {
         // Applying this to Brief calls as well is an identity for their 0/1s.
         if abi_ty == 'b' { ret emit_temp(state, Inst['e', abi_ty, value, constant(0), 0, 0]) }
         normalize(state, abi_ty, value)
+    }
+
+    priv fn emit_call(ref state: Lowerer, callee: ulng, ty: chr, first: ulng, count: ulng): Value {
+        let call: ulng = state.calls.len()
+        state.calls.add(Call[callee, first, count])
+        let inst: Inst = Inst['C', ty, constant(0), constant(0), call, 0]
+        if state.types.size(ty) != 0 { ret emit_temp(state, inst) }
+        state.instructions.add(inst)
+        constant(0)
+    }
+
+    priv fn lower_comparison_contract(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
+        let first: ulng = state.arguments.len()
+        state.arguments.add(Argument[nodes.(node.left).ty, state.values.(node.left)])
+        state.arguments.add(Argument[nodes.(node.right).ty, state.values.(node.right)])
+        let equality: bln = Ops.is_equality(node.op)
+        let ty: chr = if equality { 'b' } else { 'i' }
+        let value: Value = emit_call(state, node.value, ty, first, 2)
+        if node.op == Ops.eq() { ret value }
+        binary(state, if equality { Ops.eq() } else { node.op }, ty, value, constant(0))
+    }
+
+    priv fn lower_hash_contract(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
+        let first: ulng = state.arguments.len()
+        state.arguments.add(Argument[nodes.(node.left).ty, state.values.(node.left)])
+        lower_hash(state, 'L', emit_call(state, node.value, 'L', first, 1))
     }
 }
