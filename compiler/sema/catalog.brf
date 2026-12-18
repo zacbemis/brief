@@ -1,4 +1,6 @@
 use std.Arr
+use std.Map
+use std.Str
 use std.Vec
 use Syntax.Ast
 
@@ -7,12 +9,13 @@ mod Sema {
     // changing IDs already used by the IR; fragment lists borrow immutable AST.
     priv type Fragment [children: Vec(ulng), records: Vec(ulng), functions: Vec(ulng), imports: Vec(ulng)]
     priv type Catalog [program: Ast.Program, fragments: Vec(Fragment), resolver: Resolver, types: Types.Table,
-        records: Vec(RecordEntry), next_record: ulng, functions: FunctionTable, contracts: ContractTable]
+        records: Vec(RecordEntry), next_record: ulng, functions: FunctionTable, contracts: ContractTable,
+        strings: Vec(Vec(byt)), string_index: Map(Str, ulng)]
 
     priv fn catalog(source: Arr(byt), program: Ast.Program): Catalog {
         let resolver: Resolver = new_resolver(source)
         resolver.modules.add(namespace(Ast.absent(), "", "", false, Ast.absent(), 0))
-        Catalog[program, index_fragments(program), resolver, Types.Table.new(), Vec(RecordEntry).new(), 0, function_table(), contract_table()]
+        Catalog[program, index_fragments(program), resolver, Types.Table.new(), Vec(RecordEntry).new(), 0, function_table(), contract_table(), Vec(Vec(byt)).new(), Map(Str, ulng).new()]
     }
 
     priv fn index_fragments(program: Ast.Program): Vec(Fragment) {
@@ -42,5 +45,8 @@ mod Sema {
         declarations.records.free()
         free_function_table(declarations.functions)
         free_contract_table(declarations.contracts)
+        for i: ulng in 0..declarations.strings.len() { declarations.strings.(i).free() }
+        declarations.strings.free()
+        declarations.string_index.free()
     }
 }

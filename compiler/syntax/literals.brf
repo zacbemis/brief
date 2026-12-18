@@ -1,9 +1,11 @@
 use std.Arr
 use std.Str
+use std.Vec
 
 mod Syntax {
     mod Literals {
         type Character [end: ulng, scalar: ulng, error: Str]
+        type StringScan [end: ulng, error: Str]
 
         fn character(source: Arr(byt), start: ulng): Character {
             let at: ulng = start + 1
@@ -18,6 +20,60 @@ mod Syntax {
                 ret Character[parsed.end, 0, "unterminated character literal"]
             }
             Character[parsed.end + 1, parsed.scalar, ""]
+        }
+
+        // Only the bounds and escapes need checking here. Semantic analysis
+        // decodes the bytes once the literal has a contract-typed target.
+        fn string(source: Arr(byt), start: ulng): StringScan {
+            let at: ulng = start + 1
+            for {
+                if at >= source.len() { ret StringScan[at, "unterminated string literal"] }
+                let byte: byt = source.(at)
+                if byte == 34 { ret StringScan[at + 1, ""] }
+                if byte == 10 || byte == 13 { ret StringScan[at, "unterminated string literal"] }
+                if byte == 92 {
+                    let parsed: Character = escape(source, at + 1)
+                    if !parsed.error.is_empty() { ret StringScan[parsed.end, parsed.error] }
+                    at = parsed.end
+                } else {
+                    let parsed: Character = if byte < 128 { Character[at + 1, @convert(ulng, byte), ""] } else { utf8(source, at) }
+                    if !parsed.error.is_empty() { ret StringScan[parsed.end, parsed.error] }
+                    at = parsed.end
+                }
+            }
+            StringScan[start + 1, ""]
+        }
+
+        fn decode(source: Arr(byt), span: Diag.Span): Vec(byt) {
+            let bytes: Vec(byt) = Vec(byt).new()
+            let at: ulng = span.start + 1
+            for at + 1 < span.end {
+                let byte: byt = source.(at)
+                let parsed: Character = Character[at + 1, @convert(ulng, byte), ""]
+                if byte == 92 { parsed = escape(source, at + 1) }
+                else if byte >= 128 { parsed = utf8(source, at) }
+                push_scalar(bytes, parsed.scalar)
+                at = parsed.end
+            }
+            bytes
+        }
+
+        priv fn push_scalar(ref bytes: Vec(byt), scalar: ulng) {
+            if scalar < 128 {
+                bytes.add(@convert(byt, scalar))
+            } else if scalar < 2048 {
+                bytes.add(@convert(byt, 192 + scalar / 64))
+                bytes.add(@convert(byt, 128 + scalar % 64))
+            } else if scalar < 65536 {
+                bytes.add(@convert(byt, 224 + scalar / 4096))
+                bytes.add(@convert(byt, 128 + scalar / 64 % 64))
+                bytes.add(@convert(byt, 128 + scalar % 64))
+            } else {
+                bytes.add(@convert(byt, 240 + scalar / 262144))
+                bytes.add(@convert(byt, 128 + scalar / 4096 % 64))
+                bytes.add(@convert(byt, 128 + scalar / 64 % 64))
+                bytes.add(@convert(byt, 128 + scalar % 64))
+            }
         }
 
         priv fn escape(source: Arr(byt), at: ulng): Character {

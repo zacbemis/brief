@@ -44,6 +44,17 @@ mod Sema {
             ret then_ty
         }
         // Two untyped arms can receive a hint from the enclosing expression.
+        // A literal arm can instead take its type from a record-typed arm;
+        // if both stay pending, the enclosing expression must supply one.
+        if is_text_pending(state, then_arm) || is_text_pending(state, else_arm) {
+            if Types.is_record(else_ty) { resolve_text(state, then_arm, else_ty) }
+            if Types.is_record(then_ty) { resolve_text(state, else_arm, then_ty) }
+            then_ty = state.typed.(then_arm).ty
+            else_ty = state.typed.(else_arm).ty
+            if !state.error.message.is_empty() { ret then_ty }
+            if then_ty == 'j' || then_ty == 'k' { ret then_ty }
+            if else_ty == 'j' || else_ty == 'k' { ret else_ty }
+        }
         if then_ty == else_ty { ret then_ty }
         resolve_numeric(state, then_arm, else_ty)
         resolve_null(state, then_arm, else_ty)

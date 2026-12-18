@@ -1,10 +1,13 @@
+use std.Arr
 use std.Map
 use std.Str
 use std.Vec
+use std.memory
 
 mod Ir {
     // Constants store bits, including IEEE float bits, in the operand's QBE class.
-    type Value [is_temp: bln, index: ulng, constant: ulng]
+    // A string operand identifies static bytes instead of a numeric constant.
+    type Value [is_temp: bln, index: ulng, constant: ulng, string: ulng]
     // Ordered labeled blocks. For arithmetic and comparisons ty is the operand
     // type; for memory instructions it describes the slot's storage type.
     // Record values are addresses of value copies; blits carry byte size in
@@ -14,7 +17,7 @@ mod Ir {
     type Call [callee: ulng, first: ulng, count: ulng]
     type Function [instructions: Vec(Inst), locals: Vec(chr), calls: Vec(Call), arguments: Vec(Argument),
         param_count: ulng, return_ty: chr, extern_name: Str]
-    type Program [functions: Vec(Function), main: ulng, types: Types.Table]
+    type Program [functions: Vec(Function), main: ulng, types: Types.Table, strings: Vec(Str)]
 
     priv type LogicalFrame [entered: bln, slot: ulng, join: ulng]
     priv type Lowerer [
@@ -39,7 +42,7 @@ mod Ir {
         for i: ulng in 0..program.functions.len() {
             functions.add(lower_function(program.functions.(i), program.types))
         }
-        Program[functions, program.main, program.types]
+        Program[functions, program.main, program.types, copy_strings(program.strings)]
     }
 
     fn free(ref program: Program) {
@@ -50,6 +53,22 @@ mod Ir {
             program.functions.(i).arguments.free()
         }
         program.functions.free()
+        for i: ulng in 0..program.strings.len() { memory.free(program.strings.(i).data) }
+        program.strings.free()
+    }
+
+    priv fn copy_strings(strings: Vec(Vec(byt))): Vec(Str) {
+        let result: Vec(Str) = Vec(Str).with_capacity(strings.len())
+        for i: ulng in 0..strings.len() {
+            let bytes: Arr(byt) = strings.(i).values()
+            ref data: byt = memory.alloc(bytes.len())
+            for j: ulng in 0..bytes.len() {
+                ref byte: byt = data.adr + j
+                byte = bytes.(j)
+            }
+            result.add(Str.from(data, bytes.len()))
+        }
+        result
     }
 
     priv fn lower_function(function: Sema.TypedFunction, types: Types.Table): Function {
@@ -117,6 +136,8 @@ mod Ir {
         }
 
         if node.kind == 'C' { ret lower_call(state, nodes, id, node) }
+        if node.kind == 'j' { ret lower_string(state, node) }
+        if node.kind == 'l' { ret lower_list(state, nodes, node) }
         if node.kind == 'x' || node.kind == 'y' { ret lower_index(state, nodes, id, node) }
         if node.kind == 'V' {
             let receiver: Value = state.values.(node.left)
@@ -226,10 +247,12 @@ mod Ir {
         state.open = false
     }
 
-    priv fn constant(value: ulng): Value { Value[false, 0, value] }
+    priv fn constant(value: ulng): Value { Value[false, 0, value, @max(ulng)] }
+
+    priv fn string_value(id: ulng): Value { Value[false, 0, 0, id] }
 
     priv fn emit_temp(ref state: Lowerer, inst: Inst): Value {
-        let result: Value = Value[true, state.instructions.len(), 0]
+        let result: Value = Value[true, state.instructions.len(), 0, @max(ulng)]
         state.instructions.add(inst)
         result
     }

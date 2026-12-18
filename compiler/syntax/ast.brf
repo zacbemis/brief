@@ -4,6 +4,10 @@ mod Syntax {
     mod Ast {
         mod Kind {
             fn literal(): chr { '0' }
+            fn string(): chr { 'S' }
+            fn list_start(): chr { 'M' }
+            fn list_arg(): chr { '*' }
+            fn list(): chr { 'R' }
             fn boolean(): chr { 't' }
             fn character(): chr { 'c' }
             fn unit(): chr { '[' }
@@ -78,6 +82,8 @@ mod Syntax {
             groups: Vec(ParamGroup), nodes: Vec(Node), body: ulng, scope: ulng, is_private: bln, is_contract: bln]
         // Roots are per file. Non-root entries are module fragments, which
         // semantic analysis merges by path before resolving declarations.
+        // A list begins with its elements in source order, linked through
+        // list_arg markers. The final node carries the count and last marker.
         type Contract [name: Diag.Span, args: Vec(TypeName)]
         type ModuleParam [name: Diag.Span, bounds: Vec(Contract)]
         type Module [name: Diag.Span, parent: ulng, file: ulng, is_private: bln, params: Vec(ModuleParam), contracts: Vec(Contract)]

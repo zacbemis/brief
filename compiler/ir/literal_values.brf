@@ -1,0 +1,33 @@
+use std.Vec
+use Syntax.Ast
+
+mod Ir {
+    // Both literals call their contract constructor with static or stack data.
+    // The contract's parameters fix the ABI, so the callee is called directly
+    // instead of walking argument markers.
+    priv fn lower_string(ref state: Lowerer, node: Sema.Node): Value {
+        let first: ulng = state.arguments.len()
+        state.arguments.add(Argument[Types.reference('y'), string_value(node.right)])
+        state.arguments.add(Argument['L', constant(node.left)])
+        emit_call(state, node.value, node.ty, first, 2)
+    }
+
+    priv fn lower_list(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
+        let element: chr = node.op
+        let count: ulng = node.left
+        let base: Value = stack_buffer(state, Types.reference(element), constant(count))
+        let stride: ulng = state.types.size(element)
+        let marker: ulng = node.right
+        let i: ulng = count
+        for i > 0 {
+            i -= 1
+            let arg: Sema.Node = nodes.(marker)
+            store_address(state, element, field_address(state, base, i * stride), state.values.(arg.left))
+            marker = arg.right
+        }
+        let first: ulng = state.arguments.len()
+        state.arguments.add(Argument[Types.reference(element), base])
+        state.arguments.add(Argument['L', constant(count)])
+        emit_call(state, node.value, node.ty, first, 2)
+    }
+}

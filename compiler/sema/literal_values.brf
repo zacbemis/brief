@@ -1,0 +1,121 @@
+use std.Str
+use std.Vec
+use Syntax.Ast
+use Syntax.Ast.Kind
+
+mod Sema {
+    // String and list literals only have a type once an enclosing context
+    // supplies one. They stay pending ('j' and 'k') until require_type,
+    // a comparison, or a conditional arm resolves them through a contract.
+    priv fn is_text_pending(ref state: Checker, id: ulng): bln {
+        let node: Node = state.typed.(id)
+        if node.ty == 'j' || node.ty == 'k' { ret true }
+        node.ty == 'u' && state.syntax.nodes.(id).kind == Kind.unit()
+    }
+
+    priv fn has_sequence(declarations: Catalog, ty: chr): bln {
+        if !Types.is_record(ty) { ret false }
+        let record: Types.Record = declarations.types.record(ty)
+        declarations.resolver.modules.(record.owner).contracts.has('s')
+    }
+
+    priv fn resolve_text(ref state: Checker, id: ulng, hint: chr) {
+        if !state.error.message.is_empty() { ret }
+        let node: Node = state.typed.(id)
+        if node.kind == 'a' {
+            if node.ty == 'j' || node.ty == 'k' || (node.ty == 'u' && has_sequence(state.declarations, hint)) {
+                resolve_text(state, node.left, hint)
+                require_type(state, node.left, hint)
+                if state.error.message.is_empty() { state.typed.(id).ty = hint }
+            }
+        } else if node.kind == 'I' && node.op == 'v' {
+            if node.ty == 'j' || node.ty == 'k' || (node.ty == 'u' && has_sequence(state.declarations, hint)) {
+                resolve_text(state, node.left, hint)
+                resolve_text(state, node.right, hint)
+                require_type(state, node.left, hint)
+                require_type(state, node.right, hint)
+                if state.error.message.is_empty() { state.typed.(id).ty = hint }
+            }
+        } else if node.ty == 'j' {
+            resolve_string(state, id, hint)
+        } else if node.ty == 'k' {
+            resolve_sequence(state, id, hint)
+        } else if node.ty == 'u' && state.syntax.nodes.(id).kind == Kind.unit() {
+            resolve_empty_list(state, id, hint)
+        }
+    }
+
+    priv fn resolve_string(ref state: Checker, id: ulng, hint: chr) {
+        if hint == 'j' || hint == 'k' || hint == 'n' { ret }
+        let syntax: Ast.Node = state.syntax.nodes.(id)
+        let implementation: ContractImpl = lookup_contract(state, hint, 't')
+        if !state.error.message.is_empty() { ret }
+        if implementation.callee == Ast.absent() {
+            state.error = Diag.typed(syntax.span.start, "type", hint, " cannot be constructed from a string literal")
+            ret
+        }
+        let bytes: Vec(byt) = Syntax.Literals.decode(state.source, syntax.span)
+        let length: ulng = bytes.len()
+        let text: Str = Str.from(bytes.data, length)
+        let index: ulng = 0
+        if state.declarations.string_index.has(text) {
+            index = state.declarations.string_index.(text)
+            bytes.free()
+        } else {
+            index = state.declarations.strings.len()
+            state.declarations.string_index.add(text, index)
+            state.declarations.strings.add(bytes)
+        }
+        state.typed.(id).ty = hint
+        state.typed.(id).left = length
+        state.typed.(id).right = index
+        state.typed.(id).value = implementation.callee
+    }
+
+    priv fn resolve_sequence(ref state: Checker, id: ulng, hint: chr) {
+        if hint == 'j' || hint == 'k' || hint == 'n' { ret }
+        let syntax: Ast.Node = state.syntax.nodes.(id)
+        let implementation: ContractImpl = lookup_contract(state, hint, 's')
+        if !state.error.message.is_empty() { ret }
+        if implementation.callee == Ast.absent() {
+            state.error = Diag.typed(syntax.span.start, "type", hint, " cannot be constructed from a list literal")
+            ret
+        }
+        let node: Node = state.typed.(id)
+        node.ty = hint
+        node.op = implementation.element
+        node.value = implementation.callee
+        state.typed.(id) = node
+        // Elements are checked in source order before the list node, so
+        // resolve each one now that the contract supplies its element type.
+        let marker: ulng = node.right
+        let i: ulng = node.left
+        for i > 0 {
+            i -= 1
+            require_type(state, state.syntax.nodes.(marker).left, implementation.element)
+            if !state.error.message.is_empty() { ret }
+            marker = state.syntax.nodes.(marker).right
+        }
+    }
+
+    priv fn resolve_empty_list(ref state: Checker, id: ulng, hint: chr) {
+        if !has_sequence(state.declarations, hint) { ret }
+        let implementation: ContractImpl = lookup_contract(state, hint, 's')
+        if !state.error.message.is_empty() || implementation.callee == Ast.absent() { ret }
+        let node: Node = state.typed.(id)
+        node.kind = 'l'
+        node.ty = hint
+        node.op = implementation.element
+        node.left = 0
+        node.right = Ast.absent()
+        node.value = implementation.callee
+        state.typed.(id) = node
+    }
+
+    priv fn check_list(ref state: Checker, node: Ast.Node): Node {
+        // The count lives on the opening marker; the final node carries the
+        // last argument link and the constructor call site for lowering.
+        let start: Ast.Node = state.syntax.nodes.(node.left)
+        Node['l', 'k', '\0', start.left, node.right, Ast.absent()]
+    }
+}

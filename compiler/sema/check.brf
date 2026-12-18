@@ -63,6 +63,12 @@ mod Sema {
             if state.typed.(i).ty == '0' && syntax.nodes.(i).kind == Kind.null_value() {
                 state.error = Diag.error(syntax.nodes.(i).span.start, "cannot infer type of `null`")
             }
+            if state.error.message.is_empty() && state.typed.(i).ty == 'j' && syntax.nodes.(i).kind == Kind.string() {
+                state.error = Diag.error(syntax.nodes.(i).span.start, "cannot infer type for string literal")
+            }
+            if state.error.message.is_empty() && state.typed.(i).ty == 'k' {
+                state.error = Diag.error(syntax.nodes.(i).span.start, "cannot infer type for list literal")
+            }
         }
         state.negations.free()
         state.uses.free()
@@ -90,6 +96,10 @@ mod Sema {
         }
         if node.kind == Kind.ignored() { ret no_value('u') }
         if node.kind == Kind.literal() { ret Node['i', node.op, '\0', 0, 0, 0] }
+        if node.kind == Kind.string() { ret Node['j', 'j', '\0', 0, Ast.absent(), Ast.absent()] }
+        if node.kind == Kind.list_start() { ret no_value('u') }
+        if node.kind == Kind.list_arg() { ret Node['\0', 'u', '\0', node.left, node.right, 0] }
+        if node.kind == Kind.list() { ret check_list(state, node) }
         if node.kind == Kind.character() { ret Node['i', 'c', '\0', 0, 0, node.left] }
         if node.kind == Kind.unit() { ret no_value('u') }
         if node.kind == Kind.boolean() {
@@ -277,8 +287,10 @@ mod Sema {
     priv fn require_type(ref state: Checker, id: ulng, expected: chr) {
         resolve_numeric(state, id, expected)
         resolve_null(state, id, expected)
+        resolve_text(state, id, expected)
+        if !state.error.message.is_empty() { ret }
         let actual: chr = state.typed.(id).ty
-        if state.error.message.is_empty() && actual != expected && actual != 'n' {
+        if actual != expected && actual != 'n' {
             state.error = Diag.type_mismatch(state.syntax.nodes.(id).span.start, expected, actual)
         }
     }

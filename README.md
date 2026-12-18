@@ -277,9 +277,11 @@ Modules can implement `@Eq`, `@Ord`, and `@Hash` on their same-named record.
 Stage 1 uses those contracts for comparisons, `@hash`, and module type parameter
 bounds. `@Index` supplies `value.(key)` and positional access when there is no
 unnamed field at that position. Reference-returning indexes can be read,
-assigned through, or borrowed. Stage 1 checks `@StrLiteral` and `@Sequence`
-signatures, but does not yet lower their literals or load the standard
-library automatically.
+assigned through, or borrowed. Modules can also declare `@StrLiteral` and
+`@Sequence` to construct their type from `"text"` and `[a, b, c]` literals.
+Identical string literals share one static buffer. The standard library is
+not yet loaded automatically, so files that `use std` require those sources
+as additional inputs.
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:

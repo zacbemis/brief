@@ -24,6 +24,11 @@ mod Syntax {
                 self.offset = parsed.end
                 ret Token[Diag.Span[start, parsed.end], 'c', parsed.scalar, false, false, '\0', '\0', newline, parsed.error]
             }
+            if first == 34 {
+                let parsed: Literals.StringScan = Literals.string(self.source, start)
+                self.offset = parsed.end
+                ret Token[Diag.Span[start, parsed.end], 'S', 0, false, false, '\0', '\0', newline, parsed.error]
+            }
             if is_digit(first) { ret number(self, newline) }
             let word: bln = is_word_byte(first)
             let assign: bln = false

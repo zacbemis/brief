@@ -6,6 +6,7 @@ mod externs;
 mod functions;
 mod generics;
 mod indexing;
+mod literals;
 mod loops;
 mod modules;
 mod param_modules;

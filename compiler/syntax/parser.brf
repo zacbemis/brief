@@ -146,7 +146,7 @@ mod Syntax {
             let id: ulng = expression_id
             for {
                 let node: Ast.Node = cursor.nodes.(id)
-                if node.kind == Kind.name() || node.kind == Kind.call() || node.kind == Kind.address() || node.kind == Kind.field() || node.kind == Kind.index() { ret id }
+                if node.kind == Kind.name() || node.kind == Kind.call() || node.kind == Kind.address() || node.kind == Kind.field() || node.kind == Kind.index() || node.kind == Kind.list() { ret id }
                 if node.kind != Kind.unary() || node.op != '(' { ret Ast.absent() }
                 id = node.left
             }
@@ -226,8 +226,13 @@ mod Syntax {
                 advance(cursor)
                 ret push(cursor, Ast.Node[token.span, Kind.character(), '\0', token.scalar, 0])
             }
+            if token.literal == 'S' {
+                advance(cursor)
+                ret push(cursor, Ast.Node[token.span, Kind.string(), '\0', 0, 0])
+            }
             if token.symbol == '[' {
                 advance(cursor)
+                if cursor.lookahead.symbol != ']' { ret list_literal(cursor, token.span, depth) }
                 let end: ulng = cursor.lookahead.span.end
                 expect(cursor, "]", "expected `]`")
                 ret push(cursor, Ast.Node[Diag.Span[token.span.start, end], Kind.unit(), '\0', 0, 0])

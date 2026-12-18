@@ -4,7 +4,7 @@ use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    type TypedProgram [functions: Vec(TypedFunction), main: ulng, types: Types.Table]
+    type TypedProgram [functions: Vec(TypedFunction), main: ulng, types: Types.Table, strings: Vec(Vec(byt))]
     type Result [program: TypedProgram, error: Diag.Error]
     priv type CallFrame [callee: ulng, next: ulng, diverges: bln]
 
@@ -16,7 +16,7 @@ mod Sema {
         let main_decl: ulng = if entry.kind == 'f' { entry.id } else { Ast.absent() }
         if error.message.is_empty() { error = flush_signatures(declarations, main_decl) }
         if error.message.is_empty() { error = flush_contracts(declarations) }
-        let checked: TypedProgram = TypedProgram[Vec(TypedFunction).new(), Ast.absent(), declarations.types]
+        let checked: TypedProgram = TypedProgram[Vec(TypedFunction).new(), Ast.absent(), declarations.types, Vec(Vec(byt)).new()]
         if error.message.is_empty() {
             if main_decl == Ast.absent() { error = Diag.error(0, "missing `main` function") }
             else { checked.main = declarations.functions.concrete.(main_decl) }
@@ -36,6 +36,8 @@ mod Sema {
             }
         }
         checked.types = declarations.types
+        checked.strings = declarations.strings
+        declarations.strings = Vec(Vec(byt)).new()
         free_catalog(declarations)
         Result[checked, error]
     }
@@ -46,6 +48,8 @@ mod Sema {
             program.functions.(i).locals.free()
         }
         program.functions.free()
+        for i: ulng in 0..program.strings.len() { program.strings.(i).free() }
+        program.strings.free()
     }
 
     priv fn check_parameters(ref state: Checker) {

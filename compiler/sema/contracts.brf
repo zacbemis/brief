@@ -265,6 +265,11 @@ mod Sema {
     }
 
     priv fn check_comparison(ref state: Checker, node: Ast.Node, lhs: chr, rhs: chr, equality: bln): Node {
+        if is_text_pending(state, node.left) { resolve_text(state, node.left, rhs) }
+        lhs = state.typed.(node.left).ty
+        if is_text_pending(state, node.right) { resolve_text(state, node.right, lhs) }
+        rhs = state.typed.(node.right).ty
+        if !state.error.message.is_empty() { ret no_value('u') }
         let operand: ulng = if lhs == 'n' { node.right } else { node.left }
         let kind: chr = if equality { 'e' } else { 'o' }
         let ty: chr = state.typed.(operand).ty

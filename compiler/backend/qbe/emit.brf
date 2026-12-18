@@ -7,6 +7,10 @@ mod Backend {
     mod Qbe {
         fn emit(program: Ir.Program): bln {
             if !emit_records(program.types) { ret false }
+            for i: ulng in 0..program.strings.len() {
+                if !emit_string(program.strings.(i), i) { ret false }
+            }
+            if program.strings.len() > 0 && !write("\n") { ret false }
             for i: ulng in 0..program.functions.len() {
                 if !emit_function(program, i) { ret false }
             }
@@ -112,9 +116,34 @@ mod Backend {
         }
 
         priv fn emit_value(value: Ir.Value): bln {
+            if value.string != @max(ulng) { ret write("$__brief_str_") && emit_number(value.string) }
             if value.is_temp { ret write("%t") && emit_number(value.index) }
             emit_number(value.constant)
         }
+
+        priv fn emit_string(value: Str, id: ulng): bln {
+            if !(write("data $__brief_str_") && emit_number(id) && write(" = align 1 { ")) { ret false }
+            let i: ulng = 0
+            for i < value.len() {
+                let byte: byt = value.byte_at(i)
+                if printable(byte) {
+                    if !write("b \"") { ret false }
+                    for i < value.len() && printable(value.byte_at(i)) {
+                        let b: byt = value.byte_at(i)
+                        let escaped: bln = if b == 92 { write("\\\\") } else if b == 34 { write("\\\"") } else { C.putchar(@convert(int, b)) >= 0 }
+                        if !escaped { ret false }
+                        i += 1
+                    }
+                    if !write("\", ") { ret false }
+                } else {
+                    if !(write("b ") && emit_number(@convert(ulng, byte)) && write(", ")) { ret false }
+                    i += 1
+                }
+            }
+            write("b 0 }\n")
+        }
+
+        priv fn printable(byte: byt): bln { byte == 32 || (byte >= 33 && byte <= 126) }
 
         priv fn emit_number(value: ulng): bln {
             let text: Str = Ulng.to_str(value)
