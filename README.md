@@ -201,7 +201,12 @@ Generic function bodies are type-checked when specialized.
 ## Bootstrap
 
 The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
-[compiler written in Brief](compiler/), which is stage 1. Stage 1 currently
+[compiler written in Brief](compiler/), which is stage 1. Stage 1 can in
+turn rebuild itself: `make bootstrap-test` compiles the stage-1 sources with
+stage 1, links them into a stage-2 compiler, and checks that stage 2 produces
+the same results on the shared examples. Stage 1 sources do not load the
+standard library automatically, so the self-host build supplies the `std`
+files as additional inputs. Stage 1 currently
 compiles multiple `.brf` inputs as one program. `main` either takes no
 parameters or a single `args: Arr(Str)` parameter; in the latter case the
 compiler emits the C entry wrapper that builds the argument array. Functions can be called before their definition, including

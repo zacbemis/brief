@@ -15,6 +15,7 @@ mod pipes;
 mod primitives;
 mod records;
 mod references;
+mod stage_two;
 
 use std::fs;
 use std::path::Path;
