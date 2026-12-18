@@ -25,7 +25,8 @@ mod Syntax {
             fn layout_name(): chr { 'A' }
             fn unevaluated(): chr { 'U' }
             fn name(): chr { 'n' }
-            fn place(): chr { 'p' }
+            fn address(): chr { '.' }
+            fn null_value(): chr { 'Z' }
             fn unary(): chr { 'u' }
             fn binary(): chr { 'b' }
             fn enter_block(): chr { '{' }
@@ -38,7 +39,8 @@ mod Syntax {
         // Nodes are in source evaluation order, with enter/end markers for each block.
         // Operands and block tails refer back to earlier nodes in the same arena.
         // A name's span is its spelling; a binding uses its left operand for the
-        // initializer. Assignments use left for the target and right for the RHS.
+        // initializer. Assignments use left for the ungrouped target and right
+        // for the RHS. An address node uses left for its base expression.
         // Short-circuit expressions bracket their RHS with logical_rhs and logical.
         // An if_then points to the condition and final conditional node. The
         // if_else points to the then arm and if_then; conditional points to

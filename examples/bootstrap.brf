@@ -22,7 +22,16 @@ fn main(): int {
     } else {
         @trap()
     }
-    ret x + bonus
+    ref first: int = @stack(int, 2)
+    ref second: int = first.adr + 1
+    first = x
+    second = bonus
+    add_into(first, second)
+    ret first
+}
+
+fn add_into(ref target: int, value: int) {
+    target += value
 }
 
 fn clear_bit(flags: int, bit: int): int {

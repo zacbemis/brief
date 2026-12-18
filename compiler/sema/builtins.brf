@@ -5,6 +5,7 @@ use Syntax.Ast.Kind
 mod Sema {
     priv fn check_builtin(ref state: Checker, node: Ast.Node): Node {
         if node.op == 'c' { ret check_convert(state, node) }
+        if node.op == 'p' || node.op == 'k' { ret check_address_builtin(state, node) }
         if node.op == 's' || node.op == 'a' { ret check_layout(state, node) }
         if node.op == '<' || node.op == '>' { ret check_limit(state, node) }
         if node.op == 'h' { ret check_hash(state, node) }
@@ -16,7 +17,7 @@ mod Sema {
     }
 
     priv fn check_type_operand(ref state: Checker, node: Ast.Node): Node {
-        if node.op == 'u' { ret no_value('u') }
+        if node.op != '\0' { ret no_value(node.op) }
         let name: Str = spelling(state.source, node.span)
         let ty: chr = Types.from_name(name)
         if ty == '\0' { state.error = Diag.named(node.span.start, "unknown type", name, "") }
@@ -26,7 +27,9 @@ mod Sema {
     priv fn check_layout_name(ref state: Checker, node: Ast.Node): Node {
         let name: Str = spelling(state.source, node.span)
         let local: Scope.Local = state.scope.resolve(name)
-        if local.id != Scope.missing() { ret no_value(local.ty) }
+        if local.id != Scope.missing() {
+            ret no_value(if Types.is_ref(local.ty) { Types.pointee(local.ty) } else { local.ty })
+        }
         let ty: chr = Types.from_name(name)
         if ty == '\0' { state.error = Diag.named(node.span.start, "undefined variable or type", name, "") }
         no_value(ty)
@@ -73,6 +76,14 @@ mod Sema {
 
     priv fn check_convert(ref state: Checker, node: Ast.Node): Node {
         let dst: chr = state.typed.(node.right).ty
+        if Types.is_ref(dst) {
+            state.error = Diag.named(node.span.start, "cannot convert to reference type", Types.name(dst), "")
+            ret no_value(dst)
+        }
+        if state.syntax.nodes.(node.left).kind == Kind.type_operand() {
+            state.error = Diag.error(node.span.start, "expected value expression, found reference type")
+            ret no_value(dst)
+        }
         let hint: chr = '\0'
         if Types.is_pending(state.typed.(node.left).ty) && is_untyped_operand(state, node.left) {
             hint = if dst == 'c' { 'I' } else { dst }

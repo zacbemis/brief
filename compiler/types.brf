@@ -29,14 +29,40 @@ mod Types {
         if ty == 'b' { ret "bln" }
         if ty == 'c' { ret "chr" }
         if ty == 'n' { ret "never" }
+        if ty == '0' { ret "null" }
+        if is_pointer(ty) { ret pointer_name(pointee(ty), is_ref(ty)) }
         "[]"
+    }
+
+    // The high byte distinguishes reference slots and address values; the low
+    // byte is the scalar pointee. Stage 1 has no nested or aggregate types.
+    fn reference(ty: chr): chr { @convert(chr, 256 + @convert(uint, ty)) }
+    fn address(ty: chr): chr { @convert(chr, 512 + @convert(uint, ty)) }
+    fn is_ref(ty: chr): bln { ty >= '\u{100}' && ty < '\u{200}' }
+    fn is_address(ty: chr): bln { ty >= '\u{200}' && ty < '\u{300}' }
+    fn is_pointer(ty: chr): bln { is_ref(ty) || is_address(ty) }
+    fn pointee(ty: chr): chr { @convert(chr, @convert(uint, ty) & 255) }
+
+    priv fn pointer_name(ty: chr, reference: bln): Str {
+        if ty == 'y' { ret if reference { "ref byt" } else { "adr(byt)" } }
+        if ty == 's' { ret if reference { "ref sht" } else { "adr(sht)" } }
+        if ty == 'h' { ret if reference { "ref usht" } else { "adr(usht)" } }
+        if ty == 'i' { ret if reference { "ref int" } else { "adr(int)" } }
+        if ty == 'I' { ret if reference { "ref uint" } else { "adr(uint)" } }
+        if ty == 'l' { ret if reference { "ref lng" } else { "adr(lng)" } }
+        if ty == 'L' { ret if reference { "ref ulng" } else { "adr(ulng)" } }
+        if ty == 'f' { ret if reference { "ref flt" } else { "adr(flt)" } }
+        if ty == 'd' { ret if reference { "ref dbl" } else { "adr(dbl)" } }
+        if ty == 'b' { ret if reference { "ref bln" } else { "adr(bln)" } }
+        if ty == 'c' { ret if reference { "ref chr" } else { "adr(chr)" } }
+        @trap()
     }
 
     fn size(ty: chr): ulng {
         if ty == 'u' || ty == 'n' { ret 0 }
         if ty == 'y' || ty == 'b' { ret 1 }
         if ty == 's' || ty == 'h' { ret 2 }
-        if ty == 'l' || ty == 'L' || ty == 'd' { ret 8 }
+        if ty == 'l' || ty == 'L' || ty == 'd' || is_pointer(ty) { ret 8 }
         4
     }
 

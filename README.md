@@ -203,9 +203,9 @@ Generic function bodies are type-checked when specialized.
 The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
 [compiler written in Brief](compiler/), which is stage 1. Stage 1 currently
 accepts a parameterless `main(): int` and other top-level functions in the
-same source file. Functions take one group of by-value parameters and can be
-called before their definition, including in recursive and mutually recursive
-calls. Omitting the return type means `[]`.
+same source file. Functions take one group of parameters and can be called
+before their definition, including in recursive and mutually recursive calls.
+Omitting the return type means `[]`.
 
 Locals, parameters, and returns support `byt`, `sht`, `usht`, `int`, `uint`,
 `lng`, `ulng`, `flt`, `dbl`, `bln`, `chr`, and `[]`. Stage 1 supports assignment,
@@ -232,11 +232,20 @@ checked shifts. `@convert(Type, value)` supports numeric conversions and
 trap. Float-to-integer conversion truncates toward zero and traps on NaN,
 infinity, or a result outside the destination type's range.
 
+Use `ref name: Type = value` to refer to an existing scalar, a `ref` result,
+an explicit address, or `null`. Functions can take `ref` parameters and return
+`ref Type`. Reading or assigning through a reference accesses its pointee.
+Use `.adr` to get an address or rebind a reference. Addresses of the same type
+can be compared, and adding or subtracting an integer offset steps in units
+of the pointee type. `@cast(Type, address)` changes the pointee type;
+`@stack(Type, count)` allocates an uninitialized scalar buffer in the current
+function's stack frame and returns `null` for a zero count.
+
 Stage 1 also supports `@min` and `@max` for numeric types, `@size` and `@align`
-for scalar or unit types and unevaluated expressions, `@hash` for integers,
-`bln`, and `chr`, and `@trap()` to halt execution. It emits QBE IL to stdout.
-References, address builtins (`@cast` and `@stack`), generic functions, and
-modules are not yet implemented in stage 1.
+for scalar, unit, and `ref` types and unevaluated expressions, `@hash` for
+integers, `bln`, and `chr`, and `@trap()` to halt execution. It emits QBE IL to
+stdout. Aggregate types, generic functions, and modules are not yet implemented
+in stage 1.
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:

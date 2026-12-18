@@ -26,16 +26,25 @@ mod Backend {
                 ret write("    ret ") && emit_value(inst.left) && write("\n")
             }
             if inst.op == 'h' { ret write("    hlt\n") }
-            if inst.op == 's' {
-                ret write("    store") && write(storage(inst.ty)) && write(" ") && emit_value(inst.left)
-                    && write(", %l") && emit_number(inst.target) && write("\n")
+            if inst.op == 's' || inst.op == 'M' {
+                let prefix: bln = write("    store") && write(storage(inst.ty)) && write(" ") && emit_value(inst.left)
+                if !prefix || !write(", ") { ret false }
+                let addr: bln = if inst.op == 's' { write("%l") && emit_number(inst.target) } else { emit_value(inst.right) }
+                ret addr && write("\n")
             }
 
             let cmp: bln = Ops.is_equality(inst.op) || Ops.is_ordering(inst.op)
             let dst: Str = if cmp { "w" } else { base(inst.ty) }
             if !(write("    %t") && emit_number(index) && write(" =") && write(dst) && write(" ")) { ret false }
-            if inst.op == 'l' {
-                ret write(load_mnemonic(inst.ty)) && write(" %l") && emit_number(inst.target) && write("\n")
+            if inst.op == 'l' || inst.op == 'd' {
+                if !(write(load_mnemonic(inst.ty)) && write(" ")) { ret false }
+                let addr: bln = if inst.op == 'l' { write("%l") && emit_number(inst.target) } else { emit_value(inst.left) }
+                ret addr && write("\n")
+            }
+            if inst.op == 'a' { ret write("copy %l") && emit_number(inst.target) && write("\n") }
+            if inst.op == 'k' {
+                let op: Str = if Types.align(Types.pointee(inst.ty)) == 8 { "alloc8 " } else { "alloc4 " }
+                ret write(op) && emit_value(inst.left) && write("\n")
             }
             if inst.op == 'e' {
                 let ext: Str = if inst.ty == 'y' { "extub " } else { if inst.ty == 's' { "extsh " } else { "extuh " } }

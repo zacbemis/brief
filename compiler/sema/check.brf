@@ -19,6 +19,7 @@ mod Sema {
         symbols: Map(Str, ulng)
         calls: Vec(CallFrame)
         negations: Vec(ulng)
+        uses: Vec(chr)
         typed: Vec(Node)
         work: Vec(ulng)
         unevaluated: Vec(ulng)
@@ -32,14 +33,15 @@ mod Sema {
     priv fn check_function(source: Arr(byt), syntax: Ast.Function, functions: Vec(Ast.Function), symbols: Map(Str, ulng)): FunctionResult {
         let count: ulng = syntax.nodes.len()
         let state: Checker = Checker[
-            source, syntax, functions, symbols, Vec(CallFrame).new(), find_negations(syntax.nodes), Vec(Node).with_capacity(count),
+            source, syntax, functions, symbols, Vec(CallFrame).new(), find_negations(syntax.nodes),
+            reference_uses(source, syntax, functions, symbols), Vec(Node).with_capacity(count),
             Vec(ulng).new(), Vec(ulng).new(), Vec(chr).new(), Vec(ulng).new(), Vec(LoopFrame).new(), Scope.new(), Diag.none()
         ]
         state.scope.enter(true)
         check_parameters(state)
         for i: ulng in 0..count {
             if !state.error.message.is_empty() { break }
-            let typed: Node = check_node(state, i)
+            let typed: Node = in_reference_context(state, syntax.nodes.(i), check_node(state, i), state.uses.(i))
             if !state.error.message.is_empty() { break }
             state.typed.add(typed)
         }
@@ -52,8 +54,12 @@ mod Sema {
         for i > 0 && state.error.message.is_empty() {
             i -= 1
             resolve_numeric(state, i, '\0')
+            if state.typed.(i).ty == '0' && syntax.nodes.(i).kind == Kind.null_value() {
+                state.error = Diag.error(syntax.nodes.(i).span.start, "cannot infer type of `null`")
+            }
         }
         state.negations.free()
+        state.uses.free()
         state.work.free()
         state.unevaluated.free()
         state.loop_headers.free()
@@ -71,14 +77,10 @@ mod Sema {
         if node.kind == Kind.boolean() {
             ret Node['i', 'b', '\0', 0, 0, if node.op == 't' { 1 } else { 0 }]
         }
-        if node.kind == Kind.name() || node.kind == Kind.place() {
-            let name: Str = spelling(state.source, node.span)
-            let local: Scope.Local = state.scope.resolve(name)
-            if local.id == Scope.missing() {
-                state.error = Diag.named(node.span.start, "undefined variable", name, "")
-            }
-            ret Node[node.kind, local.ty, '\0', local.id, 0, 0]
-        }
+        let mode: chr = state.uses.(id)
+        if node.kind == Kind.name() { ret check_name(state, node, mode) }
+        if node.kind == Kind.address() { ret check_address(state, node, mode) }
+        if node.kind == Kind.null_value() { ret Node['i', if Types.is_ref(mode) { mode } else { '0' }, '\0', 0, 0, 0] }
         if node.kind == Kind.unary() {
             if node.op == '(' { ret alias(state, node.left) }
             if node.op == '!' { require_type(state, node.left, 'b') }
@@ -93,7 +95,7 @@ mod Sema {
         if node.kind == Kind.binary() { ret check_binary(state, node) }
         if node.kind == Kind.call_start() { ret check_call_start(state, node) }
         if node.kind == Kind.call_arg() { ret check_call_argument(state, node) }
-        if node.kind == Kind.call() { ret check_call_end(state, node) }
+        if node.kind == Kind.call() { ret check_call_end(state, node, mode) }
         if node.kind == Kind.builtin() { ret check_builtin(state, node) }
         if node.kind == Kind.type_operand() { ret check_type_operand(state, node) }
         if node.kind == Kind.layout_name() { ret check_layout_name(state, node) }
@@ -142,6 +144,11 @@ mod Sema {
         }
         if node.kind == Kind.assign() {
             let ty: chr = state.typed.(node.left).ty
+            if ty == 'n' { ret no_value('n') }
+            if Types.is_address(ty) && (node.op == '+' || node.op == '-') {
+                check_address_offset(state, node.right)
+                ret Node['=', 'u', node.op, node.left, node.right, 0]
+            }
             if node.op != '=' { require_numeric(state, node.left, node.op, false) }
             if Ops.is_shift(node.op) {
                 check_shift_count(state, node.right, node.op)
@@ -166,6 +173,11 @@ mod Sema {
 
     priv fn check_binary(ref state: Checker, node: Ast.Node): Node {
         let lhs: chr = state.typed.(node.left).ty
+        if Types.is_address(lhs) && (node.op == '+' || node.op == '-') {
+            check_address_offset(state, node.right)
+            let ty: chr = if state.typed.(node.right).ty == 'n' { 'n' } else { lhs }
+            ret Node['B', ty, node.op, node.left, node.right, 0]
+        }
         if Ops.is_shift(node.op) {
             // Only the left expression participates in the result's type inference.
             require_numeric(state, node.left, node.op, false)
@@ -191,8 +203,10 @@ mod Sema {
         }
 
         resolve_numeric(state, node.left, rhs)
+        if equality || ordering { resolve_null(state, node.left, rhs) }
         lhs = state.typed.(node.left).ty
         resolve_numeric(state, node.right, lhs)
+        if equality || ordering { resolve_null(state, node.right, lhs) }
         rhs = state.typed.(node.right).ty
         if equality {
             if (lhs == 'u' || rhs == 'u') && state.error.message.is_empty() {
@@ -200,7 +214,9 @@ mod Sema {
                 state.error = Diag.error(state.syntax.nodes.(operand).span.start, "cannot compare values of type `[]`")
             }
         } else if ordering {
-            require_numeric(state, if lhs == 'n' { node.right } else { node.left }, node.op, true)
+            let operand: ulng = if lhs == 'n' { node.right } else { node.left }
+            let ty: chr = state.typed.(operand).ty
+            if !Types.is_address(ty) && ty != '0' { require_numeric(state, operand, node.op, true) }
         } else {
             require_numeric(state, node.left, node.op, false)
             require_numeric(state, node.right, node.op, false)
@@ -232,6 +248,7 @@ mod Sema {
 
     priv fn require_type(ref state: Checker, id: ulng, expected: chr) {
         resolve_numeric(state, id, expected)
+        resolve_null(state, id, expected)
         let actual: chr = state.typed.(id).ty
         if state.error.message.is_empty() && actual != expected && actual != 'n' {
             state.error = Diag.type_mismatch(state.syntax.nodes.(id).span.start, expected, actual)

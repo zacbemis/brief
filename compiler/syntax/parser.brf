@@ -40,8 +40,9 @@ mod Syntax {
             if opens_scope { push(cursor, Ast.Node[open, Kind.enter_block(), '\0', 0, 0]) }
             let tail: ulng = Ast.absent()
             for cursor.error.message.is_empty() && cursor.lookahead.symbol != '}' && !at_eof(cursor) {
-                if cursor.lexer.matches(cursor.lookahead, "let") {
-                    binding(cursor, depth)
+                let reference: bln = cursor.lexer.matches(cursor.lookahead, "ref")
+                if reference || cursor.lexer.matches(cursor.lookahead, "let") {
+                    binding(cursor, depth, reference)
                 } else if cursor.lexer.matches(cursor.lookahead, "for") {
                     for_statement(cursor, depth)
                     boundary(cursor)
@@ -70,10 +71,6 @@ mod Syntax {
                             cursor.error = Diag.error(next.span.start, "invalid assignment target")
                             break
                         }
-                        if next.symbol == '=' {
-                            // A plain assignment resolves the target without reading it.
-                            cursor.nodes.(target).kind = Kind.place()
-                        }
                         advance(cursor)
                         let rhs: ulng = expression(cursor, 1, depth, false)
                         boundary(cursor)
@@ -95,7 +92,7 @@ mod Syntax {
             push(cursor, Ast.Node[Diag.Span[open.start, end], Kind.end_block(), '\0', tail, 0])
         }
 
-        priv fn binding(ref cursor: Cursor, depth: int) {
+        priv fn binding(ref cursor: Cursor, depth: int, reference: bln) {
             advance(cursor)
             let name: Lexer.Token = cursor.lookahead
             if !cursor.lexer.is_ident(name) {
@@ -105,7 +102,7 @@ mod Syntax {
             advance(cursor)
             expect(cursor, ":", "expected `:`")
             if !cursor.error.message.is_empty() { ret }
-            let ty: chr = type_annotation(cursor)
+            let ty: chr = annotated_type(cursor, reference)
             if !cursor.error.message.is_empty() { ret }
             expect(cursor, "=", "expected `=`")
             let value: ulng = expression(cursor, 1, depth, false)
@@ -133,11 +130,21 @@ mod Syntax {
             '\0'
         }
 
+        priv fn annotated_type(ref cursor: Cursor, reference: bln): chr {
+            let span: Diag.Span = cursor.lookahead.span
+            let ty: chr = type_annotation(cursor)
+            if !reference || !cursor.error.message.is_empty() { ret ty }
+            if ty == 'u' {
+                cursor.error = Diag.error(span.start, "cannot create reference to zero-sized type `[]`")
+            }
+            Types.reference(ty)
+        }
+
         priv fn place(ref cursor: Cursor, expression_id: ulng): ulng {
             let id: ulng = expression_id
             for {
                 let node: Ast.Node = cursor.nodes.(id)
-                if node.kind == Kind.name() { ret id }
+                if node.kind == Kind.name() || node.kind == Kind.call() || node.kind == Kind.address() { ret id }
                 if node.kind != Kind.unary() || node.op != '(' { ret Ast.absent() }
                 id = node.left
             }
@@ -149,7 +156,7 @@ mod Syntax {
                 cursor.error = Diag.error(cursor.lookahead.span.start, "expression nesting limit exceeded")
                 ret Ast.absent()
             }
-            let left: ulng = prefix(cursor, depth, grouped)
+            let left: ulng = postfix(cursor, prefix(cursor, depth, grouped))
             for cursor.error.message.is_empty() {
                 let token: Lexer.Token = cursor.lookahead
                 let op: chr = token.infix
@@ -167,6 +174,19 @@ mod Syntax {
                 left = push(cursor, Ast.Node[span, kind, op, left, right])
             }
             left
+        }
+
+        priv fn postfix(ref cursor: Cursor, base: ulng): ulng {
+            let id: ulng = base
+            for cursor.error.message.is_empty() && cursor.lexer.matches(cursor.lookahead, ".") {
+                advance(cursor)
+                let field: Lexer.Token = cursor.lookahead
+                expect(cursor, "adr", "only `.adr` field access is supported in stage 1")
+                if !cursor.error.message.is_empty() { ret Ast.absent() }
+                let span: Diag.Span = Diag.Span[cursor.nodes.(id).span.start, field.span.end]
+                id = push(cursor, Ast.Node[span, Kind.address(), '\0', id, field.span.start])
+            }
+            id
         }
 
         priv fn prefix(ref cursor: Cursor, depth: int, grouped: bln): ulng {
@@ -193,6 +213,10 @@ mod Syntax {
                 let value: chr = if cursor.lexer.matches(token, "true") { 't' } else { 'f' }
                 advance(cursor)
                 ret push(cursor, Ast.Node[token.span, Kind.boolean(), value, 0, 0])
+            }
+            if cursor.lexer.matches(token, "null") {
+                advance(cursor)
+                ret push(cursor, Ast.Node[token.span, Kind.null_value(), '\0', 0, 0])
             }
             if cursor.lexer.matches(token, "if") { ret if_expression(cursor, depth, grouped) }
             if token.symbol == '@' { ret builtin(cursor, depth) }

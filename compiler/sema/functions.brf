@@ -104,10 +104,23 @@ mod Sema {
         Node['P', expected, '\0', node.left, node.right, 0]
     }
 
-    priv fn check_call_end(ref state: Checker, node: Ast.Node): Node {
+    priv fn check_call_end(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
         let frame: CallFrame = state.calls.take()
-        let function: Ast.Function = state.functions.(frame.callee)
-        let ty: chr = if frame.diverges { 'n' } else { function.return_ty }
-        Node['C', ty, '\0', 0, node.right, frame.callee]
+        let abi_ty: chr = state.functions.(frame.callee).return_ty
+        let mode: chr = if use_mode == '\0' { node.op } else { use_mode }
+        let ty: chr = abi_ty
+        if frame.diverges {
+            ty = 'n'
+        } else if Types.is_ref(abi_ty) {
+            let inner: chr = Types.pointee(abi_ty)
+            if mode == 'a' { ty = Types.address(inner) }
+            else if mode == '\0' || mode == 'w' || mode == 'm' { ty = inner }
+        } else if mode == 'a' || mode == 'w' || mode == 'm' {
+            state.error = Diag.error(node.span.start, if mode == 'a' { "cannot take address of temporary value" }
+                else { "invalid assignment target" })
+        }
+        // The call always uses its declared ABI type, even when its result
+        // is dereferenced or used as an assignment place at this call site.
+        Node['C', ty, mode, @convert(ulng, @convert(uint, abi_ty)), node.right, frame.callee]
     }
 }

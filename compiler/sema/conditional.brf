@@ -35,15 +35,18 @@ mod Sema {
         let else_ty: chr = state.typed.(else_arm).ty
         if then_ty == 'n' {
             if Types.is_numeric(else_ty) { resolve_numeric(state, then_arm, else_ty) }
+            resolve_null(state, then_arm, else_ty)
             ret else_ty
         }
         if else_ty == 'n' {
             if Types.is_numeric(then_ty) { resolve_numeric(state, else_arm, then_ty) }
+            resolve_null(state, else_arm, then_ty)
             ret then_ty
         }
         // Two untyped arms can receive a hint from the enclosing expression.
         if then_ty == else_ty { ret then_ty }
         resolve_numeric(state, then_arm, else_ty)
+        resolve_null(state, then_arm, else_ty)
         then_ty = state.typed.(then_arm).ty
         require_type(state, else_arm, then_ty)
         then_ty

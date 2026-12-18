@@ -20,7 +20,9 @@ mod Syntax {
             if cursor.error.message.is_empty() && cursor.lookahead.symbol == ':' {
                 advance(cursor)
                 return_span = cursor.lookahead.span
-                return_ty = type_annotation(cursor)
+                let reference: bln = cursor.lexer.matches(cursor.lookahead, "ref")
+                if reference { advance(cursor) }
+                return_ty = annotated_type(cursor, reference)
             }
             // The semantic checker opens the body scope with the parameters in it.
             let body: ulng = block_contents(cursor, 0, false)
@@ -32,6 +34,8 @@ mod Syntax {
             expect(cursor, "(", "expected `(`")
             if cursor.lookahead.symbol != ')' {
                 for cursor.error.message.is_empty() {
+                    let reference: bln = cursor.lexer.matches(cursor.lookahead, "ref")
+                    if reference { advance(cursor) }
                     let name: Lexer.Token = cursor.lookahead
                     if !cursor.lexer.is_ident(name) {
                         cursor.error = Diag.error(name.span.start, "expected parameter name")
@@ -40,7 +44,7 @@ mod Syntax {
                     advance(cursor)
                     expect(cursor, ":", "expected `:`")
                     if !cursor.error.message.is_empty() { break }
-                    let ty: chr = type_annotation(cursor)
+                    let ty: chr = annotated_type(cursor, reference)
                     params.add(Ast.Param[name.span, ty])
                     if cursor.lookahead.symbol != ',' { break }
                     advance(cursor)
@@ -68,7 +72,12 @@ mod Syntax {
             let count: ulng = 0
             if cursor.lookahead.symbol != ')' {
                 for cursor.error.message.is_empty() {
-                    let arg: ulng = expression(cursor, 1, depth + 1, true)
+                    let arg: ulng = if !linked && cursor.lexer.matches(cursor.lookahead, "ref") {
+                        let span: Diag.Span = cursor.lookahead.span
+                        advance(cursor)
+                        let ty: chr = annotated_type(cursor, true)
+                        push(cursor, Ast.Node[span, Kind.type_operand(), ty, 0, 0])
+                    } else { expression(cursor, 1, depth + 1, true) }
                     if !cursor.error.message.is_empty() { break }
                     if count == 0 { first = arg }
                     last = if linked {

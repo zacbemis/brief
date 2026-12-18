@@ -2,7 +2,7 @@ use std.Vec
 use Syntax.Ast
 
 mod Ir {
-    priv fn lower_call(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
+    priv fn lower_call(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node): Value {
         let first: ulng = state.arguments.len()
         let current: ulng = node.right
         // Argument expressions were already lowered in source order. Only the
@@ -20,12 +20,17 @@ mod Ir {
         }
         let call: ulng = state.calls.len()
         state.calls.add(Call[node.value, first, count])
-        let inst: Inst = Inst['C', node.ty, constant(0), constant(0), call, 0]
-        if Types.size(node.ty) == 0 {
+        let abi_ty: chr = @convert(chr, @convert(uint, node.left))
+        let inst: Inst = Inst['C', abi_ty, constant(0), constant(0), call, 0]
+        if Types.size(abi_ty) == 0 {
             state.instructions.add(inst)
             ret constant(0)
         }
         let value: Value = emit_temp(state, inst)
-        normalize(state, node.ty, value)
+        if Types.is_ref(abi_ty) {
+            if node.op == 'w' || node.op == 'm' { ret indirect_place(state, id, node, value) }
+            if node.op == '\0' { ret load_address(state, node.ty, value) }
+        }
+        normalize(state, abi_ty, value)
     }
 }

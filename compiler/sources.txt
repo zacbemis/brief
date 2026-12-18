@@ -15,11 +15,13 @@ sema/scope.brf
 sema/literals.brf
 sema/check.brf
 sema/functions.brf
+sema/references.brf
 sema/builtins.brf
 sema/conditional.brf
 sema/loops.brf
 ir/lower.brf
 ir/calls.brf
+ir/references.brf
 ir/conversions.brf
 ir/hash.brf
 ir/conditional.brf

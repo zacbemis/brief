@@ -1,0 +1,66 @@
+mod Ir {
+    priv fn local_address(ref state: Lowerer, local: ulng): Value {
+        emit_temp(state, Inst['a', 'L', constant(0), constant(0), local, 0])
+    }
+
+    priv fn load_address(ref state: Lowerer, ty: chr, address: Value): Value {
+        emit_temp(state, Inst['d', ty, address, constant(0), 0, 0])
+    }
+
+    priv fn store_address(ref state: Lowerer, ty: chr, address: Value, value: Value) {
+        state.instructions.add(Inst['M', ty, value, address, 0, 0])
+    }
+
+    priv fn indirect_place(ref state: Lowerer, id: ulng, node: Sema.Node, address: Value): Value {
+        // Capture the address before the RHS. It may rebind this very reference.
+        state.places.add(id, address)
+        if node.op == 'm' { ret load_address(state, node.ty, address) }
+        constant(0)
+    }
+
+    priv fn offset_address(ref state: Lowerer, op: chr, ty: chr, offset_ty: chr, base: Value, offset: Value): Value {
+        // Loads and arithmetic have already normalized narrow values to words.
+        // Widen signed and unsigned words differently; either 64-bit type
+        // already has the bits needed for scaling in the address class.
+        let wide: Value = if Types.size(offset_ty) == 8 { offset } else { convert_scalar(state, offset_ty, 'l', offset) }
+        let stride: ulng = Types.size(Types.pointee(ty))
+        let bytes: Value = if stride == 1 { wide } else { binary(state, '*', 'L', wide, constant(stride)) }
+        binary(state, op, ty, base, bytes)
+    }
+
+    priv fn stack_buffer(ref state: Lowerer, ty: chr, count: Value): Value {
+        let size: ulng = Types.size(Types.pointee(ty))
+        // Stage 0's bound accounts for QBE's stack adjustment and alignment.
+        let limit: ulng = 2147483631 / size
+        if !count.is_temp {
+            if count.constant == 0 { ret constant(0) }
+            if count.constant > limit {
+                emit_halt(state)
+                ret constant(0)
+            }
+            ret emit_temp(state, Inst['k', ty, constant(count.constant * size), constant(0), 0, 0])
+        }
+
+        let ok: Value = binary(state, Ops.le(), 'L', count, constant(limit))
+        guard_trap(state, ok, false)
+        let slot: ulng = state.locals.len()
+        state.locals.add(ty)
+        store(state, slot, constant(0))
+        let alloc: ulng = new_label(state)
+        let join: ulng = new_label(state)
+        let empty: Value = binary(state, Ops.eq(), 'L', count, constant(0))
+        branch(state, empty, join, alloc)
+        start_block(state, alloc)
+        let bytes: Value = if size == 1 { count } else { binary(state, '*', 'L', count, constant(size)) }
+        store(state, slot, emit_temp(state, Inst['k', ty, bytes, constant(0), 0, 0]))
+        jump(state, join)
+        start_block(state, join)
+        load(state, slot)
+    }
+
+    priv fn lower_place(ref state: Lowerer, id: ulng, node: Sema.Node): Value {
+        if node.value != 0 { ret indirect_place(state, id, node, load(state, node.left)) }
+        if node.op == 'm' { ret load(state, node.left) }
+        constant(0)
+    }
+}

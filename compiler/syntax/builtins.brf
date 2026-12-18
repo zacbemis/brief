@@ -16,10 +16,7 @@ mod Syntax {
             let text: Str = cursor.lexer.text(name)
             let op: chr = builtin_op(text)
             if op == '\0' {
-                let message: Str = if text == "cast" || text == "stack" {
-                    "stage 1 does not support address builtin"
-                } else { "unknown compiler builtin" }
-                cursor.error = Diag.named(name.span.start, message, text, "")
+                cursor.error = Diag.named(name.span.start, "unknown compiler builtin", text, "")
                 ret Ast.absent()
             }
             advance(cursor)
@@ -29,7 +26,8 @@ mod Syntax {
             } else { Ast.absent() }
             let args: Arguments = arguments(cursor, depth, false)
             if !cursor.error.message.is_empty() { ret Ast.absent() }
-            let arity: ulng = if op == 'c' { 2 } else { if op == 't' { 0 } else { 1 } }
+            let two: bln = op == 'c' || op == 'p' || op == 'k'
+            let arity: ulng = if two { 2 } else { if op == 't' { 0 } else { 1 } }
             if arity != args.count {
                 let suffix: Str = if arity == 2 { " expects 2 arguments" }
                     else { if arity == 0 { " expects 0 arguments" } else { " expects 1 argument" } }
@@ -37,15 +35,17 @@ mod Syntax {
                 ret Ast.absent()
             }
             let target: ulng = Ast.absent()
-            if op == 'c' || op == '<' || op == '>' {
+            if two || op == '<' || op == '>' {
                 target = args.first
                 let operand: Ast.Node = cursor.nodes.(target)
-                if operand.kind != Kind.name() && operand.kind != Kind.unit() {
-                    cursor.error = Diag.error(operand.span.start, "expected type")
-                    ret Ast.absent()
+                if operand.kind != Kind.type_operand() {
+                    if operand.kind != Kind.name() && operand.kind != Kind.unit() {
+                        cursor.error = Diag.error(operand.span.start, "expected type")
+                        ret Ast.absent()
+                    }
+                    cursor.nodes.(target).kind = Kind.type_operand()
+                    cursor.nodes.(target).op = if operand.kind == Kind.unit() { 'u' } else { '\0' }
                 }
-                cursor.nodes.(target).kind = Kind.type_operand()
-                cursor.nodes.(target).op = if operand.kind == Kind.unit() { 'u' } else { '\0' }
             } else if layout && cursor.nodes.(args.first).kind == Kind.name() {
                 // A bare name in a layout query can name either a local or a type.
                 cursor.nodes.(args.first).kind = Kind.layout_name()
@@ -57,6 +57,8 @@ mod Syntax {
 
         priv fn builtin_op(name: Str): chr {
             if name == "convert" { ret 'c' }
+            if name == "cast" { ret 'p' }
+            if name == "stack" { ret 'k' }
             if name == "size" { ret 's' }
             if name == "align" { ret 'a' }
             if name == "min" { ret '<' }

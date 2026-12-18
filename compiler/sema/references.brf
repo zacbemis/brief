@@ -1,0 +1,188 @@
+use std.Arr
+use std.Map
+use std.Str
+use std.Vec
+use Syntax.Ast
+use Syntax.Ast.Kind
+
+mod Sema {
+    // The AST is in evaluation order, so consumers follow their operands.
+    // Walk backwards to tell a name or call whether to produce a scalar, an
+    // address/reference, or an assignment place before checking it forwards.
+    // A reference type in this table is a contextual hint, not a conversion.
+    // Otherwise: a = take address, s = rebindable slot, w = write-only
+    // destination, m = read/modify/write destination, zero = ordinary value.
+    priv fn reference_uses(source: Arr(byt), syntax: Ast.Function, functions: Vec(Ast.Function), symbols: Map(Str, ulng)): Vec(chr) {
+        let uses: Vec(chr) = Vec(chr).with_capacity(syntax.nodes.len())
+        for 0..syntax.nodes.len() { uses.add('\0') }
+        let i: ulng = uses.len()
+        if Types.is_ref(syntax.return_ty) { uses.(syntax.body) = syntax.return_ty }
+        for i > 0 {
+            i -= 1
+            let node: Ast.Node = syntax.nodes.(i)
+            let mode: chr = uses.(i)
+            if node.kind == Kind.binding() && Types.is_ref(node.op) {
+                uses.(node.left) = node.op
+            } else if node.kind == Kind.return_stmt() && Types.is_ref(syntax.return_ty) && node.left != Ast.absent() {
+                uses.(node.left) = syntax.return_ty
+            } else if node.kind == Kind.call() {
+                let start: Ast.Node = syntax.nodes.(node.left)
+                let name: Str = spelling(source, start.span)
+                // Ordinary call checking still handles shadowing and invalid calls.
+                if symbols.has(name) {
+                    let params: Vec(Ast.Param) = functions.(symbols.(name)).params
+                    if params.len() == start.left {
+                        let arg: ulng = node.right
+                        let p: ulng = params.len()
+                        for p > 0 {
+                            p -= 1
+                            let marker: Ast.Node = syntax.nodes.(arg)
+                            if Types.is_ref(params.(p).ty) { uses.(marker.left) = params.(p).ty }
+                            arg = marker.right
+                        }
+                    }
+                }
+            } else if node.kind == Kind.assign() {
+                uses.(node.left) = if node.op == '=' { 'w' } else { 'm' }
+            } else if node.kind == Kind.address() {
+                uses.(ungroup(syntax.nodes, node.left)) = if mode == 'w' || mode == 'm' { 's' } else { 'a' }
+            } else if Types.is_ref(mode) {
+                if node.kind == Kind.end_block() || (node.kind == Kind.unary() && node.op == '(') {
+                    if node.left != Ast.absent() { uses.(node.left) = mode }
+                } else if node.kind == Kind.conditional() && node.op == 'v' {
+                    uses.(syntax.nodes.(node.left).left) = mode
+                    uses.(node.right) = mode
+                }
+            }
+        }
+        uses
+    }
+
+    priv fn ungroup(nodes: Vec(Ast.Node), root: ulng): ulng {
+        let id: ulng = root
+        for nodes.(id).kind == Kind.unary() && nodes.(id).op == '(' { id = nodes.(id).left }
+        id
+    }
+
+    priv fn check_name(ref state: Checker, node: Ast.Node, mode: chr): Node {
+        let name: Str = spelling(state.source, node.span)
+        let local: Scope.Local = state.scope.resolve(name)
+        let reference: bln = Types.is_ref(local.ty)
+        let inner: chr = if reference { Types.pointee(local.ty) } else { local.ty }
+        if local.id == Scope.missing() {
+            state.error = Diag.named(node.span.start, "undefined variable", name, "")
+            ret no_value('u')
+        }
+        if mode == 's' { ret Node['S', local.ty, '\0', local.id, 0, 0] }
+        if mode == 'w' || mode == 'm' {
+            ret Node['p', inner, mode, local.id, 0, if reference { 1 } else { 0 }]
+        }
+        if mode == 'a' || Types.is_ref(mode) {
+            if inner == 'u' {
+                state.error = Diag.error(node.span.start, if mode == 'a' { "cannot take address of zero-sized type `[]`" }
+                    else { "cannot create reference to zero-sized type `[]`" })
+                ret no_value('u')
+            }
+            let ty: chr = if mode == 'a' { Types.address(inner) } else { Types.reference(inner) }
+            ret Node[if reference { 'n' } else { 'A' }, ty, '\0', local.id, 0, 0]
+        }
+        if reference && node.op != 'd' { ret Node['D', inner, '\0', local.id, 0, 0] }
+        Node['n', local.ty, '\0', local.id, 0, 0]
+    }
+
+    priv fn check_address(ref state: Checker, node: Ast.Node, mode: chr): Node {
+        let base: ulng = ungroup(state.syntax.nodes, node.left)
+        let operand: Node = state.typed.(base)
+        let kind: chr = state.syntax.nodes.(base).kind
+        if mode == 'w' || mode == 'm' {
+            if operand.kind == 'S' && Types.is_ref(operand.ty) {
+                ret Node['p', Types.address(Types.pointee(operand.ty)), mode, operand.left, 0, 0]
+            }
+            if operand.ty == 'n' { ret alias(state, base) }
+            if kind == Kind.name() {
+                let name: Str = spelling(state.source, state.syntax.nodes.(base).span)
+                state.error = Diag.named(node.right, "cannot assign to address of non-reference", name, "")
+            } else {
+                state.error = Diag.error(node.right, if kind == Kind.call() { "cannot rebind temporary reference" }
+                    else { "invalid assignment target" })
+            }
+            ret no_value('u')
+        }
+        if operand.ty == 'n' || kind == Kind.name() || kind == Kind.call() { ret alias(state, base) }
+        state.error = Diag.error(node.right, if Types.is_address(operand.ty) { "cannot access `.adr` on an address" }
+            else { "cannot take address of temporary value" })
+        no_value('u')
+    }
+
+    priv fn in_reference_context(ref state: Checker, syntax: Ast.Node, node: Node, expected: chr): Node {
+        if !Types.is_ref(expected) || !state.error.message.is_empty() || node.ty == 'n' || Types.is_ref(node.ty) { ret node }
+        if Types.is_address(node.ty) {
+            node.ty = Types.reference(Types.pointee(node.ty))
+        } else if syntax.kind != Kind.end_block() && syntax.kind != Kind.conditional()
+            && !(syntax.kind == Kind.unary() && syntax.op == '(') {
+            state.error = Diag.error(syntax.span.start, "cannot create reference to temporary value")
+        }
+        node
+    }
+
+    priv fn check_address_offset(ref state: Checker, id: ulng) {
+        resolve_numeric(state, id, 'l')
+        let ty: chr = state.typed.(id).ty
+        if state.error.message.is_empty() && ty != 'n' && !Types.is_int(ty) {
+            state.error = Diag.named(state.syntax.nodes.(id).span.start,
+                "address arithmetic requires integer offset, found", Types.name(ty), "")
+        }
+    }
+
+    priv fn check_address_builtin(ref state: Checker, node: Ast.Node): Node {
+        let elem: chr = state.typed.(node.right).ty
+        let stack: bln = node.op == 'k'
+        if elem == 'u' || Types.is_ref(elem) {
+            let message: Str = if stack {
+                if elem == 'u' { "cannot stack-allocate zero-sized type" } else { "cannot stack-allocate reference type" }
+            } else {
+                if elem == 'u' { "cannot cast address to zero-sized type" } else { "cannot cast address to reference type" }
+            }
+            state.error = Diag.named(state.syntax.nodes.(node.right).span.start, message, Types.name(elem), "")
+            ret no_value('u')
+        }
+        let dst: chr = Types.address(elem)
+        let operand: Ast.Node = state.syntax.nodes.(node.left)
+        if operand.kind == Kind.type_operand() {
+            state.error = Diag.error(operand.span.start, if stack { "expected count expression, found reference type" }
+                else { "expected address expression, found reference type" })
+            ret no_value(dst)
+        }
+        if stack {
+            require_type(state, node.left, 'L')
+            if state.typed.(node.left).ty == 'n' { ret alias(state, node.left) }
+            ret Node['k', dst, '\0', node.left, 0, 0]
+        }
+        resolve_null(state, node.left, dst)
+        resolve_numeric(state, node.left, '\0')
+        let src: chr = state.typed.(node.left).ty
+        if src == 'n' { ret alias(state, node.left) }
+        if !Types.is_address(src) && state.error.message.is_empty() {
+            state.error = Diag.named(operand.span.start, "`@cast` requires an address, found", Types.name(src), "")
+        }
+        Node['a', dst, '\0', node.left, 0, 0]
+    }
+
+    // Null has no concrete ABI type until it meets an address (comparison,
+    // arm join, rebinding, or cast). Grouping and control flow relay that hint.
+    priv fn resolve_null(ref state: Checker, root: ulng, hint: chr) {
+        if !Types.is_address(hint) || !state.error.message.is_empty() { ret }
+        state.work.clear()
+        state.work.add(root)
+        for !state.work.is_empty() {
+            let id: ulng = state.work.take()
+            let node: Node = state.typed.(id)
+            if node.ty != '0' && node.ty != 'n' { cont }
+            if node.kind == 'a' || (node.kind == 'I' && node.op == 'v') {
+                state.work.add(node.left)
+                if node.kind == 'I' { state.work.add(node.right) }
+            }
+            if node.ty == '0' { state.typed.(id).ty = hint }
+        }
+    }
+}

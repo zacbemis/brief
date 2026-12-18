@@ -1,3 +1,4 @@
+use std.Map
 use std.Vec
 
 mod Ir {
@@ -15,6 +16,7 @@ mod Ir {
     priv type LogicalFrame [entered: bln, slot: ulng, join: ulng]
     priv type Lowerer [
         values: Vec(Value)
+        places: Map(ulng, Value)
         instructions: Vec(Inst)
         logical: Vec(LogicalFrame)
         conditionals: Vec(IfFrame)
@@ -49,7 +51,7 @@ mod Ir {
     priv fn lower_function(function: Sema.TypedFunction): Function {
         let count: ulng = function.nodes.len()
         let state: Lowerer = Lowerer[
-            Vec(Value).with_capacity(count), Vec(Inst).new(), Vec(LogicalFrame).new(), Vec(IfFrame).new(),
+            Vec(Value).with_capacity(count), Map(ulng, Value).new(), Vec(Inst).new(), Vec(LogicalFrame).new(), Vec(IfFrame).new(),
             Vec(ulng).new(), Vec(LoopFrame).new(), function.locals.clone(), Vec(Call).new(), Vec(Argument).new(),
             function.return_ty, 0, true
         ]
@@ -61,10 +63,11 @@ mod Ir {
             }
             let node: Sema.Node = function.nodes.(i)
             if node.kind == 'U' { resume = node.left }
-            state.values.add(lower_node(state, function.nodes, node))
+            state.values.add(lower_node(state, function.nodes, i, node))
         }
         if state.open { emit_return(state, state.values.(function.body)) }
         state.values.free()
+        state.places.free()
         state.logical.free()
         state.conditionals.free()
         state.loop_headers.free()
@@ -72,7 +75,7 @@ mod Ir {
         Function[state.instructions, state.locals, state.calls, state.arguments, function.param_count, function.return_ty]
     }
 
-    priv fn lower_node(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
+    priv fn lower_node(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node): Value {
         if node.kind == '?' {
             begin_rhs(state, node)
             ret constant(0)
@@ -105,7 +108,11 @@ mod Ir {
             ret constant(0)
         }
 
-        if node.kind == 'C' { ret lower_call(state, nodes, node) }
+        if node.kind == 'C' { ret lower_call(state, nodes, id, node) }
+        if node.kind == 'p' { ret lower_place(state, id, node) }
+        if node.kind == 'A' { ret local_address(state, node.left) }
+        if node.kind == 'k' { ret stack_buffer(state, node.ty, state.values.(node.left)) }
+        if node.kind == 'D' { ret load_address(state, node.ty, load(state, node.left)) }
         if node.kind == 'v' { ret lower_conversion(state, nodes.(node.left).ty, node.ty, state.values.(node.left)) }
         if node.kind == 'm' { ret lower_hash(state, nodes.(node.left).ty, state.values.(node.left)) }
         if node.kind == '!' { emit_halt(state) }
@@ -119,7 +126,7 @@ mod Ir {
             let value: Value = emit_temp(state, Inst['N', node.ty, operand, constant(0), 0, 0])
             ret normalize(state, node.ty, value)
         }
-        if node.kind == 'b' {
+        if node.kind == 'b' || node.kind == 'B' {
             ret lower_binary(state, node.op, nodes.(node.left).ty, nodes.(node.right).ty,
                 state.values.(node.left), state.values.(node.right))
         }
@@ -132,7 +139,10 @@ mod Ir {
                 // The target's load preceded the RHS, which can mutate that slot.
                 rhs = lower_binary(state, node.op, target.ty, nodes.(node.right).ty, state.values.(node.left), rhs)
             }
-            if state.open { store(state, target.left, rhs) }
+            if state.open {
+                if target.kind == 'p' && target.value == 0 { store(state, target.left, rhs) }
+                else { store_address(state, target.ty, state.places.(node.left), rhs) }
+            }
         } else if node.kind == 'r' {
             let value: Value = if state.return_ty == 'u' { constant(0) } else { state.values.(node.left) }
             emit_return(state, value)
@@ -224,6 +234,7 @@ mod Ir {
     }
 
     priv fn lower_binary(ref state: Lowerer, op: chr, ty: chr, rhs_ty: chr, left: Value, right: Value): Value {
+        if Types.is_address(ty) && (op == '+' || op == '-') { ret offset_address(state, op, ty, rhs_ty, left, right) }
         if !Ops.is_shift(op) { ret binary(state, op, ty, left, right) }
         let width: ulng = Types.size(ty) * 8
         let count: Value = right
