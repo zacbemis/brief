@@ -64,8 +64,7 @@ mod Sema {
     priv fn projection_origin(ref state: Checker, id: ulng): chr {
         let node: Node = state.typed.(id)
         if node.op != 'f' { ret '\0' }
-        if node.kind == 'A' || node.kind == 'n' ||
-            (node.kind == 'C' && Types.is_ref(@convert(chr, @convert(uint, node.left)))) { ret 'm' }
+        if node.kind == 'A' || node.kind == 'n' || is_reference_result(node) { ret 'm' }
         if node.kind == 'g' {
             if (node.value & 2) != 0 { ret 'c' }
             if (node.value & 4) != 0 { ret 'm' }
@@ -74,7 +73,11 @@ mod Sema {
     }
 
     priv fn check_field(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
-        let base: ulng = ungroup(state.syntax.nodes, node.left)
+        let named: bln = node.op == 'n' || node.op == 'd'
+        let mode: chr = if use_mode == '\0' && (node.op == 'j' || node.op == 'd') { 'd' } else { use_mode }
+        if !named && state.typed.(node.left).kind == 'V' { ret check_positional_index(state, node, mode) }
+        let receiver: ulng = if named { node.left } else { state.syntax.nodes.(node.left).left }
+        let base: ulng = ungroup(state.syntax.nodes, receiver)
         let operand: Node = state.typed.(base)
         if operand.kind == 'M' { ret check_namespace_member(state, node, use_mode) }
         let base_ty: chr = operand.ty
@@ -84,7 +87,6 @@ mod Sema {
             ret no_value('u')
         }
         let record: Types.Record = state.declarations.types.record(base_ty)
-        let named: bln = node.op == 'n' || node.op == 'd'
         let index: ulng = node.right
         if named {
             let name: Str = spelling(state.source, Diag.Span[node.right, node.span.end])
@@ -113,7 +115,6 @@ mod Sema {
         let reference: bln = Types.is_ref(field.ty)
         let inner: chr = if reference { Types.pointee(field.ty) } else { field.ty }
         let origin: chr = projection_origin(state, base)
-        let mode: chr = if use_mode == '\0' && (node.op == 'j' || node.op == 'd') { 'd' } else { use_mode }
         let borrowing: bln = mode == 'a' || Types.is_ref(mode)
         let slot: bln = mode == 's'
         let assigning: bln = slot || mode == 'w' || mode == 'm'

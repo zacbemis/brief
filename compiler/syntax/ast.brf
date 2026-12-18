@@ -30,6 +30,8 @@ mod Syntax {
             fn name(): chr { 'n' }
             fn address(): chr { '.' }
             fn field(): chr { 'D' }
+            fn index_start(): chr { 'N' }
+            fn index(): chr { 'x' }
             fn record_start(): chr { 'V' }
             fn record_arg(): chr { 'W' }
             fn record(): chr { 'X' }
@@ -48,7 +50,9 @@ mod Syntax {
         // Operands and block tails refer back to earlier nodes in the same arena.
         // A name's span is its spelling; a binding uses its left operand for the
         // initializer. Assignments use left for the ungrouped target and right
-        // for the RHS. Field and address nodes use left for their base.
+        // for the RHS. Named field and address nodes use left for their base.
+        // An index begins with its receiver, before any key expression. A
+        // positional field also has this marker in case it dispatches @Index.
         // Record constructors have the same argument links as calls.
         // Short-circuit expressions bracket their RHS with logical_rhs and logical.
         // An if_then points to the condition and final conditional node. The

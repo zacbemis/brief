@@ -59,8 +59,7 @@ mod Sema {
         } else {
             // A projection may have an address even when it is a field of a
             // temporary record and is therefore not a mutable place.
-            read = operand.op == 'f' && (operand.kind == 'g' || operand.kind == 'A' || operand.kind == 'n' ||
-                (operand.kind == 'C' && Types.is_ref(@convert(chr, @convert(uint, operand.left)))))
+            read = operand.op == 'f' && (operand.kind == 'g' || operand.kind == 'A' || operand.kind == 'n' || is_reference_result(operand))
         }
         if actual != expected { state.error = Diag.type_mismatch(span.start, expected, actual) }
         // Lowered before the explicit arguments, so a by-value record is

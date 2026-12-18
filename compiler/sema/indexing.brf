@@ -1,0 +1,63 @@
+use Syntax.Ast
+
+mod Sema {
+    priv fn check_index_start(ref state: Checker, id: ulng, node: Ast.Node): Node {
+        let base: ulng = ungroup(state.syntax.nodes, node.left)
+        let operand: Node = state.typed.(base)
+        let ty: chr = operand.ty
+        let positional: bln = node.op == 'p'
+        if ty == 'n' {
+            if !positional {
+                for i: ulng in (id + 1)..node.right { state.uses.(i) = 'x' }
+            }
+            ret no_value('n')
+        }
+        if positional && Types.is_record(ty) {
+            let record: Types.Record = state.declarations.types.record(ty)
+            if node.right < record.fields.len() && record.fields.(node.right).name.is_empty() {
+                // .0 is a real unnamed field when one exists, even on a type
+                // with an index contract. .(0) always invokes the contract.
+                ret no_value('u')
+            }
+        }
+        let owner: chr = if !positional && Types.is_address(ty) { Types.pointee(ty) } else { ty }
+        let implementation: ContractImpl = lookup_contract(state, owner, 'i')
+        if !state.error.message.is_empty() { ret no_value('u') }
+        if implementation.callee == Ast.absent() {
+            if !positional {
+                state.error = Diag.typed(state.syntax.nodes.(base).span.start, "type", ty, " does not implement `@Index`")
+            }
+            ret no_value('u')
+        }
+        let expected: chr = state.declarations.functions.entries.(implementation.callee).signature.params.(0)
+        let capture: Node = if Types.is_address(ty) && Types.pointee(ty) == expected {
+            Node['V', expected, 'r', base, 0, 0]
+        } else { capture_receiver(state, base, expected) }
+        capture.right = @convert(ulng, @convert(uint, implementation.key))
+        capture.value = implementation.callee
+        capture
+    }
+
+    priv fn check_index_end(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
+        let capture: Node = state.typed.(node.left)
+        if capture.ty == 'n' { ret no_value('n') }
+        let key: chr = @convert(chr, @convert(uint, capture.right))
+        require_type(state, node.right, key)
+        let mode: chr = if use_mode == '\0' { node.op } else { use_mode }
+        let abi: chr = state.declarations.functions.entries.(capture.value).signature.return_ty
+        let ty: chr = if state.typed.(node.right).ty == 'n' { 'n' } else { call_result_type(state, abi, mode, node.span.start) }
+        Node['x', ty, mode, node.left, node.right, @convert(ulng, @convert(uint, abi))]
+    }
+
+    priv fn check_positional_index(ref state: Checker, node: Ast.Node, mode: chr): Node {
+        let capture: Node = state.typed.(node.left)
+        let key: chr = @convert(chr, @convert(uint, capture.right))
+        if !Types.is_int(key) { state.error = Diag.type_mismatch(node.span.start, key, 'i') }
+        else if node.right > Types.int_limit(key, false) {
+            state.error = Diag.typed(node.span.start, "integer literal does not fit in", key, "")
+        }
+        let abi: chr = state.declarations.functions.entries.(capture.value).signature.return_ty
+        let ty: chr = call_result_type(state, abi, mode, node.span.start)
+        Node['y', ty, mode, node.left, node.right, @convert(ulng, @convert(uint, abi))]
+    }
+}

@@ -146,7 +146,7 @@ mod Syntax {
             let id: ulng = expression_id
             for {
                 let node: Ast.Node = cursor.nodes.(id)
-                if node.kind == Kind.name() || node.kind == Kind.call() || node.kind == Kind.address() || node.kind == Kind.field() { ret id }
+                if node.kind == Kind.name() || node.kind == Kind.call() || node.kind == Kind.address() || node.kind == Kind.field() || node.kind == Kind.index() { ret id }
                 if node.kind != Kind.unary() || node.op != '(' { ret Ast.absent() }
                 id = node.left
             }
@@ -183,6 +183,10 @@ mod Syntax {
             for cursor.error.message.is_empty() && cursor.lexer.matches(cursor.lookahead, ".") {
                 advance(cursor)
                 let member: Lexer.Token = cursor.lookahead
+                if member.symbol == '(' {
+                    id = index_expression(cursor, id, depth)
+                    cont
+                }
                 let trial: Lexer = cursor.lexer
                 let next: Lexer.Token = trial.next()
                 if cursor.lexer.is_ident(member) && next.symbol == '(' && (grouped || !next.newline_before) {
@@ -193,6 +197,19 @@ mod Syntax {
                 } else { id = field_access(cursor, id) }
             }
             id
+        }
+
+        priv fn index_expression(ref cursor: Cursor, base: ulng, depth: int): ulng {
+            let open: Lexer.Token = cursor.lookahead
+            let start: ulng = push(cursor, Ast.Node[open.span, Kind.index_start(), 'e', base, 0])
+            advance(cursor)
+            let key: ulng = expression(cursor, 1, depth + 1, true)
+            let end: ulng = cursor.lookahead.span.end
+            expect(cursor, ")", "expected `)` after index")
+            if !cursor.error.message.is_empty() { ret Ast.absent() }
+            let index: ulng = push(cursor, Ast.Node[Diag.Span[cursor.nodes.(base).span.start, end], Kind.index(), '\0', start, key])
+            cursor.nodes.(start).right = index
+            index
         }
 
         priv fn prefix(ref cursor: Cursor, depth: int, grouped: bln): ulng {

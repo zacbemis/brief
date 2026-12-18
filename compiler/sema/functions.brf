@@ -168,19 +168,26 @@ mod Sema {
         if frame.callee == Ast.absent() { ret if frame.diverges { no_value('n') } else { namespace_value() } }
         let abi_ty: chr = state.declarations.functions.entries.(frame.callee).signature.return_ty
         let mode: chr = if use_mode == '\0' { node.op } else { use_mode }
-        let ty: chr = abi_ty
-        if frame.diverges {
-            ty = 'n'
-        } else if Types.is_ref(abi_ty) {
-            let inner: chr = Types.pointee(abi_ty)
-            if mode == 'a' { ty = Types.address(inner) }
-            else if mode == '\0' || mode == 'f' || mode == 'w' || mode == 'm' { ty = inner }
-        } else if mode == 'a' || mode == 'w' || mode == 'm' {
-            state.error = Diag.error(node.span.start, if mode == 'a' { "cannot take address of temporary value" }
-                else { "invalid assignment target" })
-        }
+        let ty: chr = if frame.diverges { 'n' } else { call_result_type(state, abi_ty, mode, node.span.start) }
         // The call always uses its declared ABI type, even when its result
         // is dereferenced or used as an assignment place at this call site.
         Node['C', ty, mode, @convert(ulng, @convert(uint, abi_ty)), node.right, frame.callee]
+    }
+
+    priv fn call_result_type(ref state: Checker, abi_ty: chr, mode: chr, offset: ulng): chr {
+        if Types.is_ref(abi_ty) {
+            let inner: chr = Types.pointee(abi_ty)
+            if mode == 'a' { ret Types.address(inner) }
+            if mode == '\0' || mode == 'f' || mode == 'w' || mode == 'm' { ret inner }
+        } else if mode == 'a' || mode == 'w' || mode == 'm' {
+            state.error = Diag.error(offset, if mode == 'a' { "cannot take address of temporary value" } else { "invalid assignment target" })
+        }
+        abi_ty
+    }
+
+    priv fn is_reference_result(node: Node): bln {
+        if node.kind == 'C' { ret Types.is_ref(@convert(chr, @convert(uint, node.left))) }
+        if node.kind == 'x' || node.kind == 'y' { ret Types.is_ref(@convert(chr, @convert(uint, node.value))) }
+        false
     }
 }

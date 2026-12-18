@@ -99,6 +99,8 @@ mod Sema {
         if node.kind == Kind.name() { ret check_name(state, node, mode) }
         if node.kind == Kind.address() { ret check_address(state, node, mode) }
         if node.kind == Kind.field() { ret check_field(state, node, mode) }
+        if node.kind == Kind.index_start() { ret check_index_start(state, id, node) }
+        if node.kind == Kind.index() { ret check_index_end(state, node, mode) }
         if node.kind == Kind.record_start() { ret check_record_start(state, node) }
         if node.kind == Kind.record_arg() { ret check_record_argument(state, node) }
         if node.kind == Kind.record() { ret check_record_end(state, node) }

@@ -26,6 +26,7 @@ sema/literals.brf
 sema/check.brf
 sema/functions.brf
 sema/pipes.brf
+sema/indexing.brf
 sema/function_table.brf
 sema/generics.brf
 sema/externs.brf

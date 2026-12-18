@@ -275,9 +275,11 @@ that link to the same C symbol must have matching signatures.
 
 Modules can implement `@Eq`, `@Ord`, and `@Hash` on their same-named record.
 Stage 1 uses those contracts for comparisons, `@hash`, and module type parameter
-bounds. It checks the signatures for `@Index`, `@StrLiteral`, and `@Sequence`
-declarations, but does not yet dispatch indexing or contract-based literals.
-Automatic standard-library loading is also not yet implemented.
+bounds. `@Index` supplies `value.(key)` and positional access when there is no
+unnamed field at that position. Reference-returning indexes can be read,
+assigned through, or borrowed. Stage 1 checks `@StrLiteral` and `@Sequence`
+signatures, but does not yet lower their literals or load the standard
+library automatically.
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:

@@ -21,6 +21,26 @@ mod Ir {
         }
         let abi_ty: chr = @convert(chr, @convert(uint, node.left))
         let value: Value = emit_call(state, node.value, abi_ty, first, count)
+        call_result(state, id, node, abi_ty, value)
+    }
+
+    priv fn lower_index(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node): Value {
+        let receiver: Sema.Node = nodes.(node.left)
+        let first: ulng = state.arguments.len()
+        if state.types.size(receiver.ty) != 0 {
+            state.arguments.add(Argument[receiver.ty, state.values.(node.left)])
+        }
+        let key_ty: chr = @convert(chr, @convert(uint, receiver.right))
+        if state.types.size(key_ty) != 0 {
+            let key: Value = if node.kind == 'y' { constant(node.right) } else { state.values.(node.right) }
+            state.arguments.add(Argument[key_ty, key])
+        }
+        let abi: chr = @convert(chr, @convert(uint, node.value))
+        let value: Value = emit_call(state, receiver.value, abi, first, state.arguments.len() - first)
+        call_result(state, id, node, abi, value)
+    }
+
+    priv fn call_result(ref state: Lowerer, id: ulng, node: Sema.Node, abi_ty: chr, value: Value): Value {
         if Types.is_ref(abi_ty) {
             if node.op == 'w' || node.op == 'm' { ret indirect_place(state, id, node, value) }
             if node.op == '\0' { ret load_address(state, node.ty, value) }

@@ -21,7 +21,8 @@ mod Sema {
             let mode: chr = uses.(i)
             if node.kind == Kind.return_stmt() && Types.is_ref(return_ty) && node.left != Ast.absent() {
                 uses.(node.left) = return_ty
-            } else if node.kind == Kind.field() || node.kind == Kind.pipe_receiver() {
+            } else if (node.kind == Kind.field() && (node.op == 'n' || node.op == 'd'))
+                || node.kind == Kind.pipe_receiver() || node.kind == Kind.index_start() {
                 uses.(ungroup(syntax.nodes, node.left)) = 'f'
             } else if node.kind == Kind.assign() {
                 uses.(node.left) = if node.op == '=' { 'w' } else { 'm' }
@@ -106,19 +107,19 @@ mod Sema {
                 ret Node['p', Types.address(Types.pointee(operand.ty)), mode, operand.left, 0, 0]
             }
             if operand.ty == 'n' { ret alias(state, base) }
-            if kind == Kind.field() && Types.is_ref(operand.ty) {
+            if operand.kind == 'g' && Types.is_ref(operand.ty) {
                 ret Node['q', Types.address(Types.pointee(operand.ty)), mode, base, 0, 0]
             }
             if kind == Kind.name() {
                 let name: Str = spelling(state.source, state.syntax.nodes.(base).span)
                 state.error = Diag.named(node.right, "cannot assign to address of non-reference", name, "")
             } else {
-                state.error = Diag.error(node.right, if kind == Kind.call() { "cannot rebind temporary reference" }
+                state.error = Diag.error(node.right, if kind == Kind.call() || kind == Kind.index() || operand.kind == 'y' { "cannot rebind temporary reference" }
                     else { "invalid assignment target" })
             }
             ret no_value('u')
         }
-        if operand.ty == 'n' || kind == Kind.name() || kind == Kind.call() || kind == Kind.field() { ret alias(state, base) }
+        if operand.ty == 'n' || kind == Kind.name() || kind == Kind.call() || kind == Kind.field() || kind == Kind.index() { ret alias(state, base) }
         state.error = Diag.error(node.right, if Types.is_address(operand.ty) { "cannot access `.adr` on an address" }
             else { "cannot take address of temporary value" })
         no_value('u')

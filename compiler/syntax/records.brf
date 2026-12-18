@@ -86,7 +86,7 @@ mod Syntax {
             for i: ulng in 0..text.len() {
                 let byte: byt = text.byte_at(i)
                 if byte == 46 && i > 0 && i + 1 < text.len() {
-                    id = push(cursor, Ast.Node[Diag.Span[span.start, token.span.start + i], Kind.field(), 'i', id, index])
+                    id = positional_field(cursor, Diag.Span[span.start, token.span.start + i], id, index)
                     index = 0
                 } else if byte >= 48 && byte <= 57 {
                     let digit: ulng = @convert(ulng, byte - 48)
@@ -101,7 +101,12 @@ mod Syntax {
                 }
             }
             advance(cursor)
-            push(cursor, Ast.Node[span, Kind.field(), 'i', id, index])
+            positional_field(cursor, span, id, index)
+        }
+
+        priv fn positional_field(ref cursor: Cursor, span: Diag.Span, base: ulng, index: ulng): ulng {
+            let start: ulng = push(cursor, Ast.Node[span, Kind.index_start(), 'p', base, index])
+            push(cursor, Ast.Node[span, Kind.field(), 'i', start, index])
         }
     }
 }
