@@ -215,8 +215,10 @@ return type means `[]`.
 Stage 1 supports plain `mod` declarations, nested modules, qualified names,
 `use` imports and aliases, and `mod Alias = Path`. A module can span multiple
 files; `use` bindings only apply in the file that declares them. A module path
-also names its same-named record, if it has one. `priv` restricts access to the
-owning module and its descendants.
+also names its same-named record, if it has one. Stage 1 supports parameterized
+modules such as `mod Box(T: Any)` and paths like `Box(int).new`. Aliases with
+the same type arguments share an instance. `priv` restricts access to the
+owning module and its descendants; instances share their template's visibility.
 
 Locals, parameters, and returns support `byt`, `sht`, `usht`, `int`, `uint`,
 `lng`, `ulng`, `flt`, `dbl`, `bln`, `chr`, and `[]`. Stage 1 supports assignment,
@@ -267,8 +269,8 @@ and returns can be scalars or references, and a return may be `[]` (C `void`).
 Pass records by reference at the C boundary. Declarations in different modules
 that link to the same C symbol must have matching signatures.
 
-Parameterized modules, method calls, automatic standard-library loading, and
-literals that depend on contracts are not yet implemented in stage 1.
+Contract bounds on module parameters, method calls, automatic standard-library
+loading, and literals that depend on contracts are not yet implemented in stage 1.
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:

@@ -1,0 +1,60 @@
+use std.Str
+
+mod Syntax {
+    mod Lexer {
+        // All users keep the source spelling. This scanner detects the end of
+        // a type path without mistaking a runtime argument group for a path.
+        type TypeScan [end: ulng, last: Diag.Span, next: Token, error: Str]
+
+        fn within(self: Lexer, span: Diag.Span): Lexer {
+            start(self.source.slice(0, span.end), span.start)
+        }
+
+        fn scan_type(ref self: Lexer, first: Token, depth: int): TypeScan {
+            if depth >= 128 { ret TypeScan[first.span.end, first.span, first, "type nesting limit exceeded"] }
+            if first.symbol == '[' {
+                let close: Token = self.next()
+                if close.symbol != ']' { ret TypeScan[first.span.end, first.span, close, "expected `]`"] }
+                ret TypeScan[close.span.end, first.span, self.next(), ""]
+            }
+            if !self.is_ident(first) { ret TypeScan[first.span.end, first.span, first, "expected a type name"] }
+            let last: Token = first
+            let look: Token = self.next()
+            let end: ulng = first.span.end
+            for {
+                if look.symbol == '(' {
+                    let args: TypeScan = scan_type_args(self, look, depth + 1)
+                    if !args.error.is_empty() { ret args }
+                    end = args.end
+                    look = args.next
+                }
+                if !self.matches(look, ".") { break }
+                last = self.next()
+                if !self.is_ident(last) { ret TypeScan[end, last.span, last, "expected name after `.`"] }
+                end = last.span.end
+                look = self.next()
+            }
+            TypeScan[end, last.span, look, ""]
+        }
+
+        fn scan_type_args(ref self: Lexer, open: Token, depth: int): TypeScan {
+            let look: Token = self.next()
+            for {
+                let arg: TypeScan = scan_type(self, look, depth)
+                if !arg.error.is_empty() { ret arg }
+                look = arg.next
+                if look.symbol != ',' { break }
+                look = self.next()
+            }
+            if look.symbol != ')' { ret TypeScan[open.span.end, open.span, look, "expected `)` after type arguments"] }
+            TypeScan[look.span.end, open.span, self.next(), ""]
+        }
+
+        fn is_type_syntax(self: Lexer, span: Diag.Span): bln {
+            let lexer: Lexer = self.within(span)
+            let first: Token = lexer.next()
+            let scanned: TypeScan = scan_type(lexer, first, 0)
+            scanned.error.is_empty() && scanned.end == span.end
+        }
+    }
+}

@@ -1,0 +1,152 @@
+use std.Map
+use std.Str
+use std.Vec
+use Syntax.Ast
+use Syntax.Lexer
+
+mod Sema {
+    priv fn validate_module_params(ref declarations: Catalog, fragment: ulng): Diag.Error {
+        let ast: Ast.Module = declarations.program.modules.(fragment)
+        let source: std.Arr(byt) = declarations.resolver.source
+        let names: Map(Str, bln) = Map(Str, bln).new()
+        let error: Diag.Error = Diag.none()
+        for i: ulng in 0..ast.params.len() {
+            let param: Diag.Span = ast.params.(i)
+            let name: Str = spelling(source, param)
+            if Types.from_name(name) != '\0' || name == "Any" || names.has(name) {
+                error = Diag.named(param.start, if names.has(name) { "duplicate type parameter" } else { "reserved type parameter name" }, name, "")
+                break
+            }
+            names.add(name, true)
+        }
+        if error.message.is_empty() {
+            let items: Fragment = declarations.fragments.(fragment)
+            for i: ulng in 0..items.children.len() {
+                error = parameter_collision(source, names, declarations.program.modules.(items.children.(i)).name)
+                if !error.message.is_empty() { break }
+            }
+            if error.message.is_empty() {
+                for i: ulng in 0..items.records.len() {
+                    error = parameter_collision(source, names, declarations.program.records.(items.records.(i)).name)
+                    if !error.message.is_empty() { break }
+                }
+            }
+            if error.message.is_empty() {
+                for i: ulng in 0..items.functions.len() {
+                    error = parameter_collision(source, names, declarations.program.functions.(items.functions.(i)).name)
+                    if !error.message.is_empty() { break }
+                }
+            }
+            if error.message.is_empty() {
+                for i: ulng in 0..items.imports.len() {
+                    error = parameter_collision(source, names, declarations.program.imports.(items.imports.(i)).name)
+                    if !error.message.is_empty() { break }
+                }
+            }
+        }
+        names.free()
+        error
+    }
+
+    priv fn parameter_collision(source: std.Arr(byt), names: Map(Str, bln), span: Diag.Span): Diag.Error {
+        let name: Str = spelling(source, span)
+        if names.has(name) { ret Diag.named(span.start, "declaration conflicts with type parameter", name, "") }
+        Diag.none()
+    }
+
+    priv fn resolve_module_application(ref declarations: Catalog, context: Context, item: Item, name: Str,
+        span: Diag.Span, ref lexer: Lexer, ref look: Lexer.Token): Lookup {
+        let template: ulng = if item.kind == 'g' { item.id } else if item.kind == 'm' {
+            declarations.resolver.modules.(item.id).template
+        } else { Ast.absent() }
+        if template == Ast.absent() { ret Lookup[item, Diag.named(span.start, "not a parameterized module:", name, "")] }
+        let args: Vec(chr) = Vec(chr).new()
+        let error: Diag.Error = Diag.none()
+        let pending: bln = false
+        look = lexer.next()
+        for {
+            let first: Lexer.Token = look
+            let scanned: Lexer.TypeScan = lexer.scan_type(first, 0)
+            if !scanned.error.is_empty() {
+                error = Diag.error(scanned.next.span.start, scanned.error)
+                break
+            }
+            let ty: TypeRef = resolve_pointee(declarations, context, Ast.TypeName[Diag.Span[first.span.start, scanned.end], first.symbol == '[', false])
+            if !ty.error.message.is_empty() { error = ty.error
+                break
+            }
+            if ty.ty == '\0' { pending = true
+                break
+            }
+            args.add(ty.ty)
+            look = scanned.next
+            if look.symbol == ')' { look = lexer.next()
+                break
+            }
+            if look.symbol != ',' {
+                error = Diag.error(look.span.start, "expected `,` or `)` after type argument")
+                break
+            }
+            look = lexer.next()
+        }
+        let result: Lookup = if !error.message.is_empty() { Lookup[item, error] }
+            else if pending { Lookup[Item['p', 0, 0, false], Diag.none()] }
+            else { instantiate_module(declarations, context, template, args, span) }
+        args.free()
+        result
+    }
+
+    priv fn instantiate_module(ref declarations: Catalog, caller: Context, template: ulng, args: Vec(chr), span: Diag.Span): Lookup {
+        ref resolver: Resolver = declarations.resolver
+        let entry: ModuleTemplate = resolver.templates.(template)
+        let decl: Ast.Module = declarations.program.modules.(entry.fragment)
+        let name: Str = spelling(resolver.source, decl.name)
+        if args.len() != decl.params.len() {
+            ret Lookup[missing_item(), Diag.named(span.start, "wrong number of type arguments for module", name, "")]
+        }
+        let key: SpecializationKey = SpecializationKey[template, args.values()]
+        if resolver.instances.has(key) { ret Lookup[Item['m', resolver.instances.(key), entry.parent, false], Diag.none()] }
+        let depth: ulng = caller.depth + 1
+        if depth > 64 {
+            ret Lookup[missing_item(), Diag.named(span.start, "module instantiation depth limit exceeded while instantiating", name, "")]
+        }
+        let full: Str = instance_name(declarations, entry.parent, name, args)
+        let id: ulng = resolver.modules.len()
+        let owned: Vec(chr) = args.clone()
+        resolver.instance_args.add(owned)
+        resolver.modules.add(namespace(entry.parent, name, full, true, template, depth))
+        // Publish the instance ID before anything can resolve its members.
+        // In particular, `ref next: Node(T)` must name this very instance.
+        resolver.instances.add(SpecializationKey[template, owned.values()], id)
+        for i: ulng in 0..decl.params.len() {
+            let param: Str = spelling(resolver.source, decl.params.(i))
+            resolver.modules.(id).items.add(param, Item['y', @convert(ulng, @convert(uint, args.(i))), id, false])
+        }
+        let error: Diag.Error = populate_fragment(declarations, entry.fragment, id)
+        if error.message.is_empty() { error = flush_imports(declarations) }
+        Lookup[Item['m', id, entry.parent, false], error]
+    }
+
+    priv fn instance_name(ref declarations: Catalog, parent: ulng, name: Str, args: Vec(chr)): Str {
+        let bytes: Vec(byt) = Vec(byt).new()
+        let prefix: Str = declarations.resolver.modules.(parent).qualified
+        if !prefix.is_empty() {
+            append_name(bytes, prefix)
+            bytes.add(46)
+        }
+        append_name(bytes, name)
+        bytes.add(40)
+        for i: ulng in 0..args.len() {
+            if i != 0 { append_name(bytes, ", ") }
+            let ty: chr = args.(i)
+            append_name(bytes, if Types.is_record(ty) { declarations.types.record(ty).name } else { Types.name(ty) })
+        }
+        bytes.add(41)
+        // The namespace owns this vector's byte buffer.
+        Str.from(bytes.data, bytes.len())
+    }
+
+    priv fn append_name(ref bytes: Vec(byt), value: Str) {
+        for i: ulng in 0..value.len() { bytes.add(value.byte_at(i)) }
+    }
+}

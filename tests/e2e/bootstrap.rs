@@ -6,6 +6,7 @@ mod functions;
 mod generics;
 mod loops;
 mod modules;
+mod param_modules;
 mod primitives;
 mod records;
 mod references;

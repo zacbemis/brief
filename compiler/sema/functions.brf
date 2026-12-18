@@ -31,6 +31,7 @@ mod Sema {
                 let body: FunctionResult = check_function(declarations, decl, func)
                 checked.functions.add(body.function)
                 error = body.error
+                if error.message.is_empty() { error = flush_signatures(declarations, main_decl) }
             }
         }
         checked.types = declarations.types
@@ -76,6 +77,8 @@ mod Sema {
             let decl: ulng = item.item.id
             state.error = check_group_arity(state.syntax.nodes, node, state.declarations.functions.decls.(decl).syntax.groups, name)
             if state.error.message.is_empty() {
+                state.error = flush_signatures(state.declarations, Ast.absent())
+                if !state.error.message.is_empty() { ret no_value('u') }
                 let concrete: ulng = state.declarations.functions.concrete.(decl)
                 let callee: ulng = if concrete == Ast.absent() { instantiate_call(state, decl, node) } else { concrete }
                 if state.error.message.is_empty() {

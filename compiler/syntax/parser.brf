@@ -30,7 +30,7 @@ mod Syntax {
             let lexer: Lexer = Lexer.start(source, start)
             let first: Lexer.Token = lexer.next()
             let root: ulng = program.modules.len()
-            program.modules.add(Ast.Module[Diag.Span[start, start], Ast.absent(), file, false])
+            program.modules.add(Ast.Module[Diag.Span[start, start], Ast.absent(), file, false, Vec(Diag.Span).new()])
             let cursor: Cursor = Cursor[lexer, first, Diag.none(), Vec(Ast.Node).new(), program.annotations, root]
             items(cursor, program, 0)
             program.annotations = cursor.annotations
@@ -114,9 +114,11 @@ mod Syntax {
             let ty: ulng = annotation(cursor, reference)
             if !cursor.error.message.is_empty() { ret }
             expect(cursor, "=", "expected `=`")
+            let start: ulng = push(cursor, Ast.Node[name.span, Kind.binding_start(), '\0', 0, ty])
             let value: ulng = expression(cursor, 1, depth, false)
             boundary(cursor)
-            push(cursor, Ast.Node[name.span, Kind.binding(), '\0', value, ty])
+            cursor.nodes.(start).left = value
+            push(cursor, Ast.Node[name.span, Kind.binding(), '\0', value, start])
         }
 
         priv fn type_name(ref cursor: Cursor, reference: bln): Ast.TypeName {

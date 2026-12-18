@@ -10,8 +10,7 @@ mod Sema {
     // A reference type in this table is a contextual hint, not a conversion.
     // Otherwise: a = take address, s = rebindable slot, w = write-only
     // destination, m = read/modify/write destination, zero = ordinary value.
-    priv fn reference_uses(ref declarations: Catalog, context: Context, syntax: Ast.Function,
-        return_ty: chr, annotations: Vec(Ast.TypeName)): Vec(chr) {
+    priv fn reference_uses(syntax: Ast.Function, return_ty: chr): Vec(chr) {
         let uses: Vec(chr) = Vec(chr).with_capacity(syntax.nodes.len())
         for 0..syntax.nodes.len() { uses.add('\0') }
         let i: ulng = uses.len()
@@ -20,10 +19,7 @@ mod Sema {
             i -= 1
             let node: Ast.Node = syntax.nodes.(i)
             let mode: chr = uses.(i)
-            if node.kind == Kind.binding() && annotations.(node.right).reference {
-                let resolved: TypeRef = resolve_type(declarations, context, annotations.(node.right))
-                uses.(node.left) = resolved.ty
-            } else if node.kind == Kind.return_stmt() && Types.is_ref(return_ty) && node.left != Ast.absent() {
+            if node.kind == Kind.return_stmt() && Types.is_ref(return_ty) && node.left != Ast.absent() {
                 uses.(node.left) = return_ty
             } else if node.kind == Kind.field() {
                 uses.(ungroup(syntax.nodes, node.left)) = 'f'

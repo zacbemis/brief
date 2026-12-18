@@ -1,23 +1,44 @@
 use std.Arr
-use std.Map
 use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    // Syntax stays immutable. Concrete declarations retain their own contexts,
-    // and the tables can grow without changing IDs already used by the IR.
-    priv type Catalog [program: Ast.Program, resolver: Resolver, types: Types.Table,
+    // Concrete declarations retain their own contexts. The tables grow without
+    // changing IDs already used by the IR; fragment lists borrow immutable AST.
+    priv type Fragment [children: Vec(ulng), records: Vec(ulng), functions: Vec(ulng), imports: Vec(ulng)]
+    priv type Catalog [program: Ast.Program, fragments: Vec(Fragment), resolver: Resolver, types: Types.Table,
         records: Vec(RecordEntry), next_record: ulng, functions: FunctionTable]
 
     priv fn catalog(source: Arr(byt), program: Ast.Program): Catalog {
-        let resolver: Resolver = Resolver[source, Vec(Module).new(), Vec(Context).new(), Vec(Map(std.Str, Item)).new()]
-        resolver.modules.add(namespace(Ast.absent(), "", ""))
-        Catalog[program, resolver, Types.Table.new(), Vec(RecordEntry).new(), 0, function_table()]
+        let resolver: Resolver = new_resolver(source)
+        resolver.modules.add(namespace(Ast.absent(), "", "", false, Ast.absent(), 0))
+        Catalog[program, index_fragments(program), resolver, Types.Table.new(), Vec(RecordEntry).new(), 0, function_table()]
+    }
+
+    priv fn index_fragments(program: Ast.Program): Vec(Fragment) {
+        let out: Vec(Fragment) = Vec(Fragment).with_capacity(program.modules.len())
+        for i: ulng in 0..program.modules.len() {
+            out.add(Fragment[Vec(ulng).new(), Vec(ulng).new(), Vec(ulng).new(), Vec(ulng).new()])
+            let parent: ulng = program.modules.(i).parent
+            if parent != Ast.absent() { out.(parent).children.add(i) }
+        }
+        for i: ulng in 0..program.records.len() { out.(program.records.(i).scope).records.add(i) }
+        for i: ulng in 0..program.functions.len() { out.(program.functions.(i).scope).functions.add(i) }
+        for i: ulng in 0..program.imports.len() { out.(program.imports.(i).scope).imports.add(i) }
+        out
     }
 
     // The caller retains the type table through emission or diagnostic printing.
     priv fn free_catalog(ref declarations: Catalog) {
         free_resolver(declarations.resolver)
+        for i: ulng in 0..declarations.fragments.len() {
+            ref fragment: Fragment = declarations.fragments.(i)
+            fragment.children.free()
+            fragment.records.free()
+            fragment.functions.free()
+            fragment.imports.free()
+        }
+        declarations.fragments.free()
         declarations.records.free()
         free_function_table(declarations.functions)
     }

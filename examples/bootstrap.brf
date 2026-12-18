@@ -28,12 +28,12 @@ fn main(): int {
     ref second: Partial = first.adr + 1
     first = Partial[x, 0]
     second = Partial[0, bonus]
-    Totals.add_into(int)(first.count, second.bonus)
+    Totals(int).add_into(first.count, second.bonus)
     ret first.count
 }
 
-mod Totals {
-    fn add_into(T: type)(ref target: T, value: T) {
+mod Totals(T: Any) {
+    fn add_into(ref target: T, value: T) {
         target += value
     }
 }

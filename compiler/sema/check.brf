@@ -40,7 +40,7 @@ mod Sema {
         let state: Checker = Checker[
             declarations.resolver.source, syntax, declarations, signature, annotations, context,
             Vec(CallFrame).new(), Vec(RecordFrame).new(), find_negations(syntax.nodes),
-            reference_uses(declarations, context, syntax, signature.return_ty, annotations), Vec(Node).with_capacity(count),
+            reference_uses(syntax, signature.return_ty), Vec(Node).with_capacity(count),
             Vec(ulng).new(), Vec(QueryFrame).new(), Vec(chr).new(), Vec(ulng).new(), Vec(LoopFrame).new(), Scope.new(), Diag.none()
         ]
         state.scope.enter(true)
@@ -153,8 +153,13 @@ mod Sema {
             if diverges { ret Node['a', 'n', '\0', node.left, 0, 0] }
             ret alias(state, node.left)
         }
-        if node.kind == Kind.binding() {
+        if node.kind == Kind.binding_start() {
             let ty: chr = check_type_name(state, state.annotations.(node.right))
+            if Types.is_ref(ty) { set_reference_use(state, node.left, ty) }
+            ret no_value(ty)
+        }
+        if node.kind == Kind.binding() {
+            let ty: chr = state.typed.(node.right).ty
             require_type(state, node.left, ty)
             if !state.error.message.is_empty() { ret no_value('u') }
             let name: Str = spelling(state.source, node.span)

@@ -7,6 +7,7 @@ types.brf
 record_types.brf
 syntax/literals.brf
 syntax/lexer.brf
+syntax/paths.brf
 syntax/ast.brf
 syntax/parser.brf
 syntax/modules.brf
@@ -18,6 +19,7 @@ syntax/loops.brf
 sema/scope.brf
 sema/catalog.brf
 sema/modules.brf
+sema/module_instances.brf
 sema/literals.brf
 sema/check.brf
 sema/functions.brf

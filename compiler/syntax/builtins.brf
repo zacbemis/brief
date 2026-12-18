@@ -39,19 +39,12 @@ mod Syntax {
                 target = args.first
                 let operand: Ast.Node = cursor.nodes.(target)
                 if operand.kind != Kind.type_operand() {
-                    if operand.kind != Kind.unit() && path_root(cursor, target) == Ast.absent() {
+                    let root: ulng = path_root(cursor, target)
+                    if root == Ast.absent() {
                         cursor.error = Diag.error(operand.span.start, "expected type")
                         ret Ast.absent()
                     }
-                    if operand.kind != Kind.unit() && operand.kind != Kind.name() {
-                        let prefix: ulng = operand.left
-                        for {
-                            let part: Ast.Node = cursor.nodes.(prefix)
-                            cursor.nodes.(prefix).kind = Kind.ignored()
-                            if part.kind == Kind.name() { break }
-                            prefix = part.left
-                        }
-                    }
+                    for i: ulng in root..target { cursor.nodes.(i).kind = Kind.ignored() }
                     cursor.nodes.(target).kind = Kind.type_operand()
                     cursor.nodes.(target).op = if operand.kind == Kind.unit() { 'u' } else { '\0' }
                 }

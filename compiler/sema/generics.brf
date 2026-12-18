@@ -3,7 +3,7 @@ use std.Map
 use std.Str
 use std.Vec
 use Syntax.Ast
-use Syntax.Ast.Kind
+use Syntax.Lexer
 
 mod Sema {
     priv mod SpecializationKey: @Eq & @Hash {
@@ -124,20 +124,15 @@ mod Sema {
 
     priv fn check_call_type_argument(ref state: Checker, root: ulng): chr {
         let expr: Ast.Node = state.syntax.nodes.(root)
-        let id: ulng = root
-        if expr.kind != Kind.unit() {
-            for {
-                let node: Ast.Node = state.syntax.nodes.(id)
-                if node.kind == Kind.name() { break }
-                if node.kind != Kind.address() && (node.kind != Kind.field() || node.op != 'n') {
-                    state.error = Diag.error(expr.span.start, "expected type")
-                    ret '\0'
-                }
-                state.uses.(id) = 'x'
-                id = node.left
-            }
+        let lexer: Lexer = Lexer.start(state.source.slice(0, expr.span.end), expr.span.start)
+        let first: Lexer.Token = lexer.next()
+        let scanned: Lexer.TypeScan = lexer.scan_type(first, 0)
+        let start: ulng = Ast.path_start(state.syntax.nodes, root)
+        if start == Ast.absent() || !scanned.error.is_empty() || scanned.end != expr.span.end {
+            state.error = Diag.error(expr.span.start, "expected type")
+            ret '\0'
         }
-        state.uses.(id) = 'x'
-        check_type_name(state, Ast.TypeName[expr.span, expr.kind == Kind.unit(), false])
+        for i: ulng in start..=root { state.uses.(i) = 'x' }
+        check_type_name(state, Ast.TypeName[expr.span, first.symbol == '[', false])
     }
 }

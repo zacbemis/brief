@@ -29,7 +29,7 @@ mod Sema {
         if local.id != Scope.missing() {
             ret no_value(if Types.is_ref(local.ty) { Types.pointee(local.ty) } else { local.ty })
         }
-        let ty: TypeRef = resolve_pointee(state.declarations, state.context, Ast.TypeName[node.span, false, false])
+        let ty: TypeRef = resolve_type(state.declarations, state.context, Ast.TypeName[node.span, false, false])
         if !ty.error.message.is_empty() {
             let item: Item = lookup_name(state.declarations.resolver, state.context, name)
             state.error = if item.kind == '\0' { Diag.named(node.span.start, "undefined variable or type", name, "") } else { ty.error }
@@ -40,12 +40,21 @@ mod Sema {
     priv fn begin_unevaluated(ref state: Checker, node: Ast.Node): Node {
         let frame: QueryFrame = QueryFrame[state.locals.len(), Ast.absent(), '\0']
         if node.right != Ast.absent() {
-            let root: Str = spelling(state.source, state.syntax.nodes.(node.right).span)
+            let start: Ast.Node = state.syntax.nodes.(node.right)
+            let root: Str = first_name(state.declarations.resolver, start.span)
             let item: Item = lookup_name(state.declarations.resolver, state.context, root)
-            if state.scope.resolve(root).id == Scope.missing() && item.kind == 'm' {
-                let operand: ulng = state.syntax.nodes.(node.left).left
-                frame.path = operand
-                frame.ty = check_type_name(state, Ast.TypeName[state.syntax.nodes.(operand).span, false, false])
+            if state.scope.resolve(root).id == Scope.missing() && (item.kind == 'm' || item.kind == 'g') {
+                let namespace: bln = true
+                if start.kind == Kind.call_start() {
+                    let called: Lookup = resolve_path(state.declarations, state.context, start.span)
+                    if !called.error.message.is_empty() { state.error = called.error }
+                    namespace = called.item.kind == 'm' || called.item.kind == 'g'
+                }
+                if namespace && state.error.message.is_empty() {
+                    let operand: ulng = state.syntax.nodes.(node.left).left
+                    frame.path = operand
+                    frame.ty = check_type_name(state, Ast.TypeName[state.syntax.nodes.(operand).span, false, false])
+                }
             }
         }
         state.unevaluated.add(frame)

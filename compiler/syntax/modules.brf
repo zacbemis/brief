@@ -58,13 +58,28 @@ mod Syntax {
                 cursor.error = Diag.error(name.start, "module nesting limit exceeded")
                 ret
             }
+            let params: Vec(Diag.Span) = Vec(Diag.Span).new()
+            if cursor.lookahead.symbol == '(' { module_params(cursor, params) }
             expect(cursor, "{", "expected `{` after module name")
             let parent: ulng = cursor.scope
             cursor.scope = program.modules.len()
-            program.modules.add(Ast.Module[name, parent, program.modules.(parent).file, is_private])
+            program.modules.add(Ast.Module[name, parent, program.modules.(parent).file, is_private, params])
             items(cursor, program, depth + 1)
             expect(cursor, "}", "expected `}` after module items")
             cursor.scope = parent
+        }
+
+        priv fn module_params(ref cursor: Cursor, ref params: Vec(Diag.Span)) {
+            advance(cursor)
+            for cursor.error.message.is_empty() {
+                let span: Diag.Span = identifier(cursor, "expected module type parameter")
+                expect(cursor, ":", "expected `:`")
+                expect(cursor, "Any", "stage 1 only supports `Any` module type parameters")
+                params.add(span)
+                if cursor.lookahead.symbol != ',' { break }
+                advance(cursor)
+            }
+            expect(cursor, ")", "expected `)` after module parameters")
         }
 
         priv fn identifier(ref cursor: Cursor, message: std.Str): Diag.Span {
@@ -77,13 +92,17 @@ mod Syntax {
         }
 
         priv fn path(ref cursor: Cursor): Path {
-            let first: Diag.Span = identifier(cursor, "expected a name")
-            let last: Diag.Span = first
-            for cursor.error.message.is_empty() && cursor.lexer.matches(cursor.lookahead, ".") {
-                advance(cursor)
-                last = identifier(cursor, "expected name after `.`")
+            let first: Lexer.Token = cursor.lookahead
+            if !cursor.lexer.is_ident(first) {
+                if cursor.error.message.is_empty() { cursor.error = Diag.error(first.span.start, "expected a name") }
+                ret Path[first.span, first.span]
             }
-            Path[Diag.Span[first.start, last.end], last]
+            let scanned: Lexer.TypeScan = cursor.lexer.scan_type(first, 0)
+            cursor.lookahead = scanned.next
+            if !scanned.error.is_empty() && cursor.error.message.is_empty() {
+                cursor.error = Diag.error(scanned.next.span.start, scanned.error)
+            }
+            Path[Diag.Span[first.span.start, scanned.end], scanned.last]
         }
 
         // A dotted identifier sequence in an expression is only consumed as a
@@ -94,28 +113,39 @@ mod Syntax {
             let end: ulng = cursor.lookahead.span.end
             let lexer: Lexer = cursor.lexer
             let next: Lexer.Token = lexer.next()
-            for lexer.matches(next, ".") {
+            let best_end: ulng = start
+            let best_lexer: Lexer = lexer
+            let best_next: Lexer.Token = next
+            for {
+                if (next.symbol == '(' || next.symbol == '[') && (grouped || !next.newline_before) {
+                    best_end = end
+                    best_lexer = lexer
+                    best_next = next
+                    if next.symbol == '[' { break }
+                    let trial: Lexer = lexer
+                    let args: Lexer.TypeScan = trial.scan_type_args(next, 0)
+                    if !args.error.is_empty() || (!trial.matches(args.next, ".") && args.next.symbol != '[') { break }
+                    lexer = trial
+                    end = args.end
+                    next = args.next
+                    if next.symbol == '[' { cont }
+                }
+                if !lexer.matches(next, ".") { break }
                 let segment: Lexer.Token = lexer.next()
-                if !lexer.is_ident(segment) { ret Diag.Span[start, start] }
+                if !lexer.is_ident(segment) { break }
                 end = segment.span.end
                 next = lexer.next()
             }
-            if (next.symbol == '(' || next.symbol == '[') && (grouped || !next.newline_before) {
-                cursor.lexer = lexer
-                cursor.lookahead = next
-                ret Diag.Span[start, end]
+            if best_end != start {
+                cursor.lexer = best_lexer
+                cursor.lookahead = best_next
             }
-            Diag.Span[start, start]
+            Diag.Span[start, best_end]
         }
 
         priv fn path_root(ref cursor: Cursor, id: ulng): ulng {
-            let root: ulng = id
-            for {
-                let node: Ast.Node = cursor.nodes.(root)
-                if node.kind == Kind.name() { ret root }
-                if node.kind != Kind.address() && (node.kind != Kind.field() || node.op != 'n') { ret Ast.absent() }
-                root = node.left
-            }
+            if !cursor.lexer.is_type_syntax(cursor.nodes.(id).span) { ret Ast.absent() }
+            Ast.path_start(cursor.nodes, id)
         }
     }
 }

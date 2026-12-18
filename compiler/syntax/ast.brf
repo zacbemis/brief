@@ -37,6 +37,7 @@ mod Syntax {
             fn binary(): chr { 'b' }
             fn enter_block(): chr { '{' }
             fn end_block(): chr { '}' }
+            fn binding_start(): chr { 'L' }
             fn binding(): chr { 'l' }
             fn assign(): chr { '=' }
             fn return_stmt(): chr { 'r' }
@@ -70,7 +71,7 @@ mod Syntax {
             groups: Vec(ParamGroup), nodes: Vec(Node), body: ulng, scope: ulng, is_private: bln]
         // Roots are per file. Non-root entries are module fragments, which
         // semantic analysis merges by path before resolving declarations.
-        type Module [name: Diag.Span, parent: ulng, file: ulng, is_private: bln]
+        type Module [name: Diag.Span, parent: ulng, file: ulng, is_private: bln, params: Vec(Diag.Span)]
         type Import [name: Diag.Span, path: Diag.Span, scope: ulng, is_alias: bln, is_private: bln]
         type Program [functions: Vec(Function), records: Vec(Record), annotations: Vec(TypeName),
             modules: Vec(Module), imports: Vec(Import)]
@@ -86,8 +87,22 @@ mod Syntax {
             for i: ulng in 0..program.records.len() { program.records.(i).fields.free() }
             program.records.free()
             program.annotations.free()
+            for i: ulng in 0..program.modules.len() { program.modules.(i).params.free() }
             program.modules.free()
             program.imports.free()
+        }
+
+        // The lexer has already established that this expression's spelling
+        // is a type path. Find the first node so the path can be erased.
+        fn path_start(nodes: Vec(Node), root: ulng): ulng {
+            let id: ulng = root
+            for {
+                let node: Node = nodes.(id)
+                if node.kind == Kind.name() || node.kind == Kind.unit() { ret id }
+                if node.kind == Kind.call() { ret node.left }
+                if node.kind != Kind.field() && node.kind != Kind.address() { ret absent() }
+                id = node.left
+            }
         }
 
         fn absent(): ulng { @max(ulng) }

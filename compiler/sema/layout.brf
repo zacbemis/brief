@@ -10,7 +10,10 @@ mod Sema {
 
     priv fn resolve_type(ref declarations: Catalog, context: Context, name: Ast.TypeName): TypeRef {
         let inner: TypeRef = resolve_pointee(declarations, context, name)
-        if !inner.error.message.is_empty() || !name.reference { ret inner }
+        if !inner.error.message.is_empty() { ret inner }
+        let error: Diag.Error = flush_layouts(declarations)
+        if !error.message.is_empty() { ret TypeRef['\0', error] }
+        if !name.reference { ret inner }
         if declarations.types.size(inner.ty) == 0 {
             ret TypeRef['\0', Diag.typed(name.span.start, "cannot create reference to zero-sized type", inner.ty, "")]
         }
@@ -24,6 +27,10 @@ mod Sema {
         if primitive != '\0' { ret TypeRef[primitive, Diag.none()] }
         let lookup: Lookup = resolve_path(declarations, context, name.span)
         if !lookup.error.message.is_empty() { ret TypeRef['\0', lookup.error] }
+        if lookup.item.kind == 'p' { ret TypeRef['\0', Diag.none()] }
+        if lookup.item.kind == 'g' {
+            ret TypeRef['\0', Diag.named(name.span.start, "module requires type arguments:", text, "")]
+        }
         let item: Item = if lookup.item.kind == 'm' { declarations.resolver.modules.(lookup.item.id).associated } else { lookup.item }
         if item.kind == 'y' { ret TypeRef[@convert(chr, @convert(uint, item.id)), Diag.none()] }
         if item.kind == 't' {
