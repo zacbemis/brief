@@ -75,7 +75,9 @@ mod Sema {
 
     priv fn check_field(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
         let base: ulng = ungroup(state.syntax.nodes, node.left)
-        let base_ty: chr = state.typed.(base).ty
+        let operand: Node = state.typed.(base)
+        if operand.kind == 'M' { ret check_namespace_member(state, node, use_mode) }
+        let base_ty: chr = operand.ty
         if base_ty == 'n' { ret alias(state, base) }
         if !Types.is_record(base_ty) {
             state.error = Diag.typed(node.span.start, "cannot access field on type", base_ty, "")

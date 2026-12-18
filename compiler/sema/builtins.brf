@@ -44,16 +44,13 @@ mod Sema {
             let root: Str = first_name(state.declarations.resolver, start.span)
             let item: Item = lookup_name(state.declarations.resolver, state.context, root)
             if state.scope.resolve(root).id == Scope.missing() && (item.kind == 'm' || item.kind == 'g') {
-                let namespace: bln = true
-                if start.kind == Kind.call_start() {
-                    let called: Lookup = resolve_path(state.declarations, state.context, start.span)
-                    if !called.error.message.is_empty() { state.error = called.error }
-                    namespace = called.item.kind == 'm' || called.item.kind == 'g'
-                }
-                if namespace && state.error.message.is_empty() {
-                    let operand: ulng = state.syntax.nodes.(node.left).left
+                let operand: ulng = state.syntax.nodes.(node.left).left
+                let span: Diag.Span = state.syntax.nodes.(operand).span
+                let path: Lookup = resolve_path_prefix(state.declarations, state.context, span, true)
+                if !path.error.message.is_empty() { state.error = path.error }
+                else if path.item.kind != 'f' {
                     frame.path = operand
-                    frame.ty = check_type_name(state, Ast.TypeName[state.syntax.nodes.(operand).span, false, false])
+                    frame.ty = check_type_name(state, Ast.TypeName[span, false, false])
                 }
             }
         }

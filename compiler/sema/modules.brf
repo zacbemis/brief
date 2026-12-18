@@ -249,6 +249,12 @@ mod Sema {
     }
 
     priv fn resolve_path(ref declarations: Catalog, context: Context, span: Diag.Span): Lookup {
+        resolve_path_prefix(declarations, context, span, false)
+    }
+
+    // A layout query can contain a qualified runtime call. In that case stop
+    // before interpreting the call's arguments as module type arguments.
+    priv fn resolve_path_prefix(ref declarations: Catalog, context: Context, span: Diag.Span, stop_at_function: bln): Lookup {
         ref resolver: Resolver = declarations.resolver
         let lexer: Lexer = Lexer.start(resolver.source.slice(0, span.end), span.start)
         let segment: Lexer.Token = lexer.next()
@@ -262,7 +268,7 @@ mod Sema {
             if item.is_private && !inside(resolver, context.module, item.owner) {
                 ret Lookup[item, Diag.named(segment.span.start, "private item", name, " is not accessible here")]
             }
-            if item.kind == 'p' { ret Lookup[item, Diag.none()] }
+            if item.kind == 'p' || (stop_at_function && item.kind == 'f') { ret Lookup[item, Diag.none()] }
             if next.symbol == '(' {
                 let applied: Lookup = resolve_module_application(declarations, context, item, name, segment.span, lexer, next)
                 if !applied.error.message.is_empty() || applied.item.kind == 'p' { ret applied }

@@ -1,0 +1,36 @@
+use std.Str
+use Syntax.Ast
+use Syntax.Lexer
+
+mod Sema {
+    // Namespace expressions are only intermediate operands of dotted paths.
+    priv fn namespace_value(): Node { Node['M', 'u', '\0', 0, 0, 0] }
+
+    priv fn check_namespace_member(ref state: Checker, node: Ast.Node, mode: chr): Node {
+        let lookup: Lookup = resolve_path(state.declarations, state.context, node.span)
+        if !lookup.error.message.is_empty() { state.error = lookup.error }
+        else if (mode == 'f' || mode == 'a') && (lookup.item.kind == 'm' || lookup.item.kind == 'g') {
+            ret namespace_value()
+        } else { state.error = Diag.error(node.span.start, "cannot use a module item as a value") }
+        no_value('u')
+    }
+
+    priv fn check_namespace_application(ref state: Checker, id: ulng, node: Ast.Node): Node {
+        let call: Ast.Node = state.syntax.nodes.(node.left)
+        let lexer: Lexer = Lexer.start(state.source.slice(0, call.span.end), call.span.start)
+        let first: Lexer.Token = lexer.next()
+        let scanned: Lexer.TypeScan = lexer.scan_type(first, 0)
+        if !scanned.error.is_empty() || scanned.end != call.span.end {
+            state.error = Diag.error(node.span.start, "expected a single group of module type arguments")
+            ret no_value('u')
+        }
+        let lookup: Lookup = resolve_path(state.declarations, state.context, call.span)
+        if !lookup.error.message.is_empty() { state.error = lookup.error }
+        else if lookup.item.kind != 'm' { state.error = Diag.error(node.span.start, "expected a module instance") }
+        else {
+            for i: ulng in (id + 1)..node.left { state.uses.(i) = 'x' }
+            state.calls.add(CallFrame[Ast.absent(), 0, false])
+        }
+        no_value('u')
+    }
+}

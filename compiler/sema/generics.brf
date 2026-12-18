@@ -89,11 +89,12 @@ mod Sema {
     priv fn instantiate_call(ref state: Checker, decl: ulng, start: Ast.Node): ulng {
         let func: Ast.Function = state.declarations.functions.decls.(decl).syntax
         let args: Vec(chr) = Vec(chr).with_capacity(func.type_params.len())
-        let marker: ulng = state.syntax.nodes.(start.left).right
+        let call: Ast.Node = state.syntax.nodes.(start.left)
+        let marker: ulng = call.right
         // Collect the linked argument markers in reverse, then interpret them
         // in source order so diagnostics match ordinary grouped calls.
         state.work.clear()
-        for marker != Ast.absent() {
+        for marker != Ast.absent() && marker != call.left {
             state.work.add(marker)
             marker = state.syntax.nodes.(marker).right
         }

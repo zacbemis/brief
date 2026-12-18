@@ -23,6 +23,7 @@ sema/module_instances.brf
 sema/literals.brf
 sema/check.brf
 sema/functions.brf
+sema/pipes.brf
 sema/function_table.brf
 sema/generics.brf
 sema/externs.brf

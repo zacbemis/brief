@@ -21,7 +21,7 @@ mod Sema {
             let mode: chr = uses.(i)
             if node.kind == Kind.return_stmt() && Types.is_ref(return_ty) && node.left != Ast.absent() {
                 uses.(node.left) = return_ty
-            } else if node.kind == Kind.field() {
+            } else if node.kind == Kind.field() || node.kind == Kind.pipe_receiver() {
                 uses.(ungroup(syntax.nodes, node.left)) = 'f'
             } else if node.kind == Kind.assign() {
                 uses.(node.left) = if node.op == '=' { 'w' } else { 'm' }
@@ -69,6 +69,12 @@ mod Sema {
         let reference: bln = Types.is_ref(local.ty)
         let inner: chr = if reference { Types.pointee(local.ty) } else { local.ty }
         if local.id == Scope.missing() {
+            if mode == 'f' || mode == 'a' {
+                let item: Item = lookup_name(state.declarations.resolver, state.context, name)
+                if item.kind == 'm' || item.kind == 'g' || (mode == 'f' && item.kind == '\0') {
+                    ret namespace_value()
+                }
+            }
             state.error = Diag.named(node.span.start, "undefined variable", name, "")
             ret no_value('u')
         }
@@ -93,6 +99,7 @@ mod Sema {
     priv fn check_address(ref state: Checker, node: Ast.Node, mode: chr): Node {
         let base: ulng = ungroup(state.syntax.nodes, node.left)
         let operand: Node = state.typed.(base)
+        if operand.kind == 'M' { ret check_namespace_member(state, node, mode) }
         let kind: chr = state.syntax.nodes.(base).kind
         if mode == 'w' || mode == 'm' {
             if operand.kind == 'S' && Types.is_ref(operand.ty) {

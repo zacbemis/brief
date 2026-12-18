@@ -17,6 +17,7 @@ mod Syntax {
             fn loop_body(): chr { 'F' }
             fn loop_end(): chr { 'K' }
             fn loop_jump(): chr { 'J' }
+            fn pipe_receiver(): chr { 'O' }
             fn call_start(): chr { 'Q' }
             fn call_group(): chr { 'B' }
             fn call_arg(): chr { 'P' }
@@ -56,6 +57,8 @@ mod Syntax {
         // A loop header precedes the condition or bounds. Its body marker
         // refers to the finished header expressions and opens the loop scope.
         // A call start points forward to its call node and last group marker.
+        // For a dotted call, the preceding pipe_receiver names its receiver,
+        // and the call start is also the first (implicit) argument marker.
         // Groups link backwards for arity checking; a separate argument chain
         // preserves evaluation and ABI order across all runtime groups.
         // Layout queries bracket their operand with an unevaluated marker and
@@ -99,7 +102,11 @@ mod Syntax {
             for {
                 let node: Node = nodes.(id)
                 if node.kind == Kind.name() || node.kind == Kind.unit() { ret id }
-                if node.kind == Kind.call() { ret node.left }
+                if node.kind == Kind.call() {
+                    if nodes.(node.left).op != '.' { ret node.left }
+                    id = nodes.(node.left - 1).left
+                    cont
+                }
                 if node.kind != Kind.field() && node.kind != Kind.address() { ret absent() }
                 id = node.left
             }

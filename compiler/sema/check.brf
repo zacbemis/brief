@@ -115,7 +115,8 @@ mod Sema {
             ret Node['u', ty, node.op, node.left, 0, 0]
         }
         if node.kind == Kind.binary() { ret check_binary(state, node) }
-        if node.kind == Kind.call_start() { ret check_call_start(state, node) }
+        if node.kind == Kind.pipe_receiver() { ret no_value('u') }
+        if node.kind == Kind.call_start() { ret check_call_start(state, id, node) }
         if node.kind == Kind.call_group() { ret no_value('u') }
         if node.kind == Kind.call_arg() { ret check_call_argument(state, node) }
         if node.kind == Kind.call() { ret check_call_end(state, node, mode) }

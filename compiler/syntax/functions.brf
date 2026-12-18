@@ -86,9 +86,9 @@ mod Syntax {
             group
         }
 
-        priv fn call(ref cursor: Cursor, name: Diag.Span, depth: int, grouped: bln): ulng {
-            let start: ulng = push(cursor, Ast.Node[name, Kind.call_start(), '\0', 0, Ast.absent()])
-            let last: ulng = Ast.absent()
+        priv fn call(ref cursor: Cursor, name: Diag.Span, depth: int, grouped: bln, dotted: bln): ulng {
+            let start: ulng = push(cursor, Ast.Node[name, Kind.call_start(), if dotted { '.' } else { '\0' }, 0, Ast.absent()])
+            let last: ulng = if dotted { start } else { Ast.absent() }
             let group: ulng = Ast.absent()
             let end: ulng = name.end
             for {

@@ -158,7 +158,7 @@ mod Syntax {
                 cursor.error = Diag.error(cursor.lookahead.span.start, "expression nesting limit exceeded")
                 ret Ast.absent()
             }
-            let left: ulng = postfix(cursor, prefix(cursor, depth, grouped))
+            let left: ulng = postfix(cursor, prefix(cursor, depth, grouped), depth, grouped)
             for cursor.error.message.is_empty() {
                 let token: Lexer.Token = cursor.lookahead
                 let op: chr = token.infix
@@ -178,11 +178,19 @@ mod Syntax {
             left
         }
 
-        priv fn postfix(ref cursor: Cursor, base: ulng): ulng {
+        priv fn postfix(ref cursor: Cursor, base: ulng, depth: int, grouped: bln): ulng {
             let id: ulng = base
             for cursor.error.message.is_empty() && cursor.lexer.matches(cursor.lookahead, ".") {
                 advance(cursor)
-                id = field_access(cursor, id)
+                let member: Lexer.Token = cursor.lookahead
+                let trial: Lexer = cursor.lexer
+                let next: Lexer.Token = trial.next()
+                if cursor.lexer.is_ident(member) && next.symbol == '(' && (grouped || !next.newline_before) {
+                    advance(cursor)
+                    let span: Diag.Span = Diag.Span[cursor.nodes.(id).span.start, member.span.end]
+                    push(cursor, Ast.Node[member.span, Kind.pipe_receiver(), '\0', id, 0])
+                    id = call(cursor, span, depth, grouped, true)
+                } else { id = field_access(cursor, id) }
             }
             id
         }
@@ -219,12 +227,12 @@ mod Syntax {
             if cursor.lexer.matches(token, "if") { ret if_expression(cursor, depth, grouped) }
             if token.symbol == '@' { ret builtin(cursor, depth) }
             if cursor.lexer.is_ident(token) {
-                let callee: Diag.Span = callable_path(cursor, grouped)
-                if callee.start != callee.end {
-                    if cursor.lookahead.symbol == '(' { ret call(cursor, callee, depth, grouped) }
-                    ret record_literal(cursor, callee, depth)
-                }
+                let record: Diag.Span = constructor_path(cursor, grouped)
+                if record.start != record.end { ret record_literal(cursor, record, depth) }
                 advance(cursor)
+                if cursor.lookahead.symbol == '(' && (grouped || !cursor.lookahead.newline_before) {
+                    ret call(cursor, token.span, depth, grouped, false)
+                }
                 ret push(cursor, Ast.Node[token.span, Kind.name(), '\0', 0, 0])
             }
             if !token.is_assign && (token.symbol == '+' || token.symbol == '-' || token.symbol == '~'

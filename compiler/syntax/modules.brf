@@ -105,42 +105,18 @@ mod Syntax {
             Path[Diag.Span[first.span.start, scanned.end], scanned.last]
         }
 
-        // A dotted identifier sequence in an expression is only consumed as a
-        // path here if followed by call or construction delimiters. Otherwise
-        // the normal postfix parser builds value/field nodes.
-        priv fn callable_path(ref cursor: Cursor, grouped: bln): Diag.Span {
-            let start: ulng = cursor.lookahead.span.start
-            let end: ulng = cursor.lookahead.span.end
+        // Record construction needs a type path. Other dotted expressions
+        // pass through postfix parsing so the checker can see their receiver.
+        priv fn constructor_path(ref cursor: Cursor, grouped: bln): Diag.Span {
+            let first: Lexer.Token = cursor.lookahead
             let lexer: Lexer = cursor.lexer
-            let next: Lexer.Token = lexer.next()
-            let best_end: ulng = start
-            let best_lexer: Lexer = lexer
-            let best_next: Lexer.Token = next
-            for {
-                if (next.symbol == '(' || next.symbol == '[') && (grouped || !next.newline_before) {
-                    best_end = end
-                    best_lexer = lexer
-                    best_next = next
-                    if next.symbol == '[' { break }
-                    let trial: Lexer = lexer
-                    let args: Lexer.TypeScan = trial.scan_type_args(next, 0)
-                    if !args.error.is_empty() || (!trial.matches(args.next, ".") && args.next.symbol != '[') { break }
-                    lexer = trial
-                    end = args.end
-                    next = args.next
-                    if next.symbol == '[' { cont }
-                }
-                if !lexer.matches(next, ".") { break }
-                let segment: Lexer.Token = lexer.next()
-                if !lexer.is_ident(segment) { break }
-                end = segment.span.end
-                next = lexer.next()
+            let scanned: Lexer.TypeScan = lexer.scan_type(first, 0)
+            if scanned.error.is_empty() && scanned.next.symbol == '[' && (grouped || !scanned.next.newline_before) {
+                cursor.lexer = lexer
+                cursor.lookahead = scanned.next
+                ret Diag.Span[first.span.start, scanned.end]
             }
-            if best_end != start {
-                cursor.lexer = best_lexer
-                cursor.lookahead = best_next
-            }
-            Diag.Span[start, best_end]
+            Diag.Span[first.span.start, first.span.start]
         }
 
         priv fn path_root(ref cursor: Cursor, id: ulng): ulng {
