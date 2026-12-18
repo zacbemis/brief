@@ -1,4 +1,5 @@
 use std.Arr
+use std.Str
 use Backend.Qbe
 use Syntax.Ast
 use Syntax.Parser
@@ -6,14 +7,21 @@ use Syntax.Parser
 mod Compiler {
     type Result [error: Diag.Error, emitted: bln, types: Types.Table]
 
-    fn compile_to_qbe(files: Source.Files): Result {
+    fn compile_to_qbe(ref files: Source.Files, no_std: bln, argv0: Str, first_input: Str): Result {
         let source: Arr(byt) = files.bytes.values()
         let parsed: Parser.Result = Parser.parse(source, files.inputs)
         if !parsed.error.message.is_empty() {
             Ast.free(parsed.program)
             ret Result[parsed.error, false, Types.Table.new()]
         }
-        let checked: Sema.Result = Sema.check(source, parsed.program)
+        if !no_std {
+            let missing: Str = StdSources.add(parsed.program, files, argv0, first_input)
+            if !missing.is_empty() {
+                Ast.free(parsed.program)
+                ret Result[Diag.error(0, missing), false, Types.Table.new()]
+            }
+        }
+        let checked: Sema.Result = Sema.check(files.bytes.values(), parsed.program)
         Ast.free(parsed.program)
         if !checked.error.message.is_empty() {
             Sema.free(checked.program)

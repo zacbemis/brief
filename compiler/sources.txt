@@ -1,5 +1,6 @@
 main.brf
 source.brf
+std_sources.brf
 lib.brf
 diag.brf
 operators.brf

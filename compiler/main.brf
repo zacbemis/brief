@@ -7,9 +7,16 @@ fn main(args: Arr(Str)): int {
         IO.eprintln("usage: brief-stage1 <input.brf>... (emits QBE to stdout)")
         ret 1
     }
+    let no_std: bln = false
+    let first: Str = ""
     let files: Source.Files = Source.new()
     for i: ulng in 1..args.len() {
         let path: Str = args.(i)
+        if path == "--no-std" {
+            no_std = true
+            cont
+        }
+        if first.is_empty() { first = path }
         let error: Str = Source.read(files, path)
         if !error.is_empty() {
             files.free()
@@ -19,7 +26,7 @@ fn main(args: Arr(Str)): int {
             ret 1
         }
     }
-    let result: Compiler.Result = Compiler.compile_to_qbe(files)
+    let result: Compiler.Result = Compiler.compile_to_qbe(files, no_std, args.0, first)
     if !result.error.message.is_empty() {
         Diag.report(files, result.types, result.error)
         result.types.free()

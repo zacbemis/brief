@@ -11,12 +11,15 @@ mod Syntax {
         priv type Cursor [lexer: Lexer, lookahead: Lexer.Token, error: Diag.Error, nodes: Vec(Ast.Node),
             annotations: Vec(Ast.TypeName), scope: ulng]
 
-        fn parse(source: Arr(byt), inputs: Vec(Source.Input)): Result {
-            let program: Ast.Program = Ast.Program[Vec(Ast.Function).new(), Vec(Ast.Record).new(), Vec(Ast.TypeName).new(),
+        fn empty_program(): Ast.Program {
+            Ast.Program[Vec(Ast.Function).new(), Vec(Ast.Record).new(), Vec(Ast.TypeName).new(),
                 Vec(Ast.Module).new(), Vec(Ast.Import).new()]
+        }
+
+        fn parse(source: Arr(byt), inputs: Vec(Source.Input)): Result {
+            let program: Ast.Program = empty_program()
             for i: ulng in 0..inputs.len() {
-                let input: Source.Input = inputs.(i)
-                let error: Diag.Error = parse_file(program, source.slice(0, input.end), input.start, i)
+                let error: Diag.Error = append(program, source, inputs.(i), i)
                 if !error.message.is_empty() { ret Result[program, error] }
             }
             if program.functions.is_empty() && program.records.is_empty() && program.imports.is_empty()
@@ -26,11 +29,17 @@ mod Syntax {
             Result[program, Diag.none()]
         }
 
+        // Stage 1 can append files after the first parse to load std modules.
+        fn append(ref program: Ast.Program, source: Arr(byt), input: Source.Input, file: ulng): Diag.Error {
+            parse_file(program, source.slice(0, input.end), input.start, file)
+        }
+
         priv fn parse_file(ref program: Ast.Program, source: Arr(byt), start: ulng, file: ulng): Diag.Error {
             let lexer: Lexer = Lexer.start(source, start)
             let first: Lexer.Token = lexer.next()
             let root: ulng = program.modules.len()
-            program.modules.add(Ast.Module[Diag.Span[start, start], Ast.absent(), file, false, Vec(Ast.ModuleParam).new(), Vec(Ast.Contract).new()])
+            program.modules.add(Ast.Module[Diag.Span[start, start], Ast.absent(), file, false,
+                Vec(Ast.ModuleParam).new(), Vec(Ast.Contract).new()])
             let cursor: Cursor = Cursor[lexer, first, Diag.none(), Vec(Ast.Node).new(), program.annotations, root]
             items(cursor, program, 0)
             program.annotations = cursor.annotations
