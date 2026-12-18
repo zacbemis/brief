@@ -219,6 +219,10 @@ also names its same-named record, if it has one. Stage 1 supports parameterized
 modules such as `mod Box(T: Any)` and paths like `Box(int).new`. Aliases with
 the same type arguments share an instance. `priv` restricts access to the
 owning module and its descendants; instances share their template's visibility.
+A dotted call on a value, `value.f(args)`, passes `value` as the first runtime
+argument. The receiver's record module takes precedence over lexical lookup.
+The first parameter determines whether the value is copied or passed by
+reference. A qualified call such as `Module.f(args)` adds no argument.
 
 Locals, parameters, and returns support `byt`, `sht`, `usht`, `int`, `uint`,
 `lng`, `ulng`, `flt`, `dbl`, `bln`, `chr`, and `[]`. Stage 1 supports assignment,
@@ -269,8 +273,8 @@ and returns can be scalars or references, and a return may be `[]` (C `void`).
 Pass records by reference at the C boundary. Declarations in different modules
 that link to the same C symbol must have matching signatures.
 
-Contract bounds on module parameters, method calls, automatic standard-library
-loading, and literals that depend on contracts are not yet implemented in stage 1.
+Contracts and their literals, contract bounds on module parameters, and
+automatic standard-library loading are not yet implemented in stage 1.
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:

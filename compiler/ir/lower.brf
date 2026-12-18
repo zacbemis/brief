@@ -117,6 +117,11 @@ mod Ir {
         }
 
         if node.kind == 'C' { ret lower_call(state, nodes, id, node) }
+        if node.kind == 'V' {
+            let receiver: Value = state.values.(node.left)
+            if node.op == 'r' { ret load_address(state, node.ty, receiver) }
+            ret receiver
+        }
         if node.kind == 'p' { ret lower_place(state, id, node) }
         if node.kind == 'q' { ret indirect_place(state, id, node, state.values.(node.left)) }
         if node.kind == 'X' { ret lower_record(state, nodes, node) }

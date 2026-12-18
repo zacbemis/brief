@@ -10,7 +10,8 @@ mod Ir {
         for current != Ast.absent() {
             let arg: Sema.Node = nodes.(current)
             if state.types.size(arg.ty) != 0 {
-                state.arguments.add(Argument[arg.ty, state.values.(arg.left)])
+                let value: Value = state.values.(if arg.kind == 'V' { current } else { arg.left })
+                state.arguments.add(Argument[arg.ty, value])
             }
             current = arg.right
         }

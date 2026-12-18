@@ -86,7 +86,7 @@ mod Sema {
         Specialization[id, Diag.none()]
     }
 
-    priv fn instantiate_call(ref state: Checker, decl: ulng, start: Ast.Node): ulng {
+    priv fn instantiate_call(ref state: Checker, decl: ulng, start: Ast.Node, piped: bln): ulng {
         let func: Ast.Function = state.declarations.functions.decls.(decl).syntax
         let args: Vec(chr) = Vec(chr).with_capacity(func.type_params.len())
         let call: Ast.Node = state.syntax.nodes.(start.left)
@@ -99,6 +99,7 @@ mod Sema {
             marker = state.syntax.nodes.(marker).right
         }
         let end: ulng = state.work.len()
+        let receiver: bln = piped
         for i: ulng in 0..func.groups.len() {
             let group: Ast.ParamGroup = func.groups.(i)
             if group.is_type {
@@ -110,7 +111,10 @@ mod Sema {
                     state.uses.(marker) = 'x'
                     args.add(ty)
                 }
-            } else { end -= group.count }
+            } else {
+                end -= group.count - (if receiver { 1 } else { 0 })
+                receiver = false
+            }
             if !state.error.message.is_empty() { break }
         }
         let id: ulng = Ast.absent()

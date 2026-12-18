@@ -3,6 +3,71 @@ use Syntax.Ast
 use Syntax.Lexer
 
 mod Sema {
+    priv fn check_piped_call(ref state: Checker, id: ulng, node: Ast.Node, receiver: ulng): Node {
+        resolve_numeric(state, receiver, '\0')
+        let ty: chr = state.typed.(receiver).ty
+        if ty == 'n' {
+            // The Rust checker doesn't check arguments after the receiver has
+            // already diverged. The receiver itself will close the IR block.
+            for i: ulng in (id + 1)..node.left { state.uses.(i) = 'x' }
+            state.calls.add(CallFrame[Ast.absent(), 0, true])
+            ret no_value('n')
+        }
+        let span: Diag.Span = state.syntax.nodes.(id - 1).span
+        let name: Str = spelling(state.source, span)
+        let resolver: Resolver = state.declarations.resolver
+        let function: Item = missing_item()
+        if Types.is_record(ty) {
+            let owner: ulng = state.declarations.types.record(ty).owner
+            let owned: Item = member(resolver, owner, name)
+            if owned.kind == 'f' { function = owned }
+        }
+        if function.kind != 'f' { function = lookup_name(resolver, state.context, name) }
+        if function.kind != 'f' {
+            state.error = Diag.named(span.start, "no function for piped call to", name, "")
+            ret no_value('u')
+        }
+        if function.is_private && !inside(resolver, state.context.module, function.owner) {
+            state.error = Diag.named(span.start, "private item", name, " is not accessible here")
+            ret no_value('u')
+        }
+        prepare_call(state, id, node, function.id, name, receiver)
+    }
+
+    priv fn capture_receiver(ref state: Checker, id: ulng, expected: chr): Node {
+        let operand: Node = state.typed.(id)
+        let span: Diag.Span = state.syntax.nodes.(id).span
+        let actual: chr = operand.ty
+        let read: bln = false
+        if Types.is_ref(expected) {
+            let origin: chr = projection_origin(state, id)
+            if origin == 'c' {
+                state.error = Diag.error(span.start, "cannot create reference to `const` field")
+                ret no_value('u')
+            }
+            if origin == 'm' {
+                if state.declarations.types.size(actual) == 0 {
+                    state.error = Diag.typed(span.start, "cannot create reference to zero-sized type", actual, "")
+                    ret no_value('u')
+                }
+                actual = Types.reference(actual)
+            } else if Types.is_address(actual) { actual = Types.reference(Types.pointee(actual)) }
+            else {
+                state.error = Diag.error(span.start, "cannot create reference to temporary value")
+                ret no_value('u')
+            }
+        } else {
+            // A projection may have an address even when it is a field of a
+            // temporary record and is therefore not a mutable place.
+            read = operand.op == 'f' && (operand.kind == 'g' || operand.kind == 'A' || operand.kind == 'n' ||
+                (operand.kind == 'C' && Types.is_ref(@convert(chr, @convert(uint, operand.left)))))
+        }
+        if actual != expected { state.error = Diag.type_mismatch(span.start, expected, actual) }
+        // Lowered before the explicit arguments, so a by-value record is
+        // snapshotted and a reference keeps the address selected at this point.
+        Node['V', expected, if read { 'r' } else { '\0' }, id, Ast.absent(), 0]
+    }
+
     // Namespace expressions are only intermediate operands of dotted paths.
     priv fn namespace_value(): Node { Node['M', 'u', '\0', 0, 0, 0] }
 

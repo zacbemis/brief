@@ -1,6 +1,4 @@
 // Both compiler stages should return 42.
-type Partial [count: int, bonus: int]
-
 fn main(): int {
     let raw: byt = @max(byt)
     raw += 2 // Wraps to 1 without promoting to int.
@@ -24,17 +22,19 @@ fn main(): int {
     } else {
         @trap()
     }
-    ref first: Partial = @stack(Partial, 2)
-    ref second: Partial = first.adr + 1
-    first = Partial[x, 0]
-    second = Partial[0, bonus]
-    Totals(int).add_into(first.count, second.bonus)
+    ref first: Totals(int) = @stack(Totals(int), 2)
+    ref second: Totals(int) = first.adr + 1
+    first = Totals(int)[x, 0]
+    second = Totals(int)[0, bonus]
+    first.add_into(second.bonus)
     ret first.count
 }
 
 mod Totals(T: Any) {
-    fn add_into(ref target: T, value: T) {
-        target += value
+    type Totals [count: T, bonus: T]
+
+    fn add_into(ref target: Totals, value: T) {
+        target.count += value
     }
 }
 

@@ -65,10 +65,7 @@ mod Sema {
         let dotted: bln = node.op == '.'
         if dotted {
             let receiver: ulng = ungroup(state.syntax.nodes, state.syntax.nodes.(id - 1).left)
-            if state.typed.(receiver).kind != 'M' {
-                state.error = Diag.error(node.span.start, "expected a module before the dotted call")
-                ret no_value('u')
-            }
+            if state.typed.(receiver).kind != 'M' { ret check_piped_call(state, id, node, receiver) }
         }
         let root: Str = first_name(state.declarations.resolver, node.span)
         if !dotted && state.scope.resolve(root).id != Scope.missing() {
@@ -84,36 +81,39 @@ mod Sema {
             state.error = Diag.named(node.span.start, "cannot call type", name, " as a function")
         } else if item.item.kind != 'f' {
             state.error = Diag.named(node.span.start, "undefined function", name, "")
-        } else {
-            let decl: ulng = item.item.id
-            state.error = check_group_arity(state.syntax.nodes, node, state.declarations.functions.decls.(decl).syntax.groups, name)
-            if state.error.message.is_empty() {
-                state.error = flush_signatures(state.declarations, Ast.absent())
-                if !state.error.message.is_empty() { ret no_value('u') }
-                let concrete: ulng = state.declarations.functions.concrete.(decl)
-                let callee: ulng = if concrete == Ast.absent() { instantiate_call(state, decl, node) } else { concrete }
-                if state.error.message.is_empty() {
-                    let sig: Signature = state.declarations.functions.entries.(callee).signature
-                    let arg: ulng = state.syntax.nodes.(node.left).right
-                    let i: ulng = sig.params.len()
-                    for arg != Ast.absent() && arg != id {
-                        let marker: Ast.Node = state.syntax.nodes.(arg)
-                        if state.uses.(arg) != 'x' {
-                            i -= 1
-                            if Types.is_ref(sig.params.(i)) { set_reference_use(state, marker.left, sig.params.(i)) }
-                        }
-                        arg = marker.right
-                    }
-                    state.calls.add(CallFrame[callee, 0, false])
-                }
-            }
-        }
-        // A namespace-qualified call has no receiver in its ABI.
-        if dotted { ret Node['P', 'u', '\0', 0, Ast.absent(), 0] }
+        } else { ret prepare_call(state, id, node, item.item.id, name, Ast.absent()) }
         no_value('u')
     }
 
-    priv fn check_group_arity(nodes: Vec(Ast.Node), start: Ast.Node, expected: Vec(Ast.ParamGroup), name: Str): Diag.Error {
+    priv fn prepare_call(ref state: Checker, id: ulng, node: Ast.Node, decl: ulng, name: Str, receiver: ulng): Node {
+        let piped: bln = receiver != Ast.absent()
+        let groups: Vec(Ast.ParamGroup) = state.declarations.functions.decls.(decl).syntax.groups
+        state.error = check_group_arity(state.syntax.nodes, node, groups, name, piped)
+        if !state.error.message.is_empty() { ret no_value('u') }
+        state.error = flush_signatures(state.declarations, Ast.absent())
+        if !state.error.message.is_empty() { ret no_value('u') }
+        let concrete: ulng = state.declarations.functions.concrete.(decl)
+        let callee: ulng = if concrete == Ast.absent() { instantiate_call(state, decl, node, piped) } else { concrete }
+        if !state.error.message.is_empty() { ret no_value('u') }
+        let sig: Signature = state.declarations.functions.entries.(callee).signature
+        let capture: Node = if piped { capture_receiver(state, receiver, sig.params.(0)) }
+            else { Node['P', 'u', '\0', 0, Ast.absent(), 0] }
+        if !state.error.message.is_empty() { ret no_value('u') }
+        let arg: ulng = state.syntax.nodes.(node.left).right
+        let i: ulng = sig.params.len()
+        for arg != Ast.absent() && arg != id {
+            let marker: Ast.Node = state.syntax.nodes.(arg)
+            if state.uses.(arg) != 'x' {
+                i -= 1
+                if Types.is_ref(sig.params.(i)) { set_reference_use(state, marker.left, sig.params.(i)) }
+            }
+            arg = marker.right
+        }
+        state.calls.add(CallFrame[callee, if piped { 1 } else { 0 }, false])
+        capture
+    }
+
+    priv fn check_group_arity(nodes: Vec(Ast.Node), start: Ast.Node, expected: Vec(Ast.ParamGroup), name: Str, piped: bln): Diag.Error {
         let group: ulng = start.right
         let count: ulng = 0
         for group != Ast.absent() {
@@ -123,13 +123,25 @@ mod Sema {
         if count != expected.len() {
             ret Diag.named(start.span.start, "wrong number of argument groups for function", name, "")
         }
+        let receiver_group: ulng = Ast.absent()
+        if piped {
+            for j: ulng in 0..expected.len() {
+                if !expected.(j).is_type { receiver_group = j
+                    break
+                }
+            }
+            if receiver_group == Ast.absent() {
+                ret Diag.named(start.span.start, "function", name, " has no runtime parameter for a receiver")
+            }
+        }
         group = start.right
         let i: ulng = count
         let error: Diag.Error = Diag.none()
         for i > 0 {
             i -= 1
             let provided: Ast.Node = nodes.(group)
-            if provided.left != expected.(i).count {
+            let supplied: ulng = provided.left + (if i == receiver_group { 1 } else { 0 })
+            if supplied != expected.(i).count {
                 let message: Str = if expected.(i).is_type { "wrong number of type arguments in group for function" }
                     else if count == 1 { "wrong number of arguments to function" }
                     else { "wrong number of arguments in group for function" }
@@ -152,7 +164,7 @@ mod Sema {
 
     priv fn check_call_end(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
         let frame: CallFrame = state.calls.take()
-        if frame.callee == Ast.absent() { ret namespace_value() }
+        if frame.callee == Ast.absent() { ret if frame.diverges { no_value('n') } else { namespace_value() } }
         let abi_ty: chr = state.declarations.functions.entries.(frame.callee).signature.return_ty
         let mode: chr = if use_mode == '\0' { node.op } else { use_mode }
         let ty: chr = abi_ty
