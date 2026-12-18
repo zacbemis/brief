@@ -12,36 +12,57 @@ mod Sema {
     // A reference type in this table is a contextual hint, not a conversion.
     // Otherwise: a = take address, s = rebindable slot, w = write-only
     // destination, m = read/modify/write destination, zero = ordinary value.
-    priv fn reference_uses(source: Arr(byt), syntax: Ast.Function, functions: Vec(Ast.Function), symbols: Map(Str, ulng)): Vec(chr) {
+    priv fn reference_uses(source: Arr(byt), syntax: Ast.Function, functions: Vec(Signature), return_ty: chr,
+        symbols: Map(Str, ulng), types: Types.Table, annotations: Vec(Ast.TypeName)): Vec(chr) {
         let uses: Vec(chr) = Vec(chr).with_capacity(syntax.nodes.len())
         for 0..syntax.nodes.len() { uses.add('\0') }
         let i: ulng = uses.len()
-        if Types.is_ref(syntax.return_ty) { uses.(syntax.body) = syntax.return_ty }
+        if Types.is_ref(return_ty) { uses.(syntax.body) = return_ty }
         for i > 0 {
             i -= 1
             let node: Ast.Node = syntax.nodes.(i)
             let mode: chr = uses.(i)
-            if node.kind == Kind.binding() && Types.is_ref(node.op) {
-                uses.(node.left) = node.op
-            } else if node.kind == Kind.return_stmt() && Types.is_ref(syntax.return_ty) && node.left != Ast.absent() {
-                uses.(node.left) = syntax.return_ty
+            if node.kind == Kind.binding() && annotations.(node.right).reference {
+                let resolved: TypeRef = resolve_type(source, types, annotations.(node.right))
+                uses.(node.left) = resolved.ty
+            } else if node.kind == Kind.return_stmt() && Types.is_ref(return_ty) && node.left != Ast.absent() {
+                uses.(node.left) = return_ty
             } else if node.kind == Kind.call() {
                 let start: Ast.Node = syntax.nodes.(node.left)
                 let name: Str = spelling(source, start.span)
                 // Ordinary call checking still handles shadowing and invalid calls.
                 if symbols.has(name) {
-                    let params: Vec(Ast.Param) = functions.(symbols.(name)).params
+                    let params: Vec(chr) = functions.(symbols.(name)).params
                     if params.len() == start.left {
                         let arg: ulng = node.right
                         let p: ulng = params.len()
                         for p > 0 {
                             p -= 1
                             let marker: Ast.Node = syntax.nodes.(arg)
-                            if Types.is_ref(params.(p).ty) { uses.(marker.left) = params.(p).ty }
+                            if Types.is_ref(params.(p)) { uses.(marker.left) = params.(p) }
                             arg = marker.right
                         }
                     }
                 }
+            } else if node.kind == Kind.record() {
+                let start: Ast.Node = syntax.nodes.(node.left)
+                let ty: chr = types.find(spelling(source, start.span))
+                if Types.is_record(ty) {
+                    let fields: Vec(Types.Field) = types.record(ty).fields
+                    if fields.len() == start.left {
+                        let arg: ulng = node.right
+                        let p: ulng = fields.len()
+                        for p > 0 {
+                            p -= 1
+                            let marker: Ast.Node = syntax.nodes.(arg)
+                            let field_ty: chr = fields.(p).ty
+                            if Types.is_ref(field_ty) { uses.(marker.left) = field_ty }
+                            arg = marker.right
+                        }
+                    }
+                }
+            } else if node.kind == Kind.field() {
+                uses.(ungroup(syntax.nodes, node.left)) = 'f'
             } else if node.kind == Kind.assign() {
                 uses.(node.left) = if node.op == '=' { 'w' } else { 'm' }
             } else if node.kind == Kind.address() {
@@ -74,13 +95,14 @@ mod Sema {
             ret no_value('u')
         }
         if mode == 's' { ret Node['S', local.ty, '\0', local.id, 0, 0] }
+        if mode == 'f' { ret Node[if reference { 'n' } else { 'A' }, inner, 'f', local.id, 0, 0] }
         if mode == 'w' || mode == 'm' {
             ret Node['p', inner, mode, local.id, 0, if reference { 1 } else { 0 }]
         }
         if mode == 'a' || Types.is_ref(mode) {
-            if inner == 'u' {
-                state.error = Diag.error(node.span.start, if mode == 'a' { "cannot take address of zero-sized type `[]`" }
-                    else { "cannot create reference to zero-sized type `[]`" })
+            if state.types.size(inner) == 0 {
+                state.error = Diag.typed(node.span.start, if mode == 'a' { "cannot take address of zero-sized type" }
+                    else { "cannot create reference to zero-sized type" }, inner, "")
                 ret no_value('u')
             }
             let ty: chr = if mode == 'a' { Types.address(inner) } else { Types.reference(inner) }
@@ -99,6 +121,9 @@ mod Sema {
                 ret Node['p', Types.address(Types.pointee(operand.ty)), mode, operand.left, 0, 0]
             }
             if operand.ty == 'n' { ret alias(state, base) }
+            if kind == Kind.field() && Types.is_ref(operand.ty) {
+                ret Node['q', Types.address(Types.pointee(operand.ty)), mode, base, 0, 0]
+            }
             if kind == Kind.name() {
                 let name: Str = spelling(state.source, state.syntax.nodes.(base).span)
                 state.error = Diag.named(node.right, "cannot assign to address of non-reference", name, "")
@@ -108,7 +133,7 @@ mod Sema {
             }
             ret no_value('u')
         }
-        if operand.ty == 'n' || kind == Kind.name() || kind == Kind.call() { ret alias(state, base) }
+        if operand.ty == 'n' || kind == Kind.name() || kind == Kind.call() || kind == Kind.field() { ret alias(state, base) }
         state.error = Diag.error(node.right, if Types.is_address(operand.ty) { "cannot access `.adr` on an address" }
             else { "cannot take address of temporary value" })
         no_value('u')
@@ -129,21 +154,21 @@ mod Sema {
         resolve_numeric(state, id, 'l')
         let ty: chr = state.typed.(id).ty
         if state.error.message.is_empty() && ty != 'n' && !Types.is_int(ty) {
-            state.error = Diag.named(state.syntax.nodes.(id).span.start,
-                "address arithmetic requires integer offset, found", Types.name(ty), "")
+            state.error = Diag.typed(state.syntax.nodes.(id).span.start,
+                "address arithmetic requires integer offset, found", ty, "")
         }
     }
 
     priv fn check_address_builtin(ref state: Checker, node: Ast.Node): Node {
         let elem: chr = state.typed.(node.right).ty
         let stack: bln = node.op == 'k'
-        if elem == 'u' || Types.is_ref(elem) {
+        if state.types.size(elem) == 0 || Types.is_ref(elem) {
             let message: Str = if stack {
-                if elem == 'u' { "cannot stack-allocate zero-sized type" } else { "cannot stack-allocate reference type" }
+                if !Types.is_ref(elem) { "cannot stack-allocate zero-sized type" } else { "cannot stack-allocate reference type" }
             } else {
-                if elem == 'u' { "cannot cast address to zero-sized type" } else { "cannot cast address to reference type" }
+                if !Types.is_ref(elem) { "cannot cast address to zero-sized type" } else { "cannot cast address to reference type" }
             }
-            state.error = Diag.named(state.syntax.nodes.(node.right).span.start, message, Types.name(elem), "")
+            state.error = Diag.typed(state.syntax.nodes.(node.right).span.start, message, elem, "")
             ret no_value('u')
         }
         let dst: chr = Types.address(elem)
@@ -163,7 +188,7 @@ mod Sema {
         let src: chr = state.typed.(node.left).ty
         if src == 'n' { ret alias(state, node.left) }
         if !Types.is_address(src) && state.error.message.is_empty() {
-            state.error = Diag.named(operand.span.start, "`@cast` requires an address, found", Types.name(src), "")
+            state.error = Diag.typed(operand.span.start, "`@cast` requires an address, found", src, "")
         }
         Node['a', dst, '\0', node.left, 0, 0]
     }

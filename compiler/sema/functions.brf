@@ -5,13 +5,17 @@ use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    type TypedProgram [functions: Vec(TypedFunction), main: ulng]
+    type TypedProgram [functions: Vec(TypedFunction), main: ulng, types: Types.Table]
     type Result [program: TypedProgram, error: Diag.Error]
+    priv type Signature [params: Vec(chr), return_ty: chr]
     priv type CallFrame [callee: ulng, next: ulng, diverges: bln]
 
     fn check(source: Arr(byt), program: Ast.Program): Result {
+        let layout: TypeResult = build_types(source, program.records)
+        let checked: TypedProgram = TypedProgram[Vec(TypedFunction).new(), Ast.absent(), layout.types]
+        if !layout.error.message.is_empty() { ret Result[checked, layout.error] }
         let symbols: Map(Str, ulng) = Map(Str, ulng).new()
-        let checked: TypedProgram = TypedProgram[Vec(TypedFunction).new(), Ast.absent()]
+        let signatures: Vec(Signature) = Vec(Signature).new()
         let error: Diag.Error = Diag.none()
         // Register signatures before checking any body. Function IDs are their
         // declaration indices, including for forward and recursive calls.
@@ -22,14 +26,18 @@ mod Sema {
                 error = Diag.named(func.name.start, "cannot define function with primitive type name", name, "")
                 break
             }
-            if symbols.has(name) {
+            if symbols.has(name) || layout.types.find(name) != '\0' {
                 error = Diag.named(func.name.start, "duplicate function", name, "")
+                break
+            }
+            let result: TypeRef = resolve_type(source, layout.types, func.return_ty)
+            if !result.error.message.is_empty() { error = result.error
                 break
             }
             if name == "main" {
                 checked.main = i
-                if func.return_ty != 'i' {
-                    error = Diag.error(func.return_span.start, "`main` must return `int`")
+                if result.ty != 'i' {
+                    error = Diag.error(func.return_ty.span.start, "`main` must return `int`")
                     break
                 }
                 if !func.params.is_empty() {
@@ -37,6 +45,16 @@ mod Sema {
                     break
                 }
             }
+            let params: Vec(chr) = Vec(chr).new()
+            for j: ulng in 0..func.params.len() {
+                let param: TypeRef = resolve_type(source, layout.types, func.params.(j).ty)
+                if !param.error.message.is_empty() { error = param.error
+                    break
+                }
+                params.add(param.ty)
+            }
+            signatures.add(Signature[params, result.ty])
+            if !error.message.is_empty() { break }
             symbols.add(name, i)
         }
         if error.message.is_empty() && checked.main == Ast.absent() {
@@ -44,7 +62,7 @@ mod Sema {
         }
         if error.message.is_empty() {
             for i: ulng in 0..program.functions.len() {
-                let body: FunctionResult = check_function(source, program.functions.(i), program.functions, symbols)
+                let body: FunctionResult = check_function(source, program.functions.(i), signatures, signatures.(i), symbols, layout.types, program.annotations)
                 checked.functions.add(body.function)
                 if !body.error.message.is_empty() {
                     error = body.error
@@ -53,6 +71,8 @@ mod Sema {
             }
         }
         symbols.free()
+        for i: ulng in 0..signatures.len() { signatures.(i).params.free() }
+        signatures.free()
         Result[checked, error]
     }
 
@@ -68,11 +88,12 @@ mod Sema {
         for i: ulng in 0..state.syntax.params.len() {
             let param: Ast.Param = state.syntax.params.(i)
             let name: Str = spelling(state.source, param.name)
-            if state.scope.define(name, param.ty) == Scope.missing() {
+            let ty: chr = state.signature.params.(i)
+            if state.scope.define(name, ty) == Scope.missing() {
                 state.error = Diag.named(param.name.start, "duplicate parameter", name, "")
                 ret
             }
-            state.locals.add(param.ty)
+            state.locals.add(ty)
         }
     }
 
@@ -80,7 +101,7 @@ mod Sema {
         let name: Str = spelling(state.source, node.span)
         if state.scope.resolve(name).id != Scope.missing() {
             state.error = Diag.named(node.span.start, "cannot call local variable", name, " as a function")
-        } else if Types.from_name(name) != '\0' {
+        } else if state.types.find(name) != '\0' {
             state.error = Diag.named(node.span.start, "cannot call type", name, " as a function")
         } else if !state.symbols.has(name) {
             state.error = Diag.named(node.span.start, "undefined function", name, "")
@@ -97,7 +118,7 @@ mod Sema {
 
     priv fn check_call_argument(ref state: Checker, node: Ast.Node): Node {
         let frame: CallFrame = state.calls.last()
-        let expected: chr = state.functions.(frame.callee).params.(frame.next).ty
+        let expected: chr = state.functions.(frame.callee).params.(frame.next)
         require_type(state, node.left, expected)
         state.calls.last().next += 1
         if state.typed.(node.left).ty == 'n' { state.calls.last().diverges = true }
@@ -114,7 +135,7 @@ mod Sema {
         } else if Types.is_ref(abi_ty) {
             let inner: chr = Types.pointee(abi_ty)
             if mode == 'a' { ty = Types.address(inner) }
-            else if mode == '\0' || mode == 'w' || mode == 'm' { ty = inner }
+            else if mode == '\0' || mode == 'f' || mode == 'w' || mode == 'm' { ty = inner }
         } else if mode == 'a' || mode == 'w' || mode == 'm' {
             state.error = Diag.error(node.span.start, if mode == 'a' { "cannot take address of temporary value" }
                 else { "invalid assignment target" })

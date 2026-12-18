@@ -27,10 +27,12 @@ fn main(args: Arr(Str)): int {
     }
     let result: Compiler.Result = Compiler.compile_to_qbe(source.values())
     if !result.error.message.is_empty() {
-        Diag.report(path, source.values(), result.error)
+        Diag.report(path, source.values(), result.types, result.error)
+        result.types.free()
         source.free()
         ret 1
     }
+    result.types.free()
     source.free()
     if !result.emitted {
         IO.eprintln("error: could not write QBE output")

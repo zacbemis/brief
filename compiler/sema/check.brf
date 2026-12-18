@@ -15,9 +15,13 @@ mod Sema {
     priv type Checker [
         source: Arr(byt)
         syntax: Ast.Function
-        functions: Vec(Ast.Function)
+        functions: Vec(Signature)
+        signature: Signature
+        types: Types.Table
+        annotations: Vec(Ast.TypeName)
         symbols: Map(Str, ulng)
         calls: Vec(CallFrame)
+        records: Vec(RecordFrame)
         negations: Vec(ulng)
         uses: Vec(chr)
         typed: Vec(Node)
@@ -30,11 +34,12 @@ mod Sema {
         error: Diag.Error
     ]
 
-    priv fn check_function(source: Arr(byt), syntax: Ast.Function, functions: Vec(Ast.Function), symbols: Map(Str, ulng)): FunctionResult {
+    priv fn check_function(source: Arr(byt), syntax: Ast.Function, functions: Vec(Signature), signature: Signature,
+        symbols: Map(Str, ulng), types: Types.Table, annotations: Vec(Ast.TypeName)): FunctionResult {
         let count: ulng = syntax.nodes.len()
         let state: Checker = Checker[
-            source, syntax, functions, symbols, Vec(CallFrame).new(), find_negations(syntax.nodes),
-            reference_uses(source, syntax, functions, symbols), Vec(Node).with_capacity(count),
+            source, syntax, functions, signature, types, annotations, symbols, Vec(CallFrame).new(), Vec(RecordFrame).new(), find_negations(syntax.nodes),
+            reference_uses(source, syntax, functions, signature.return_ty, symbols, types, annotations), Vec(Node).with_capacity(count),
             Vec(ulng).new(), Vec(ulng).new(), Vec(chr).new(), Vec(ulng).new(), Vec(LoopFrame).new(), Scope.new(), Diag.none()
         ]
         state.scope.enter(true)
@@ -45,8 +50,8 @@ mod Sema {
             if !state.error.message.is_empty() { break }
             state.typed.add(typed)
         }
-        if state.error.message.is_empty() && syntax.return_ty != 'u' {
-            require_type(state, syntax.body, syntax.return_ty)
+        if state.error.message.is_empty() && signature.return_ty != 'u' {
+            require_type(state, syntax.body, signature.return_ty)
         }
         // Discarded expressions have no enclosing type hint. Visit parents
         // first so the entire pending expression gets one consistent default.
@@ -66,7 +71,8 @@ mod Sema {
         state.loops.free()
         state.scope.free()
         state.calls.free()
-        FunctionResult[TypedFunction[state.typed, syntax.body, state.locals, syntax.params.len(), syntax.return_ty], state.error]
+        state.records.free()
+        FunctionResult[TypedFunction[state.typed, syntax.body, state.locals, syntax.params.len(), signature.return_ty], state.error]
     }
 
     priv fn check_node(ref state: Checker, id: ulng): Node {
@@ -80,6 +86,10 @@ mod Sema {
         let mode: chr = state.uses.(id)
         if node.kind == Kind.name() { ret check_name(state, node, mode) }
         if node.kind == Kind.address() { ret check_address(state, node, mode) }
+        if node.kind == Kind.field() { ret check_field(state, node, mode) }
+        if node.kind == Kind.record_start() { ret check_record_start(state, node) }
+        if node.kind == Kind.record_arg() { ret check_record_argument(state, node) }
+        if node.kind == Kind.record() { ret check_record_end(state, node) }
         if node.kind == Kind.null_value() { ret Node['i', if Types.is_ref(mode) { mode } else { '0' }, '\0', 0, 0, 0] }
         if node.kind == Kind.unary() {
             if node.op == '(' { ret alias(state, node.left) }
@@ -131,14 +141,15 @@ mod Sema {
             ret alias(state, node.left)
         }
         if node.kind == Kind.binding() {
-            require_type(state, node.left, node.op)
+            let ty: chr = check_type_name(state, state.annotations.(node.right))
+            require_type(state, node.left, ty)
             if !state.error.message.is_empty() { ret no_value('u') }
             let name: Str = spelling(state.source, node.span)
-            let local: ulng = state.scope.define(name, node.op)
+            let local: ulng = state.scope.define(name, ty)
             if local == Scope.missing() {
                 state.error = Diag.named(node.span.start, "duplicate variable", name, " in the same scope")
             } else {
-                state.locals.add(node.op)
+                state.locals.add(ty)
             }
             ret Node['s', 'u', '\0', local, node.left, 0]
         }
@@ -159,11 +170,11 @@ mod Sema {
         }
         if node.kind == Kind.return_stmt() {
             if node.left == Ast.absent() {
-                if state.syntax.return_ty != 'u' {
+                if state.signature.return_ty != 'u' {
                     state.error = Diag.error(node.span.start, "expected a return value")
                 }
             } else {
-                require_type(state, node.left, state.syntax.return_ty)
+                require_type(state, node.left, state.signature.return_ty)
             }
             state.scope.mark_diverging()
             ret Node['r', 'n', '\0', node.left, 0, 0]
@@ -209,9 +220,9 @@ mod Sema {
         if equality || ordering { resolve_null(state, node.right, lhs) }
         rhs = state.typed.(node.right).ty
         if equality {
-            if (lhs == 'u' || rhs == 'u') && state.error.message.is_empty() {
-                let operand: ulng = if lhs == 'u' { node.left } else { node.right }
-                state.error = Diag.error(state.syntax.nodes.(operand).span.start, "cannot compare values of type `[]`")
+            if (lhs == 'u' || rhs == 'u' || Types.is_record(lhs) || Types.is_record(rhs)) && state.error.message.is_empty() {
+                let operand: ulng = if lhs == 'u' || Types.is_record(lhs) { node.left } else { node.right }
+                state.error = Diag.typed(state.syntax.nodes.(operand).span.start, "cannot compare values of type", state.typed.(operand).ty, "")
             }
         } else if ordering {
             let operand: ulng = if lhs == 'n' { node.right } else { node.left }
@@ -243,7 +254,13 @@ mod Sema {
             }
         }
         let concrete: chr = if ty == 'F' { 'd' } else { ty }
-        state.error = Diag.named(state.syntax.nodes.(id).span.start, message, Types.name(concrete), "")
+        state.error = Diag.typed(state.syntax.nodes.(id).span.start, message, concrete, "")
+    }
+
+    priv fn check_type_name(ref state: Checker, name: Ast.TypeName): chr {
+        let result: TypeRef = resolve_type(state.source, state.types, name)
+        if !result.error.message.is_empty() { state.error = result.error }
+        result.ty
     }
 
     priv fn require_type(ref state: Checker, id: ulng, expected: chr) {

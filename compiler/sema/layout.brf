@@ -1,0 +1,141 @@
+use std.Arr
+use std.Map
+use std.Str
+use std.Vec
+use Syntax.Ast
+
+mod Sema {
+    priv type TypeResult [types: Types.Table, error: Diag.Error]
+    priv type TypeRef [ty: chr, error: Diag.Error]
+    priv type LayoutFrame [record: chr, next: ulng]
+
+    priv fn resolve_type(source: Arr(byt), types: Types.Table, name: Ast.TypeName): TypeRef {
+        let inner: TypeRef = resolve_pointee(source, types, name)
+        if !inner.error.message.is_empty() || !name.reference { ret inner }
+        if types.size(inner.ty) == 0 {
+            ret TypeRef['\0', Diag.typed(name.span.start, "cannot create reference to zero-sized type", inner.ty, "")]
+        }
+        TypeRef[Types.reference(inner.ty), Diag.none()]
+    }
+
+    priv fn resolve_pointee(source: Arr(byt), types: Types.Table, name: Ast.TypeName): TypeRef {
+        if name.unit { ret TypeRef['u', Diag.none()] }
+        let text: Str = spelling(source, name.span)
+        let ty: chr = types.find(text)
+        if ty == '\0' { ret TypeRef[ty, Diag.named(name.span.start, "unknown type", text, "")] }
+        TypeRef[ty, Diag.none()]
+    }
+
+    priv fn build_types(source: Arr(byt), decls: Vec(Ast.Record)): TypeResult {
+        let types: Types.Table = Types.Table.new()
+        if decls.len() > 196608 { ret TypeResult[types, Diag.error(0, "too many type declarations")] }
+        for i: ulng in 0..decls.len() {
+            let span: Diag.Span = decls.(i).name
+            let name: Str = spelling(source, span)
+            if types.find(name) != '\0' {
+                ret TypeResult[types, Diag.named(span.start, "duplicate type", name, "")]
+            }
+            types.add_record(name)
+        }
+        for i: ulng in 0..decls.len() {
+            let decl: Ast.Record = decls.(i)
+            ref record: Types.Record = types.records.(i)
+            let seen: Map(Str, bln) = Map(Str, bln).new()
+            let error: Diag.Error = Diag.none()
+            for j: ulng in 0..decl.fields.len() {
+                let field: Ast.Field = decl.fields.(j)
+                let name: Str = spelling(source, field.name)
+                if !name.is_empty() {
+                    if name == "adr" || seen.has(name) {
+                        error = Diag.named(field.name.start, if name == "adr" { "reserved field name" } else { "duplicate field" }, name, "")
+                        break
+                    }
+                    seen.add(name, true)
+                }
+                // Ref fields have pointer layout regardless of the pointee. Check
+                // their zero-size restriction after all records are laid out.
+                let resolved: TypeRef = resolve_pointee(source, types, field.ty)
+                if !resolved.error.message.is_empty() { error = resolved.error
+                    break
+                }
+                let ty: chr = if field.ty.reference { Types.reference(resolved.ty) } else { resolved.ty }
+                record.fields.add(Types.Field[name, ty, 0, field.is_const])
+            }
+            seen.free()
+            if !error.message.is_empty() { ret TypeResult[types, error] }
+        }
+        let error: Diag.Error = layout_records(types, decls)
+        if !error.message.is_empty() { ret TypeResult[types, error] }
+        for i: ulng in 0..decls.len() {
+            let record: Types.Record = types.records.(i)
+            for j: ulng in 0..record.fields.len() {
+                let ty: chr = record.fields.(j).ty
+                if Types.is_ref(ty) && types.size(Types.pointee(ty)) == 0 {
+                    ret TypeResult[types, Diag.typed(decls.(i).fields.(j).ty.span.start,
+                        "cannot create reference to zero-sized type", Types.pointee(ty), "")]
+                }
+            }
+        }
+        TypeResult[types, Diag.none()]
+    }
+
+    priv fn layout_records(ref types: Types.Table, decls: Vec(Ast.Record)): Diag.Error {
+        // Postorder traversal of value fields, without consuming the native
+        // call stack. Ref fields don't add dependencies to the layout graph.
+        let stack: Vec(LayoutFrame) = Vec(LayoutFrame).new()
+        let error: Diag.Error = Diag.none()
+        for i: ulng in 0..decls.len() {
+            if types.records.(i).layout == 'd' { cont }
+            types.records.(i).layout = 'v'
+            stack.add(LayoutFrame[Types.record_id(i), 0])
+            for !stack.is_empty() {
+                let frame: LayoutFrame = stack.last()
+                ref record: Types.Record = types.record(frame.record)
+                if frame.next == record.fields.len() {
+                    let offset: ulng = 0
+                    let align: ulng = 1
+                    for j: ulng in 0..record.fields.len() {
+                        ref field: Types.Field = record.fields.(j)
+                        let size: ulng = types.size(field.ty)
+                        if size > 0 {
+                            let field_align: ulng = types.align(field.ty)
+                            if field_align > align { align = field_align }
+                            offset = align_up(offset, field_align)
+                        }
+                        field.offset = offset
+                        offset += size
+                    }
+                    record.size = align_up(offset, align)
+                    if record.size > @convert(ulng, @max(uint)) {
+                        let span: Diag.Span = decls.(Types.record_index(frame.record)).name
+                        error = Diag.named(span.start, "type exceeds maximum size:", record.name, "")
+                        break
+                    }
+                    record.align = align
+                    record.layout = 'd'
+                    types.order.add(frame.record)
+                    stack.take()
+                    cont
+                }
+                stack.last().next += 1
+                let ty: chr = record.fields.(frame.next).ty
+                if !Types.is_record(ty) { cont }
+                ref dep: Types.Record = types.record(ty)
+                if dep.layout == 'v' {
+                    let span: Diag.Span = decls.(Types.record_index(ty)).name
+                    error = Diag.named(span.start, "recursive type", dep.name, " has infinite size")
+                    break
+                }
+                if dep.layout != 'd' {
+                    dep.layout = 'v'
+                    stack.add(LayoutFrame[ty, 0])
+                }
+            }
+            if !error.message.is_empty() { break }
+        }
+        stack.free()
+        error
+    }
+
+    priv fn align_up(size: ulng, align: ulng): ulng { (size + align - 1) & ~(align - 1) }
+}

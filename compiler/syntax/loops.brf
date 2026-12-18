@@ -22,10 +22,10 @@ mod Syntax {
                     advance(cursor)
                     expect(cursor, ":", "expected `:`")
                     if !cursor.error.message.is_empty() { ret }
-                    let ty: chr = type_annotation(cursor)
+                    let ty: ulng = annotation(cursor, false)
                     expect(cursor, "in", "expected `in`")
                     if !cursor.error.message.is_empty() { ret }
-                    cursor.nodes.(header) = Ast.Node[name, Kind.range_header(), ty, 0, 0]
+                    cursor.nodes.(header) = Ast.Node[name, Kind.range_header(), 'v', ty, 0]
                 }
                 first = expression(cursor, 1, depth + 1, false)
                 if !cursor.error.message.is_empty() { ret }

@@ -55,12 +55,13 @@ mod Sema {
 
     priv fn check_range(ref state: Checker, header: Ast.Node, start: ulng, end: ulng): chr {
         if header.op != '\0' {
-            if !Types.is_int(header.op) {
-                state.error = Diag.named(header.span.start, "range loop variable must be an integer type, found", Types.name(header.op), "")
+            let ty: chr = check_type_name(state, state.annotations.(header.left))
+            if state.error.message.is_empty() && !Types.is_int(ty) {
+                state.error = Diag.typed(header.span.start, "range loop variable must be an integer type, found", ty, "")
             }
-            require_type(state, start, header.op)
-            require_type(state, end, header.op)
-            ret header.op
+            require_type(state, start, ty)
+            require_type(state, end, ty)
+            ret ty
         }
 
         resolve_numeric(state, start, state.typed.(end).ty)
@@ -70,7 +71,7 @@ mod Sema {
         let ty: chr = if start_ty != 'n' { start_ty } else { if end_ty != 'n' { end_ty } else { 'i' } }
         if !Types.is_int(ty) && state.error.message.is_empty() {
             let bound: ulng = if start_ty != 'n' { start } else { end }
-            state.error = Diag.named(state.syntax.nodes.(bound).span.start, "range bounds must be an integer type, found", Types.name(ty), "")
+            state.error = Diag.typed(state.syntax.nodes.(bound).span.start, "range bounds must be an integer type, found", ty, "")
         }
         require_type(state, end, ty)
         ty

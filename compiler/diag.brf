@@ -6,29 +6,33 @@ use std.memory
 
 mod Diag {
     type Span [start: ulng, end: ulng]
-    type Error [offset: ulng, message: Str, subject: Str, suffix: Str, expected: chr, converted_to: chr]
+    type Error [offset: ulng, message: Str, subject: Str, suffix: Str, subject_ty: chr, expected: chr, converted_to: chr]
 
     fn none(): Error {
         error(0, "")
     }
 
     fn error(offset: ulng, message: Str): Error {
-        Error[offset, message, "", "", '\0', '\0']
+        Error[offset, message, "", "", '\0', '\0', '\0']
     }
 
     fn named(offset: ulng, message: Str, subject: Str, suffix: Str): Error {
-        Error[offset, message, subject, suffix, '\0', '\0']
+        Error[offset, message, subject, suffix, '\0', '\0', '\0']
+    }
+
+    fn typed(offset: ulng, message: Str, subject: chr, suffix: Str): Error {
+        Error[offset, message, "", suffix, subject, '\0', '\0']
     }
 
     fn type_mismatch(offset: ulng, expected: chr, actual: chr): Error {
-        Error[offset, "expected", Types.name(actual), "", expected, '\0']
+        Error[offset, "expected", "", "", actual, expected, '\0']
     }
 
     fn conversion(offset: ulng, src: chr, dst: chr): Error {
-        Error[offset, "cannot convert", Types.name(src), "", '\0', dst]
+        Error[offset, "cannot convert", "", "", src, '\0', dst]
     }
 
-    fn report(path: Str, source: Arr(byt), error: Error) {
+    fn report(path: Str, source: Arr(byt), types: Types.Table, error: Error) {
         let line: ulng = 1
         let column: ulng = 1
         for i: ulng in 0..error.offset {
@@ -48,20 +52,32 @@ mod Diag {
         IO.eprint(error.message)
         if error.expected != '\0' {
             IO.eprint(" `")
-            IO.eprint(Types.name(error.expected))
+            print_type(types, error.expected)
             IO.eprint("`, found")
         }
-        if !error.subject.is_empty() {
+        if error.subject_ty != '\0' {
+            IO.eprint(" `")
+            print_type(types, error.subject_ty)
+            IO.eprint("`")
+        } else if !error.subject.is_empty() {
             IO.eprint(" `")
             IO.eprint(error.subject)
             IO.eprint("`")
         }
         if error.converted_to != '\0' {
             IO.eprint(" to `")
-            IO.eprint(Types.name(error.converted_to))
+            print_type(types, error.converted_to)
             IO.eprint("`")
         }
         IO.eprintln(error.suffix)
+    }
+
+    priv fn print_type(types: Types.Table, ty: chr) {
+        if Types.is_ref(ty) { IO.eprint("ref ") }
+        if Types.is_address(ty) { IO.eprint("adr(") }
+        let base: chr = if Types.is_pointer(ty) { Types.pointee(ty) } else { ty }
+        IO.eprint(if Types.is_record(base) { types.record(base).name } else { Types.name(base) })
+        if Types.is_address(ty) { IO.eprint(")") }
     }
 
     priv fn print_number(value: ulng) {

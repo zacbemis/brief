@@ -1,0 +1,109 @@
+use std.Str
+use Syntax.Ast
+
+mod Sema {
+    priv type RecordFrame [ty: chr, next: ulng, diverges: bln]
+
+    priv fn check_record_start(ref state: Checker, node: Ast.Node): Node {
+        let name: Str = spelling(state.source, node.span)
+        let ty: chr = state.types.find(name)
+        if !Types.is_record(ty) {
+            state.error = Diag.named(node.span.start, if ty == '\0' { "unknown type" } else { "cannot construct non-record type" }, name, "")
+        } else if state.types.record(ty).fields.len() != node.left {
+            state.error = Diag.named(node.span.start, "wrong number of fields for type", name, "")
+        } else {
+            state.records.add(RecordFrame[ty, 0, false])
+        }
+        no_value('u')
+    }
+
+    priv fn check_record_argument(ref state: Checker, node: Ast.Node): Node {
+        let frame: RecordFrame = state.records.last()
+        let field: Types.Field = state.types.record(frame.ty).fields.(frame.next)
+        require_type(state, node.left, field.ty)
+        state.records.last().next += 1
+        if state.typed.(node.left).ty == 'n' { state.records.last().diverges = true }
+        Node['P', field.ty, '\0', node.left, node.right, field.offset]
+    }
+
+    priv fn check_record_end(ref state: Checker, node: Ast.Node): Node {
+        let frame: RecordFrame = state.records.take()
+        Node['X', if frame.diverges { 'n' } else { frame.ty }, '\0', 0, node.right, 0]
+    }
+
+    // Projection bases retain storage when they are places; other expressions
+    // supply a temporary aggregate. The const flag applies to that storage,
+    // not to the object reached through a reference field.
+    priv fn projection_origin(ref state: Checker, id: ulng): chr {
+        let node: Node = state.typed.(id)
+        if node.op != 'f' { ret '\0' }
+        if node.kind == 'A' || node.kind == 'n' ||
+            (node.kind == 'C' && Types.is_ref(@convert(chr, @convert(uint, node.left)))) { ret 'm' }
+        if node.kind == 'g' {
+            if (node.value & 2) != 0 { ret 'c' }
+            if (node.value & 4) != 0 { ret 'm' }
+        }
+        '\0'
+    }
+
+    priv fn check_field(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
+        let base: ulng = ungroup(state.syntax.nodes, node.left)
+        let base_ty: chr = state.typed.(base).ty
+        if base_ty == 'n' { ret alias(state, base) }
+        if !Types.is_record(base_ty) {
+            state.error = Diag.typed(node.span.start, "cannot access field on type", base_ty, "")
+            ret no_value('u')
+        }
+        let record: Types.Record = state.types.record(base_ty)
+        let named: bln = node.op == 'n' || node.op == 'd'
+        let index: ulng = node.right
+        if named {
+            let name: Str = spelling(state.source, Diag.Span[node.right, node.span.end])
+            index = Ast.absent()
+            for i: ulng in 0..record.fields.len() {
+                if record.fields.(i).name == name { index = i
+                    break
+                }
+            }
+            if index == Ast.absent() {
+                state.error = Diag.named(node.right, "no field", name, " on this type")
+                ret no_value('u')
+            }
+        } else if index >= record.fields.len() {
+            state.error = Diag.error(node.span.start, "positional field index out of range")
+            ret no_value('u')
+        } else if !record.fields.(index).name.is_empty() {
+            state.error = Diag.named(node.span.start, "access named field by its name", record.fields.(index).name, "")
+            ret no_value('u')
+        }
+        let field: Types.Field = record.fields.(index)
+        let reference: bln = Types.is_ref(field.ty)
+        let inner: chr = if reference { Types.pointee(field.ty) } else { field.ty }
+        let origin: chr = projection_origin(state, base)
+        let mode: chr = if use_mode == '\0' && (node.op == 'j' || node.op == 'd') { 'd' } else { use_mode }
+        let borrowing: bln = mode == 'a' || Types.is_ref(mode)
+        let slot: bln = mode == 's'
+        let assigning: bln = slot || mode == 'w' || mode == 'm'
+        let read_only: bln = field.is_const || origin == 'c'
+        if (assigning || borrowing) && (!reference || slot) {
+            if read_only {
+                state.error = Diag.error(node.span.start, if assigning { "cannot modify `const` field" }
+                    else { "cannot create reference to `const` field" })
+            } else if origin != 'm' || (slot && !reference) {
+                state.error = Diag.error(node.span.start, if assigning { "invalid assignment target" }
+                    else if mode == 'a' { "cannot take address of temporary value" }
+                    else { "cannot create reference to temporary value" })
+            } else if borrowing && state.types.size(inner) == 0 {
+                state.error = Diag.typed(node.span.start, if mode == 'a' { "cannot take address of zero-sized type" }
+                    else { "cannot create reference to zero-sized type" }, inner, "")
+            }
+        }
+        let ty: chr = if slot || (mode == 'd' && reference) { field.ty }
+            else if mode == 'a' { Types.address(inner) }
+            else if Types.is_ref(mode) { Types.reference(inner) }
+            else { inner }
+        let flags: ulng = (if reference { 1 } else { 0 }) | (if !reference && read_only { 2 } else { 0 })
+            | (if reference || origin != '\0' { 4 } else { 0 })
+        Node['g', ty, mode, base, field.offset, flags]
+    }
+}

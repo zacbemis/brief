@@ -8,25 +8,29 @@ use Syntax.Lexer
 mod Syntax {
     mod Parser {
         type Result [program: Ast.Program, error: Diag.Error]
-        priv type Cursor [lexer: Lexer, lookahead: Lexer.Token, error: Diag.Error, nodes: Vec(Ast.Node)]
+        priv type Cursor [lexer: Lexer, lookahead: Lexer.Token, error: Diag.Error, nodes: Vec(Ast.Node), annotations: Vec(Ast.TypeName)]
 
         fn parse(source: Arr(byt)): Result {
             let lexer: Lexer = Lexer.start(source)
             let first: Lexer.Token = lexer.next()
-            let cursor: Cursor = Cursor[lexer, first, Diag.none(), Vec(Ast.Node).new()]
+            let cursor: Cursor = Cursor[lexer, first, Diag.none(), Vec(Ast.Node).new(), Vec(Ast.TypeName).new()]
             let functions: Vec(Ast.Function) = Vec(Ast.Function).new()
-            for cursor.error.message.is_empty() && cursor.lexer.matches(cursor.lookahead, "fn") {
-                let function: Ast.Function = function_decl(cursor)
-                functions.add(function)
-                cursor.nodes = Vec(Ast.Node).new()
+            let records: Vec(Ast.Record) = Vec(Ast.Record).new()
+            for cursor.error.message.is_empty() {
+                if cursor.lexer.matches(cursor.lookahead, "fn") {
+                    functions.add(function_decl(cursor))
+                    cursor.nodes = Vec(Ast.Node).new()
+                } else if cursor.lexer.matches(cursor.lookahead, "type") {
+                    records.add(record_decl(cursor))
+                } else { break }
             }
-            if functions.is_empty() {
+            if cursor.error.message.is_empty() && functions.is_empty() && records.is_empty() {
                 cursor.error = Diag.error(cursor.lookahead.span.start, "expected `fn`")
             } else if cursor.error.message.is_empty() && !at_eof(cursor) {
                 cursor.error = Diag.error(cursor.lookahead.span.start, "expected end of file")
             }
             cursor.nodes.free()
-            Result[Ast.Program[functions], cursor.error]
+            Result[Ast.Program[functions, records, cursor.annotations], cursor.error]
         }
 
         priv fn block(ref cursor: Cursor, depth: int): ulng {
@@ -102,49 +106,40 @@ mod Syntax {
             advance(cursor)
             expect(cursor, ":", "expected `:`")
             if !cursor.error.message.is_empty() { ret }
-            let ty: chr = annotated_type(cursor, reference)
+            let ty: ulng = annotation(cursor, reference)
             if !cursor.error.message.is_empty() { ret }
             expect(cursor, "=", "expected `=`")
             let value: ulng = expression(cursor, 1, depth, false)
             boundary(cursor)
-            push(cursor, Ast.Node[name.span, Kind.binding(), ty, value, 0])
+            push(cursor, Ast.Node[name.span, Kind.binding(), '\0', value, ty])
         }
 
-        priv fn type_annotation(ref cursor: Cursor): chr {
+        priv fn type_name(ref cursor: Cursor, reference: bln): Ast.TypeName {
             let token: Lexer.Token = cursor.lookahead
-            if token.symbol == '[' {
-                advance(cursor)
-                expect(cursor, "]", "expected `]`")
-                ret 'u'
-            }
-            if token.is_word {
-                let ty: chr = Types.from_name(cursor.lexer.text(token))
-                if ty != '\0' {
+            let span: Diag.Span = token.span
+            let unit: bln = token.symbol == '['
+            if cursor.error.message.is_empty() {
+                if unit {
                     advance(cursor)
-                    ret ty
-                }
-                cursor.error = Diag.named(token.span.start, "unknown type", cursor.lexer.text(token), "")
-            } else {
-                cursor.error = Diag.error(token.span.start, "expected a type")
+                    span.end = cursor.lookahead.span.end
+                    expect(cursor, "]", "expected `]`")
+                } else if cursor.lexer.is_ident(token) { advance(cursor) }
+                else { cursor.error = Diag.error(span.start, "expected a type") }
             }
-            '\0'
+            Ast.TypeName[span, unit, reference]
         }
 
-        priv fn annotated_type(ref cursor: Cursor, reference: bln): chr {
-            let span: Diag.Span = cursor.lookahead.span
-            let ty: chr = type_annotation(cursor)
-            if !reference || !cursor.error.message.is_empty() { ret ty }
-            if ty == 'u' {
-                cursor.error = Diag.error(span.start, "cannot create reference to zero-sized type `[]`")
-            }
-            Types.reference(ty)
+        priv fn annotation(ref cursor: Cursor, reference: bln): ulng {
+            let id: ulng = cursor.annotations.len()
+            cursor.annotations.add(type_name(cursor, reference))
+            id
         }
 
         priv fn place(ref cursor: Cursor, expression_id: ulng): ulng {
             let id: ulng = expression_id
             for {
                 let node: Ast.Node = cursor.nodes.(id)
-                if node.kind == Kind.name() || node.kind == Kind.call() || node.kind == Kind.address() { ret id }
+                if node.kind == Kind.name() || node.kind == Kind.call() || node.kind == Kind.address() || node.kind == Kind.field() { ret id }
                 if node.kind != Kind.unary() || node.op != '(' { ret Ast.absent() }
                 id = node.left
             }
@@ -180,11 +175,7 @@ mod Syntax {
             let id: ulng = base
             for cursor.error.message.is_empty() && cursor.lexer.matches(cursor.lookahead, ".") {
                 advance(cursor)
-                let field: Lexer.Token = cursor.lookahead
-                expect(cursor, "adr", "only `.adr` field access is supported in stage 1")
-                if !cursor.error.message.is_empty() { ret Ast.absent() }
-                let span: Diag.Span = Diag.Span[cursor.nodes.(id).span.start, field.span.end]
-                id = push(cursor, Ast.Node[span, Kind.address(), '\0', id, field.span.start])
+                id = field_access(cursor, id)
             }
             id
         }
@@ -222,8 +213,9 @@ mod Syntax {
             if token.symbol == '@' { ret builtin(cursor, depth) }
             if cursor.lexer.is_ident(token) {
                 advance(cursor)
-                if cursor.lookahead.symbol == '(' && (grouped || !cursor.lookahead.newline_before) {
-                    ret call(cursor, token.span, depth)
+                if grouped || !cursor.lookahead.newline_before {
+                    if cursor.lookahead.symbol == '(' { ret call(cursor, token.span, depth) }
+                    if cursor.lookahead.symbol == '[' { ret record_literal(cursor, token.span, depth) }
                 }
                 ret push(cursor, Ast.Node[token.span, Kind.name(), '\0', 0, 0])
             }

@@ -1,0 +1,105 @@
+use std.Str
+use std.Vec
+use Syntax.Ast
+use Syntax.Ast.Kind
+use Syntax.Lexer
+
+mod Syntax {
+    mod Parser {
+        priv fn record_decl(ref cursor: Cursor): Ast.Record {
+            advance(cursor)
+            let name: Lexer.Token = cursor.lookahead
+            let fields: Vec(Ast.Field) = Vec(Ast.Field).new()
+            if !cursor.lexer.is_ident(name) {
+                cursor.error = Diag.error(name.span.start, "expected type name")
+                ret Ast.Record[name.span, fields]
+            }
+            advance(cursor)
+            expect(cursor, "[", "expected `[` after type name")
+            for cursor.error.message.is_empty() && cursor.lookahead.symbol != ']' {
+                // All fields are in the same module in stage 1.
+                if cursor.lexer.matches(cursor.lookahead, "priv") { advance(cursor) }
+                let is_const: bln = cursor.lexer.matches(cursor.lookahead, "const")
+                if is_const { advance(cursor) }
+                let reference: bln = cursor.lexer.matches(cursor.lookahead, "ref")
+                if reference { advance(cursor) }
+                let field: Diag.Span = Diag.Span[0, 0]
+                if cursor.lexer.is_ident(cursor.lookahead) {
+                    let lexer: Lexer = cursor.lexer
+                    if lexer.next().symbol == ':' {
+                        field = cursor.lookahead.span
+                        advance(cursor)
+                        advance(cursor)
+                    }
+                }
+                let ty: Ast.TypeName = type_name(cursor, reference)
+                fields.add(Ast.Field[field, ty, is_const])
+                if cursor.lookahead.symbol == ',' { advance(cursor) }
+                else if cursor.lookahead.symbol != ']' && !cursor.lookahead.newline_before && cursor.error.message.is_empty() {
+                    cursor.error = Diag.error(cursor.lookahead.span.start, "expected `,`, newline, or `]`")
+                }
+            }
+            expect(cursor, "]", "expected `]`")
+            Ast.Record[name.span, fields]
+        }
+
+        priv fn record_literal(ref cursor: Cursor, name: Diag.Span, depth: int): ulng {
+            let start: ulng = push(cursor, Ast.Node[name, Kind.record_start(), '\0', 0, 0])
+            advance(cursor)
+            let last: ulng = Ast.absent()
+            let count: ulng = 0
+            for cursor.error.message.is_empty() && cursor.lookahead.symbol != ']' {
+                let arg: ulng = expression(cursor, 1, depth + 1, false)
+                if !cursor.error.message.is_empty() { ret Ast.absent() }
+                last = push(cursor, Ast.Node[cursor.nodes.(arg).span, Kind.record_arg(), '\0', arg, last])
+                count += 1
+                if cursor.lookahead.symbol == ',' { advance(cursor) }
+                else if cursor.lookahead.symbol != ']' && !cursor.lookahead.newline_before {
+                    cursor.error = Diag.error(cursor.lookahead.span.start, "expected `,`, newline, or `]`")
+                }
+            }
+            let end: ulng = cursor.lookahead.span.end
+            expect(cursor, "]", "expected `]`")
+            cursor.nodes.(start).left = count
+            push(cursor, Ast.Node[Diag.Span[name.start, end], Kind.record(), '\0', start, last])
+        }
+
+        priv fn field_access(ref cursor: Cursor, base: ulng): ulng {
+            let token: Lexer.Token = cursor.lookahead
+            let span: Diag.Span = Diag.Span[cursor.nodes.(base).span.start, token.span.end]
+            if cursor.lexer.is_ident(token) {
+                let kind: chr = if cursor.lexer.matches(token, "adr") { Kind.address() } else { Kind.field() }
+                advance(cursor)
+                ret push(cursor, Ast.Node[span, kind, 'n', base, token.span.start])
+            }
+            if token.literal != 'N' && token.literal != 'F' {
+                cursor.error = Diag.error(token.span.start, "expected field name or positional field index")
+                ret Ast.absent()
+            }
+            // The lexer sees the middle of `.0.1` as a float. In this position
+            // split decimal digits at the dot, as the stage-0 parser does.
+            let text: Str = cursor.lexer.text(token)
+            let index: ulng = 0
+            let id: ulng = base
+            for i: ulng in 0..text.len() {
+                let byte: byt = text.byte_at(i)
+                if byte == 46 && i > 0 && i + 1 < text.len() {
+                    id = push(cursor, Ast.Node[Diag.Span[span.start, token.span.start + i], Kind.field(), 'i', id, index])
+                    index = 0
+                } else if byte >= 48 && byte <= 57 {
+                    let digit: ulng = @convert(ulng, byte - 48)
+                    if index > (@max(ulng) - digit) / 10 {
+                        cursor.error = Diag.error(token.span.start, "field index out of range")
+                        ret Ast.absent()
+                    }
+                    index = index * 10 + digit
+                } else {
+                    cursor.error = Diag.error(token.span.start, "expected decimal field index")
+                    ret Ast.absent()
+                }
+            }
+            advance(cursor)
+            push(cursor, Ast.Node[span, Kind.field(), 'i', id, index])
+        }
+    }
+}

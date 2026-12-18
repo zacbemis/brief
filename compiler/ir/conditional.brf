@@ -7,7 +7,7 @@ mod Ir {
             ret
         }
         let slot: ulng = @max(ulng)
-        if Types.size(result_ty) != 0 {
+        if state.types.size(result_ty) != 0 {
             slot = state.locals.len()
             state.locals.add(result_ty)
         }

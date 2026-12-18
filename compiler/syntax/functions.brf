@@ -15,19 +15,17 @@ mod Syntax {
                 advance(cursor)
                 parameters(cursor, params)
             }
-            let return_ty: chr = 'u'
-            let return_span: Diag.Span = name.span
+            let return_ty: Ast.TypeName = Ast.TypeName[name.span, true, false]
             if cursor.error.message.is_empty() && cursor.lookahead.symbol == ':' {
                 advance(cursor)
-                return_span = cursor.lookahead.span
                 let reference: bln = cursor.lexer.matches(cursor.lookahead, "ref")
                 if reference { advance(cursor) }
-                return_ty = annotated_type(cursor, reference)
+                return_ty = type_name(cursor, reference)
             }
             // The semantic checker opens the body scope with the parameters in it.
             let body: ulng = block_contents(cursor, 0, false)
-            if cursor.error.message.is_empty() && return_ty == 'u' { discard(cursor, body) }
-            Ast.Function[name.span, return_span, return_ty, params, cursor.nodes, body]
+            if cursor.error.message.is_empty() && return_ty.unit && !return_ty.reference { discard(cursor, body) }
+            Ast.Function[name.span, return_ty, params, cursor.nodes, body]
         }
 
         priv fn parameters(ref cursor: Cursor, ref params: Vec(Ast.Param)) {
@@ -44,7 +42,7 @@ mod Syntax {
                     advance(cursor)
                     expect(cursor, ":", "expected `:`")
                     if !cursor.error.message.is_empty() { break }
-                    let ty: chr = annotated_type(cursor, reference)
+                    let ty: Ast.TypeName = type_name(cursor, reference)
                     params.add(Ast.Param[name.span, ty])
                     if cursor.lookahead.symbol != ',' { break }
                     advance(cursor)
@@ -75,8 +73,8 @@ mod Syntax {
                     let arg: ulng = if !linked && cursor.lexer.matches(cursor.lookahead, "ref") {
                         let span: Diag.Span = cursor.lookahead.span
                         advance(cursor)
-                        let ty: chr = annotated_type(cursor, true)
-                        push(cursor, Ast.Node[span, Kind.type_operand(), ty, 0, 0])
+                        let ty: ulng = annotation(cursor, true)
+                        push(cursor, Ast.Node[span, Kind.type_operand(), 'r', ty, 0])
                     } else { expression(cursor, 1, depth + 1, true) }
                     if !cursor.error.message.is_empty() { break }
                     if count == 0 { first = arg }

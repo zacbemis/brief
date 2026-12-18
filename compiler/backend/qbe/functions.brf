@@ -2,50 +2,55 @@ use std.Str
 
 mod Backend {
     mod Qbe {
-        priv fn emit_function(function: Ir.Function, id: ulng, main: ulng): bln {
+        priv fn emit_function(function: Ir.Function, id: ulng, main: ulng, types: Types.Table): bln {
             if id == main && !write("export ") { ret false }
             if !write("function ") { ret false }
-            if function.return_ty != 'u' && !(write(abi(function.return_ty)) && write(" ")) { ret false }
+            if types.size(function.return_ty) > 0 && !(emit_abi(function.return_ty) && write(" ")) { ret false }
             if !(symbol(id, main) && write("(")) { ret false }
             let first: bln = true
             for i: ulng in 0..function.param_count {
                 let ty: chr = function.locals.(i)
-                if Types.size(ty) == 0 { cont }
+                if types.size(ty) == 0 { cont }
                 if !first && !write(", ") { ret false }
                 first = false
-                if !(write(abi(ty)) && write(" %p") && emit_number(i)) { ret false }
+                if !(emit_abi(ty) && write(" %p") && emit_number(i)) { ret false }
             }
             if !write(") {\n@start\n") { ret false }
             for i: ulng in 0..function.locals.len() {
-                let size: ulng = Types.size(function.locals.(i))
+                let ty: chr = function.locals.(i)
+                let size: ulng = types.size(ty)
                 if size == 0 { cont }
-                let alloc: Str = if size == 8 { " =l alloc8 " } else { " =l alloc4 " }
+                let alloc: Str = if types.align(ty) == 8 { " =l alloc8 " } else { " =l alloc4 " }
                 if !(write("    %l") && emit_number(i) && write(alloc) && emit_number(size) && write("\n")) { ret false }
             }
             for i: ulng in 0..function.param_count {
                 let ty: chr = function.locals.(i)
-                if Types.size(ty) == 0 { cont }
+                let size: ulng = types.size(ty)
+                if size == 0 { cont }
                 // Parameters are mutable by-value locals, initialized on entry.
-                if !(write("    store") && write(storage(ty)) && write(" %p") && emit_number(i)
+                if Types.is_record(ty) {
+                    if !(write("    blit %p") && emit_number(i) && write(", %l") && emit_number(i)
+                        && write(", ") && emit_number(size) && write("\n")) { ret false }
+                } else if !(write("    store") && write(storage(ty)) && write(" %p") && emit_number(i)
                     && write(", %l") && emit_number(i) && write("\n")) { ret false }
             }
             for i: ulng in 0..function.instructions.len() {
-                if !emit_inst(function, i, main) { ret false }
+                if !emit_inst(function, i, main, types) { ret false }
             }
             write("}\n")
         }
 
-        priv fn emit_call(function: Ir.Function, inst: Ir.Inst, index: ulng, main: ulng): bln {
+        priv fn emit_call(function: Ir.Function, inst: Ir.Inst, index: ulng, main: ulng, types: Types.Table): bln {
             let call: Ir.Call = function.calls.(inst.target)
             if !write("    ") { ret false }
-            if inst.ty != 'u' && !(write("%t") && emit_number(index) && write(" =") && write(abi(inst.ty)) && write(" ")) {
+            if types.size(inst.ty) > 0 && !(write("%t") && emit_number(index) && write(" =") && emit_abi(inst.ty) && write(" ")) {
                 ret false
             }
             if !(write("call ") && symbol(call.callee, main) && write("(")) { ret false }
             for i: ulng in 0..call.count {
                 let arg: Ir.Argument = function.arguments.(call.first + i)
                 if i != 0 && !write(", ") { ret false }
-                if !(write(abi(arg.ty)) && write(" ") && emit_value(arg.value)) { ret false }
+                if !(emit_abi(arg.ty) && write(" ") && emit_value(arg.value)) { ret false }
             }
             write(")\n")
         }
@@ -55,11 +60,12 @@ mod Backend {
             write("$__brief_f") && emit_number(id)
         }
 
-        priv fn abi(ty: chr): Str {
-            if ty == 'b' || ty == 'y' { ret "ub" }
-            if ty == 's' { ret "sh" }
-            if ty == 'h' { ret "uh" }
-            base(ty)
+        priv fn emit_abi(ty: chr): bln {
+            if Types.is_record(ty) { ret record_symbol(ty) }
+            if ty == 'b' || ty == 'y' { ret write("ub") }
+            if ty == 's' { ret write("sh") }
+            if ty == 'h' { ret write("uh") }
+            write(base(ty))
         }
     }
 }

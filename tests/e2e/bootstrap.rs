@@ -4,6 +4,7 @@ mod conditional;
 mod functions;
 mod loops;
 mod primitives;
+mod records;
 mod references;
 
 use std::fs;

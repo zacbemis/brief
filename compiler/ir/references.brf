@@ -1,14 +1,20 @@
 mod Ir {
     priv fn local_address(ref state: Lowerer, local: ulng): Value {
+        if state.types.size(state.locals.(local)) == 0 { ret constant(0) }
         emit_temp(state, Inst['a', 'L', constant(0), constant(0), local, 0])
     }
 
     priv fn load_address(ref state: Lowerer, ty: chr, address: Value): Value {
+        if state.types.size(ty) == 0 { ret constant(0) }
+        if Types.is_record(ty) { ret copy_record(state, ty, address) }
         emit_temp(state, Inst['d', ty, address, constant(0), 0, 0])
     }
 
     priv fn store_address(ref state: Lowerer, ty: chr, address: Value, value: Value) {
-        state.instructions.add(Inst['M', ty, value, address, 0, 0])
+        let size: ulng = state.types.size(ty)
+        if size == 0 { ret }
+        let op: chr = if Types.is_record(ty) { 'b' } else { 'M' }
+        state.instructions.add(Inst[op, ty, value, address, size, 0])
     }
 
     priv fn indirect_place(ref state: Lowerer, id: ulng, node: Sema.Node, address: Value): Value {
@@ -23,13 +29,13 @@ mod Ir {
         // Widen signed and unsigned words differently; either 64-bit type
         // already has the bits needed for scaling in the address class.
         let wide: Value = if Types.size(offset_ty) == 8 { offset } else { convert_scalar(state, offset_ty, 'l', offset) }
-        let stride: ulng = Types.size(Types.pointee(ty))
+        let stride: ulng = state.types.size(Types.pointee(ty))
         let bytes: Value = if stride == 1 { wide } else { binary(state, '*', 'L', wide, constant(stride)) }
         binary(state, op, ty, base, bytes)
     }
 
     priv fn stack_buffer(ref state: Lowerer, ty: chr, count: Value): Value {
-        let size: ulng = Types.size(Types.pointee(ty))
+        let size: ulng = state.types.size(Types.pointee(ty))
         // Stage 0's bound accounts for QBE's stack adjustment and alignment.
         let limit: ulng = 2147483631 / size
         if !count.is_temp {

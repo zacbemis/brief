@@ -9,7 +9,7 @@ mod Ir {
         // ABI operand list is assembled backwards from the linked argument nodes.
         for current != Ast.absent() {
             let arg: Sema.Node = nodes.(current)
-            if Types.size(arg.ty) != 0 {
+            if state.types.size(arg.ty) != 0 {
                 state.arguments.add(Argument[arg.ty, state.values.(arg.left)])
             }
             current = arg.right
@@ -22,7 +22,7 @@ mod Ir {
         state.calls.add(Call[node.value, first, count])
         let abi_ty: chr = @convert(chr, @convert(uint, node.left))
         let inst: Inst = Inst['C', abi_ty, constant(0), constant(0), call, 0]
-        if Types.size(abi_ty) == 0 {
+        if state.types.size(abi_ty) == 0 {
             state.instructions.add(inst)
             ret constant(0)
         }

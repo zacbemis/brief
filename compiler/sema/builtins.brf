@@ -17,11 +17,8 @@ mod Sema {
     }
 
     priv fn check_type_operand(ref state: Checker, node: Ast.Node): Node {
-        if node.op != '\0' { ret no_value(node.op) }
-        let name: Str = spelling(state.source, node.span)
-        let ty: chr = Types.from_name(name)
-        if ty == '\0' { state.error = Diag.named(node.span.start, "unknown type", name, "") }
-        no_value(ty)
+        if node.op == 'r' { ret no_value(check_type_name(state, state.annotations.(node.left))) }
+        no_value(check_type_name(state, Ast.TypeName[node.span, node.op == 'u', false]))
     }
 
     priv fn check_layout_name(ref state: Checker, node: Ast.Node): Node {
@@ -30,7 +27,7 @@ mod Sema {
         if local.id != Scope.missing() {
             ret no_value(if Types.is_ref(local.ty) { Types.pointee(local.ty) } else { local.ty })
         }
-        let ty: chr = Types.from_name(name)
+        let ty: chr = state.types.find(name)
         if ty == '\0' { state.error = Diag.named(node.span.start, "undefined variable or type", name, "") }
         no_value(ty)
     }
@@ -52,7 +49,7 @@ mod Sema {
                 else { "cannot get alignment of diverging expression" }
             state.error = Diag.error(state.syntax.nodes.(node.left).span.start, message)
         }
-        Node['i', 'L', '\0', 0, 0, if node.op == 's' { Types.size(ty) } else { Types.align(ty) }]
+        Node['i', 'L', '\0', 0, 0, if node.op == 's' { state.types.size(ty) } else { state.types.align(ty) }]
     }
 
     priv fn check_limit(ref state: Checker, node: Ast.Node): Node {
@@ -69,7 +66,7 @@ mod Sema {
         } else {
             let message: Str = if max { "`@max` requires a primitive numeric type, found" }
                 else { "`@min` requires a primitive numeric type, found" }
-            state.error = Diag.named(state.syntax.nodes.(node.right).span.start, message, Types.name(ty), "")
+            state.error = Diag.typed(state.syntax.nodes.(node.right).span.start, message, ty, "")
         }
         Node['i', ty, '\0', 0, 0, bits]
     }
@@ -77,7 +74,7 @@ mod Sema {
     priv fn check_convert(ref state: Checker, node: Ast.Node): Node {
         let dst: chr = state.typed.(node.right).ty
         if Types.is_ref(dst) {
-            state.error = Diag.named(node.span.start, "cannot convert to reference type", Types.name(dst), "")
+            state.error = Diag.typed(node.span.start, "cannot convert to reference type", dst, "")
             ret no_value(dst)
         }
         if state.syntax.nodes.(node.left).kind == Kind.type_operand() {
@@ -128,7 +125,7 @@ mod Sema {
         if !Types.is_int(ty) && ty != 'b' && ty != 'c' && state.error.message.is_empty() {
             let message: Str = if Types.is_float(ty) { "cannot hash" } else { "cannot hash values of type" }
             let suffix: Str = if Types.is_float(ty) { ": floating-point `==` is not an equivalence (NaN != NaN)" } else { "" }
-            state.error = Diag.named(state.syntax.nodes.(node.left).span.start, message, Types.name(ty), suffix)
+            state.error = Diag.typed(state.syntax.nodes.(node.left).span.start, message, ty, suffix)
         }
         Node['m', 'L', '\0', node.left, 0, 0]
     }

@@ -4,24 +4,24 @@ use Syntax.Ast
 use Syntax.Parser
 
 mod Compiler {
-    type Result [error: Diag.Error, emitted: bln]
+    type Result [error: Diag.Error, emitted: bln, types: Types.Table]
 
     fn compile_to_qbe(source: Arr(byt)): Result {
         let parsed: Parser.Result = Parser.parse(source)
         if !parsed.error.message.is_empty() {
             Ast.free(parsed.program)
-            ret Result[parsed.error, false]
+            ret Result[parsed.error, false, Types.Table.new()]
         }
         let checked: Sema.Result = Sema.check(source, parsed.program)
         Ast.free(parsed.program)
         if !checked.error.message.is_empty() {
             Sema.free(checked.program)
-            ret Result[checked.error, false]
+            ret Result[checked.error, false, checked.program.types]
         }
         let program: Ir.Program = Ir.lower(checked.program)
         Sema.free(checked.program)
         let emitted: bln = Qbe.emit(program)
         Ir.free(program)
-        Result[Diag.none(), emitted]
+        Result[Diag.none(), emitted, checked.program.types]
     }
 }

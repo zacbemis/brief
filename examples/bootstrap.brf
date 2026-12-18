@@ -1,4 +1,6 @@
 // Both compiler stages should return 42.
+type Partial [count: int, bonus: int]
+
 fn main(): int {
     let raw: byt = @max(byt)
     raw += 2 // Wraps to 1 without promoting to int.
@@ -22,12 +24,12 @@ fn main(): int {
     } else {
         @trap()
     }
-    ref first: int = @stack(int, 2)
-    ref second: int = first.adr + 1
-    first = x
-    second = bonus
-    add_into(first, second)
-    ret first
+    ref first: Partial = @stack(Partial, 2)
+    ref second: Partial = first.adr + 1
+    first = Partial[x, 0]
+    second = Partial[0, bonus]
+    add_into(first.count, second.bonus)
+    ret first.count
 }
 
 fn add_into(ref target: int, value: int) {

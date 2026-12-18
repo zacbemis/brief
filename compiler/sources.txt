@@ -3,11 +3,13 @@ lib.brf
 diag.brf
 operators.brf
 types.brf
+record_types.brf
 syntax/literals.brf
 syntax/lexer.brf
 syntax/ast.brf
 syntax/parser.brf
 syntax/functions.brf
+syntax/records.brf
 syntax/builtins.brf
 syntax/conditional.brf
 syntax/loops.brf
@@ -15,6 +17,8 @@ sema/scope.brf
 sema/literals.brf
 sema/check.brf
 sema/functions.brf
+sema/layout.brf
+sema/records.brf
 sema/references.brf
 sema/builtins.brf
 sema/conditional.brf
@@ -22,10 +26,12 @@ sema/loops.brf
 ir/lower.brf
 ir/calls.brf
 ir/references.brf
+ir/records.brf
 ir/conversions.brf
 ir/hash.brf
 ir/conditional.brf
 ir/loops.brf
 backend/qbe/emit.brf
 backend/qbe/functions.brf
+backend/qbe/records.brf
 backend/qbe/conversions.brf

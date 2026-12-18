@@ -6,17 +6,19 @@ mod Ir {
     type Value [is_temp: bln, index: ulng, constant: ulng]
     // Ordered labeled blocks. For arithmetic and comparisons ty is the operand
     // type; for memory instructions it describes the slot's storage type.
-    // Scalar conversions use the destination type and encode the source type in target.
+    // Record values are addresses of value copies; blits carry byte size in
+    // target. Scalar conversions encode the source type in target instead.
     type Inst [op: chr, ty: chr, left: Value, right: Value, target: ulng, otherwise: ulng]
     type Argument [ty: chr, value: Value]
     type Call [callee: ulng, first: ulng, count: ulng]
     type Function [instructions: Vec(Inst), locals: Vec(chr), calls: Vec(Call), arguments: Vec(Argument), param_count: ulng, return_ty: chr]
-    type Program [functions: Vec(Function), main: ulng]
+    type Program [functions: Vec(Function), main: ulng, types: Types.Table]
 
     priv type LogicalFrame [entered: bln, slot: ulng, join: ulng]
     priv type Lowerer [
         values: Vec(Value)
         places: Map(ulng, Value)
+        types: Types.Table
         instructions: Vec(Inst)
         logical: Vec(LogicalFrame)
         conditionals: Vec(IfFrame)
@@ -33,9 +35,9 @@ mod Ir {
     fn lower(program: Sema.TypedProgram): Program {
         let functions: Vec(Function) = Vec(Function).with_capacity(program.functions.len())
         for i: ulng in 0..program.functions.len() {
-            functions.add(lower_function(program.functions.(i)))
+            functions.add(lower_function(program.functions.(i), program.types))
         }
-        Program[functions, program.main]
+        Program[functions, program.main, program.types]
     }
 
     fn free(ref program: Program) {
@@ -48,10 +50,10 @@ mod Ir {
         program.functions.free()
     }
 
-    priv fn lower_function(function: Sema.TypedFunction): Function {
+    priv fn lower_function(function: Sema.TypedFunction, types: Types.Table): Function {
         let count: ulng = function.nodes.len()
         let state: Lowerer = Lowerer[
-            Vec(Value).with_capacity(count), Map(ulng, Value).new(), Vec(Inst).new(), Vec(LogicalFrame).new(), Vec(IfFrame).new(),
+            Vec(Value).with_capacity(count), Map(ulng, Value).new(), types, Vec(Inst).new(), Vec(LogicalFrame).new(), Vec(IfFrame).new(),
             Vec(ulng).new(), Vec(LoopFrame).new(), function.locals.clone(), Vec(Call).new(), Vec(Argument).new(),
             function.return_ty, 0, true
         ]
@@ -110,6 +112,9 @@ mod Ir {
 
         if node.kind == 'C' { ret lower_call(state, nodes, id, node) }
         if node.kind == 'p' { ret lower_place(state, id, node) }
+        if node.kind == 'q' { ret indirect_place(state, id, node, state.values.(node.left)) }
+        if node.kind == 'X' { ret lower_record(state, nodes, node) }
+        if node.kind == 'g' { ret lower_field(state, id, node) }
         if node.kind == 'A' { ret local_address(state, node.left) }
         if node.kind == 'k' { ret stack_buffer(state, node.ty, state.values.(node.left)) }
         if node.kind == 'D' { ret load_address(state, node.ty, load(state, node.left)) }
@@ -144,7 +149,7 @@ mod Ir {
                 else { store_address(state, target.ty, state.places.(node.left), rhs) }
             }
         } else if node.kind == 'r' {
-            let value: Value = if state.return_ty == 'u' { constant(0) } else { state.values.(node.left) }
+            let value: Value = if state.types.size(state.return_ty) == 0 { constant(0) } else { state.values.(node.left) }
             emit_return(state, value)
         }
         constant(0)
@@ -217,13 +222,16 @@ mod Ir {
 
     priv fn load(ref state: Lowerer, local: ulng): Value {
         let ty: chr = state.locals.(local)
-        if Types.size(ty) == 0 { ret constant(0) }
+        if state.types.size(ty) == 0 { ret constant(0) }
+        if Types.is_record(ty) { ret copy_record(state, ty, local_address(state, local)) }
         emit_temp(state, Inst['l', ty, constant(0), constant(0), local, 0])
     }
 
     priv fn store(ref state: Lowerer, local: ulng, value: Value) {
         let ty: chr = state.locals.(local)
-        if Types.size(ty) > 0 { state.instructions.add(Inst['s', ty, value, constant(0), local, 0]) }
+        if state.types.size(ty) == 0 { ret }
+        if Types.is_record(ty) { store_address(state, ty, local_address(state, local), value) }
+        else { state.instructions.add(Inst['s', ty, value, constant(0), local, 0]) }
     }
 
     priv fn normalize(ref state: Lowerer, ty: chr, value: Value): Value {

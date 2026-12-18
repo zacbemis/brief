@@ -58,6 +58,9 @@ mod Syntax {
                     id = node.right
                 } else {
                     if node.kind == Kind.name() || node.kind == Kind.call() { cursor.nodes.(id).op = 'd' }
+                    if node.kind == Kind.field() {
+                        cursor.nodes.(id).op = if node.op == 'i' { 'j' } else { 'd' }
+                    }
                     ret
                 }
             }
