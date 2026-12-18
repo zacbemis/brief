@@ -97,7 +97,7 @@ fn main(): int {
         assert!(output.status.success(), "{}", output.status);
         assert_eq!(output.stdout, b"42\n");
     }
-    let output = assert_ok(Command::new(&stage1).arg(&source));
+    let output = assert_ok(Command::new(&stage1).arg("--emit-qbe").arg(&source));
     let il = String::from_utf8(output.stdout).unwrap();
     assert_eq!(
         il.lines().filter(|l| l.starts_with("function ")).count(),

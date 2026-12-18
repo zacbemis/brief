@@ -1,21 +1,94 @@
 use std.Arr
 use std.IO
 use std.Str
+use std.Sys.LibC as C
+use std.Vec
+
+mod Cli {
+    type Options [inputs: Vec(ulng), output: Str, emit_qbe: bln, no_std: bln]
+    // `error` is '\0' when parsing succeeds: 'o' unknown option with
+    // `argument`, 'm' missing `-o` path, 'u' missing inputs.
+    type Result [options: Options, error: chr, argument: Str, help: bln]
+
+    fn parse(args: Arr(Str)): Result {
+        let inputs: Vec(ulng) = Vec(ulng).new()
+        let output: Str = ""
+        let emit_qbe: bln = false
+        let no_std: bln = false
+        let i: ulng = 1
+        if args.len() > 1 && args.(1) == "build" { i = 2 }
+        let positional: bln = false
+        for i < args.len() {
+            let argument: Str = args.(i)
+            if !positional {
+                if argument == "--" {
+                    positional = true
+                    i += 1
+                    cont
+                }
+                if argument == "-o" {
+                    i += 1
+                    if i >= args.len() {
+                        ret Result[Options[inputs, output, emit_qbe, no_std], 'm', argument, false]
+                    }
+                    output = args.(i)
+                    i += 1
+                    cont
+                }
+                if argument == "--emit-qbe" {
+                    emit_qbe = true
+                    i += 1
+                    cont
+                }
+                if argument == "--no-std" {
+                    no_std = true
+                    i += 1
+                    cont
+                }
+                if argument == "-h" || argument == "--help" {
+                    ret Result[Options[inputs, output, emit_qbe, no_std], '\0', "", true]
+                }
+                if argument.len() > 1 && argument.byte_at(0) == 45 {
+                    ret Result[Options[inputs, output, emit_qbe, no_std], 'o', argument, false]
+                }
+            }
+            inputs.add(i)
+            i += 1
+        }
+        if inputs.is_empty() {
+            ret Result[Options[inputs, output, emit_qbe, no_std], 'u', "", false]
+        }
+        Result[Options[inputs, output, emit_qbe, no_std], '\0', "", false]
+    }
+}
+
+fn usage(to_stderr: bln) {
+    if to_stderr {
+        IO.eprintln("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std]")
+    } else {
+        IO.println("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std]")
+    }
+}
 
 fn main(args: Arr(Str)): int {
-    if args.len() < 2 {
-        IO.eprintln("usage: brief-stage1 <input.brf>... (emits QBE to stdout)")
+    let parsed: Cli.Result = Cli.parse(args)
+    if parsed.help {
+        usage(false)
+        ret 0
+    }
+    if parsed.error != '\0' {
+        if parsed.error == 'o' {
+            IO.eprint("error: unknown option `")
+            IO.eprint(parsed.argument)
+            IO.eprintln("`")
+        }
+        usage(true)
         ret 1
     }
-    let no_std: bln = false
-    let first: Str = ""
     let files: Source.Files = Source.new()
-    for i: ulng in 1..args.len() {
-        let path: Str = args.(i)
-        if path == "--no-std" {
-            no_std = true
-            cont
-        }
+    let first: Str = ""
+    for i: ulng in 0..parsed.options.inputs.len() {
+        let path: Str = args.(parsed.options.inputs.(i))
         if first.is_empty() { first = path }
         let error: Str = Source.read(files, path)
         if !error.is_empty() {
@@ -26,17 +99,41 @@ fn main(args: Arr(Str)): int {
             ret 1
         }
     }
-    let result: Compiler.Result = Compiler.compile_to_qbe(files, no_std, args.0, first)
+
+    let output: Str = if parsed.options.emit_qbe { parsed.options.output }
+        else if !parsed.options.output.is_empty() { parsed.options.output }
+        else { Driver.default_output(args, parsed.options.inputs) }
+    // Without `--emit-qbe` the IL goes to a temp file that the linker consumes.
+    let il: Str = if parsed.options.emit_qbe { output } else { Driver.concat(output, ".ssa") }
+    if !il.is_empty() && !Driver.redirect(il) {
+        IO.eprintln("error: could not open output file")
+        files.free()
+        ret 1
+    }
+    let result: Compiler.Result = Compiler.compile_to_qbe(files, parsed.options.no_std, args.0, first)
+    C.fflush(null)
     if !result.error.message.is_empty() {
         Diag.report(files, result.types, result.error)
         result.types.free()
         files.free()
+        if !parsed.options.emit_qbe { Driver.remove(il) }
         ret 1
     }
     result.types.free()
     files.free()
     if !result.emitted {
         IO.eprintln("error: could not write QBE output")
+        if !parsed.options.emit_qbe { Driver.remove(il) }
+        ret 1
+    }
+    if parsed.options.emit_qbe { ret 0 }
+
+    let assembly: Str = Driver.concat(output, ".s")
+    let failure: Str = Driver.link(output, il, assembly)
+    Driver.remove(il)
+    Driver.remove(assembly)
+    if !failure.is_empty() {
+        IO.eprintln(failure)
         ret 1
     }
     0

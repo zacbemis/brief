@@ -2,6 +2,7 @@ mod bitwise;
 mod builtins;
 mod conditional;
 mod contracts;
+mod driver;
 mod externs;
 mod functions;
 mod generics;
@@ -55,7 +56,7 @@ fn bootstrap_compiles_integer_addition_to_a_native_program() {
         } else {
             &sample
         };
-        let emit = assert_ok(Command::new(&stage1).arg(path));
+        let emit = assert_ok(Command::new(&stage1).arg("--emit-qbe").arg(path));
         assert!(emit.stderr.is_empty());
         let text = String::from_utf8(emit.stdout).expect("UTF-8 QBE IL");
         assert!(text.contains(add), "unexpected QBE IL: {text}");
@@ -130,6 +131,7 @@ fn bootstrap_compiles_integer_addition_to_a_native_program() {
         );
         if let Ok(full) = fs::File::options().write(true).open("/dev/full") {
             let result = Command::new(&stage1)
+                .arg("--emit-qbe")
                 .arg(&sample)
                 .stdout(full)
                 .output()
@@ -499,7 +501,7 @@ fn run_both_linking(
             .arg("--emit-qbe")
             .args(sources),
     );
-    let stage1_il = assert_ok(Command::new(stage1).args(sources));
+    let stage1_il = assert_ok(Command::new(stage1).arg("--emit-qbe").args(sources));
     [stage0_il, stage1_il].map(|emit| {
         let il = dir.join("arithmetic.ssa");
         let asm = dir.join("arithmetic.s");

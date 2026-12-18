@@ -201,12 +201,9 @@ Generic function bodies are type-checked when specialized.
 ## Bootstrap
 
 The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
-[compiler written in Brief](compiler/), which is stage 1. Stage 1 can in
-turn rebuild itself: `make bootstrap-test` compiles the stage-1 sources with
-stage 1, links them into a stage-2 compiler, and checks that stage 2 produces
-the same results on the shared examples. Stage 1 sources do not load the
-standard library automatically, so the self-host build supplies the `std`
-files as additional inputs. Stage 1 currently
+[compiler written in Brief](compiler/), which is stage 1. Stage 1 rebuilds
+itself with `make stage2`, and `make bootstrap-test` checks that the resulting
+stage-2 compiler produces the same results on the shared examples. Stage 1 currently
 compiles multiple `.brf` inputs as one program. `main` either takes no
 parameters or a single `args: Arr(Str)` parameter; in the latter case the
 compiler emits the C entry wrapper that builds the argument array. Functions can be called before their definition, including
@@ -285,9 +282,14 @@ bounds. `@Index` supplies `value.(key)` and positional access when there is no
 unnamed field at that position. Reference-returning indexes can be read,
 assigned through, or borrowed. Modules can also declare `@StrLiteral` and
 `@Sequence` to construct their type from `"text"` and `[a, b, c]` literals.
-Identical string literals share one static buffer. The standard library is
-not yet loaded automatically, so files that `use std` require those sources
-as additional inputs.
+Identical string literals share one static buffer.
+
+Stage 1 loads the standard library from `$BRIEF_STD` when set, otherwise from
+`std` next to the executable or the first input, and finally from `std` in the
+working directory; `--no-std` disables that. Its command line matches stage 0:
+`[build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std]`. Without
+`--emit-qbe`, the compiler assembles and links the program, running QBE (from
+`$QBE` or `PATH`) and the C compiler (from `$CC` or `PATH`).
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:

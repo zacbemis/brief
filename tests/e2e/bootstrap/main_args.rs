@@ -15,7 +15,9 @@ fn build_and_run(dir: &Path, stage1: &Path, stage0: bool, sources: &[&Path], arg
         command.arg("--emit-qbe");
         command
     } else {
-        Command::new(stage1)
+        let mut command = Command::new(stage1);
+        command.arg("--emit-qbe");
+        command
     };
     let emitted = assert_ok(command.args(sources));
     fs::write(&il, emitted.stdout).expect("write QBE IL");

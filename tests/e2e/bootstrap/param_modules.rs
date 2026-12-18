@@ -158,7 +158,7 @@ fn main(): int {
         assert!(output.status.success(), "{}", output.status);
         assert_eq!(output.stdout, b"42\n");
     }
-    let emitted = assert_ok(Command::new(&stage1).arg(&source));
+    let emitted = assert_ok(Command::new(&stage1).arg("--emit-qbe").arg(&source));
     let il = String::from_utf8(emitted.stdout).unwrap();
     assert_eq!(
         il.lines().filter(|l| l.starts_with("type ")).count(),
