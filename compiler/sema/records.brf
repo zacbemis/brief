@@ -6,7 +6,7 @@ mod Sema {
 
     priv fn check_record_start(ref state: Checker, node: Ast.Node): Node {
         let name: Str = spelling(state.source, node.span)
-        let root: Str = first_name(state.resolver, node.span)
+        let root: Str = first_name(state.declarations.resolver, node.span)
         if state.scope.resolve(root).id != Scope.missing() {
             state.error = if root == name { Diag.named(node.span.start, "cannot construct local variable", root, " with `[...]`") }
                 else { Diag.named(node.span.start, "local variable", root, " is not a module") }
@@ -18,12 +18,12 @@ mod Sema {
             state.error = Diag.named(node.span.start, "cannot construct non-record type", name, "")
             ret no_value('u')
         }
-        let record: Types.Record = state.types.record(ty)
+        let record: Types.Record = state.declarations.types.record(ty)
         if record.fields.len() != node.left {
             state.error = Diag.named(node.span.start, "wrong number of fields for type", name, "")
             ret no_value('u')
         }
-        if !inside(state.resolver, state.context.module, record.owner) {
+        if !inside(state.declarations.resolver, state.context.module, record.owner) {
             for i: ulng in 0..record.fields.len() {
                 if record.fields.(i).is_private {
                     state.error = Diag.named(node.span.start, "cannot construct type with private field:", name, "")
@@ -31,13 +31,22 @@ mod Sema {
                 }
             }
         }
+        let arg: ulng = state.syntax.nodes.(node.right).right
+        let i: ulng = record.fields.len()
+        for i > 0 {
+            i -= 1
+            let marker: Ast.Node = state.syntax.nodes.(arg)
+            let field_ty: chr = record.fields.(i).ty
+            if Types.is_ref(field_ty) { set_reference_use(state, marker.left, field_ty) }
+            arg = marker.right
+        }
         state.records.add(RecordFrame[ty, 0, false])
         no_value('u')
     }
 
     priv fn check_record_argument(ref state: Checker, node: Ast.Node): Node {
         let frame: RecordFrame = state.records.last()
-        let field: Types.Field = state.types.record(frame.ty).fields.(frame.next)
+        let field: Types.Field = state.declarations.types.record(frame.ty).fields.(frame.next)
         require_type(state, node.left, field.ty)
         state.records.last().next += 1
         if state.typed.(node.left).ty == 'n' { state.records.last().diverges = true }
@@ -72,7 +81,7 @@ mod Sema {
             state.error = Diag.typed(node.span.start, "cannot access field on type", base_ty, "")
             ret no_value('u')
         }
-        let record: Types.Record = state.types.record(base_ty)
+        let record: Types.Record = state.declarations.types.record(base_ty)
         let named: bln = node.op == 'n' || node.op == 'd'
         let index: ulng = node.right
         if named {
@@ -95,7 +104,7 @@ mod Sema {
             ret no_value('u')
         }
         let field: Types.Field = record.fields.(index)
-        if field.is_private && !inside(state.resolver, state.context.module, record.owner) {
+        if field.is_private && !inside(state.declarations.resolver, state.context.module, record.owner) {
             state.error = Diag.named(node.span.start, "private field", field.name, " is not accessible here")
             ret no_value('u')
         }
@@ -115,7 +124,7 @@ mod Sema {
                 state.error = Diag.error(node.span.start, if assigning { "invalid assignment target" }
                     else if mode == 'a' { "cannot take address of temporary value" }
                     else { "cannot create reference to temporary value" })
-            } else if borrowing && state.types.size(inner) == 0 {
+            } else if borrowing && state.declarations.types.size(inner) == 0 {
                 state.error = Diag.typed(node.span.start, if mode == 'a' { "cannot take address of zero-sized type" }
                     else { "cannot create reference to zero-sized type" }, inner, "")
             }

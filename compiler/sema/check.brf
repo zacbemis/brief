@@ -14,11 +14,9 @@ mod Sema {
     priv type Checker [
         source: Arr(byt)
         syntax: Ast.Function
-        ref functions: FunctionTable
+        ref declarations: Catalog
         signature: Signature
-        types: Types.Table
         annotations: Vec(Ast.TypeName)
-        resolver: Resolver
         context: Context
         calls: Vec(CallFrame)
         records: Vec(RecordFrame)
@@ -34,15 +32,15 @@ mod Sema {
         error: Diag.Error
     ]
 
-    priv fn check_function(resolver: Resolver, syntax: Ast.Function, ref functions: FunctionTable, entry: FunctionEntry,
-        types: Types.Table, annotations: Vec(Ast.TypeName)): FunctionResult {
+    priv fn check_function(ref declarations: Catalog, syntax: Ast.Function, entry: FunctionEntry): FunctionResult {
+        let annotations: Vec(Ast.TypeName) = declarations.program.annotations
         let context: Context = entry.context
         let signature: Signature = entry.signature
         let count: ulng = syntax.nodes.len()
         let state: Checker = Checker[
-            resolver.source, syntax, functions, signature, types, annotations, resolver, context,
+            declarations.resolver.source, syntax, declarations, signature, annotations, context,
             Vec(CallFrame).new(), Vec(RecordFrame).new(), find_negations(syntax.nodes),
-            reference_uses(resolver, context, syntax, signature.return_ty, types, annotations), Vec(Node).with_capacity(count),
+            reference_uses(declarations, context, syntax, signature.return_ty, annotations), Vec(Node).with_capacity(count),
             Vec(ulng).new(), Vec(QueryFrame).new(), Vec(chr).new(), Vec(ulng).new(), Vec(LoopFrame).new(), Scope.new(), Diag.none()
         ]
         state.scope.enter(true)
@@ -273,7 +271,7 @@ mod Sema {
     }
 
     priv fn check_type_name(ref state: Checker, name: Ast.TypeName): chr {
-        let result: TypeRef = resolve_type(state.resolver, state.context, state.types, name)
+        let result: TypeRef = resolve_type(state.declarations, state.context, name)
         if !result.error.message.is_empty() { state.error = result.error }
         result.ty
     }

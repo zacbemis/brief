@@ -13,7 +13,6 @@ mod Sema {
     priv type Module [parent: ulng, name: Str, qualified: Str, associated: Item,
         items: Map(Str, Item), fragments: Map(ulng, ulng)]
     priv type Resolver [source: Arr(byt), modules: Vec(Module), contexts: Vec(Context), imports: Vec(Map(Str, Item))]
-    priv type ResolverResult [resolver: Resolver, error: Diag.Error]
 
     priv fn missing_item(): Item { Item['\0', 0, 0, false] }
 
@@ -21,13 +20,11 @@ mod Sema {
         Module[parent, name, qualified, missing_item(), Map(Str, Item).new(), Map(ulng, ulng).new()]
     }
 
-    priv fn build_resolver(source: Arr(byt), program: Ast.Program): ResolverResult {
-        let resolver: Resolver = Resolver[source, Vec(Module).new(), Vec(Context).new(), Vec(Map(Str, Item)).new()]
-        resolver.modules.add(namespace(Ast.absent(), "", ""))
-        let error: Diag.Error = collect_modules(resolver, program.modules)
-        if error.message.is_empty() { error = collect_items(resolver, program) }
-        if error.message.is_empty() { error = bind_imports(resolver, program.imports) }
-        ResolverResult[resolver, error]
+    priv fn collect_program(ref declarations: Catalog): Diag.Error {
+        let error: Diag.Error = collect_modules(declarations.resolver, declarations.program.modules)
+        if error.message.is_empty() { error = collect_items(declarations) }
+        if error.message.is_empty() { error = bind_imports(declarations, declarations.program.imports) }
+        error
     }
 
     priv fn free_resolver(ref resolver: Resolver) {
@@ -76,27 +73,15 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn collect_items(ref resolver: Resolver, program: Ast.Program): Diag.Error {
-        for i: ulng in 0..program.records.len() {
-            let decl: Ast.Record = program.records.(i)
-            let owner: ulng = resolver.contexts.(decl.scope).module
-            let error: Diag.Error = declare_item(resolver, decl.name, Item['t', i, owner, decl.is_private])
+    priv fn collect_items(ref declarations: Catalog): Diag.Error {
+        for i: ulng in 0..declarations.program.records.len() {
+            let decl: Ast.Record = declarations.program.records.(i)
+            let error: Diag.Error = declare_record(declarations, decl, declarations.resolver.contexts.(decl.scope))
             if !error.message.is_empty() { ret error }
-            if owner != 0 && spelling(resolver.source, decl.name) == resolver.modules.(owner).name {
-                resolver.modules.(owner).associated = Item['t', i, owner, decl.is_private]
-            }
         }
-        for i: ulng in 0..program.functions.len() {
-            let decl: Ast.Function = program.functions.(i)
-            if decl.body == Ast.absent() {
-                let name: Str = spelling(resolver.source, decl.name)
-                if name == "main" { ret Diag.error(decl.name.start, "cannot declare `main` as `extern`") }
-                if name.starts_with("__brief_") {
-                    ret Diag.error(decl.name.start, "cannot declare `extern` function with reserved `__brief_` prefix")
-                }
-            }
-            let owner: ulng = resolver.contexts.(decl.scope).module
-            let error: Diag.Error = declare_item(resolver, decl.name, Item['f', i, owner, decl.is_private])
+        for i: ulng in 0..declarations.program.functions.len() {
+            let decl: Ast.Function = declarations.program.functions.(i)
+            let error: Diag.Error = declare_function(declarations, decl, declarations.resolver.contexts.(decl.scope))
             if !error.message.is_empty() { ret error }
         }
         Diag.none()
@@ -120,7 +105,8 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn bind_imports(ref resolver: Resolver, imports: Vec(Ast.Import)): Diag.Error {
+    priv fn bind_imports(ref declarations: Catalog, imports: Vec(Ast.Import)): Diag.Error {
+        ref resolver: Resolver = declarations.resolver
         // Reserve aliases before looking up any path. A pending name shadows
         // outer scopes, just like its resolved binding will.
         for i: ulng in 0..imports.len() {
@@ -153,7 +139,7 @@ mod Sema {
                     else { resolver.imports.(decl.scope).(name) }
                 if binding.kind != 'p' { cont }
                 if first == Ast.absent() { first = i }
-                let target: Lookup = resolve_path(resolver, context, decl.path)
+                let target: Lookup = resolve_path(declarations, context, decl.path)
                 if !target.error.message.is_empty() { ret target.error }
                 if target.item.kind == 'p' { cont }
                 if target.item.kind != 'm' {
@@ -215,7 +201,8 @@ mod Sema {
         lexer.text(lexer.next())
     }
 
-    priv fn resolve_path(resolver: Resolver, context: Context, span: Diag.Span): Lookup {
+    priv fn resolve_path(ref declarations: Catalog, context: Context, span: Diag.Span): Lookup {
+        ref resolver: Resolver = declarations.resolver
         let lexer: Lexer = Lexer.start(resolver.source.slice(0, span.end), span.start)
         let segment: Lexer.Token = lexer.next()
         let name: Str = lexer.text(segment)

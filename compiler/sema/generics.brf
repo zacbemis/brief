@@ -57,22 +57,24 @@ mod Sema {
         error
     }
 
-    priv fn specialize_function(ref table: FunctionTable, resolver: Resolver, types: Types.Table, caller: Context,
-        decl: ulng, args: Vec(chr), span: Diag.Span): Specialization {
+    priv fn specialize_function(ref declarations: Catalog, caller: Context, decl: ulng, args: Vec(chr), span: Diag.Span): Specialization {
+        ref table: FunctionTable = declarations.functions
         let key: SpecializationKey = SpecializationKey[decl, args.values()]
         if table.instances.has(key) { ret Specialization[table.instances.(key), Diag.none()] }
-        let func: Ast.Function = table.decls.(decl)
-        let context: Context = resolver.contexts.(func.scope)
-        context.depth = caller.depth + 1
+        let entry: FunctionDecl = table.decls.(decl)
+        let func: Ast.Function = entry.syntax
+        let context: Context = entry.context
+        if caller.depth > context.depth { context.depth = caller.depth }
+        context.depth += 1
         if context.depth > 64 {
             ret Specialization[Ast.absent(), Diag.named(span.start, "function instantiation depth limit exceeded while instantiating",
-                spelling(resolver.source, func.name), "")]
+                spelling(declarations.resolver.source, func.name), "")]
         }
         // The entry owns the type IDs for both its context and the cache key.
         let owned: Vec(chr) = args.clone()
         context.type_params = func.type_params.values()
         context.type_args = owned.values()
-        let checked: SignatureResult = resolve_signature(resolver, context, types, func, false)
+        let checked: SignatureResult = resolve_signature(declarations, context, func, false)
         if !checked.error.message.is_empty() {
             checked.signature.params.free()
             owned.free()
@@ -85,7 +87,7 @@ mod Sema {
     }
 
     priv fn instantiate_call(ref state: Checker, decl: ulng, start: Ast.Node): ulng {
-        let func: Ast.Function = state.functions.decls.(decl)
+        let func: Ast.Function = state.declarations.functions.decls.(decl).syntax
         let args: Vec(chr) = Vec(chr).with_capacity(func.type_params.len())
         let marker: ulng = state.syntax.nodes.(start.left).right
         // Collect the linked argument markers in reverse, then interpret them
@@ -112,8 +114,7 @@ mod Sema {
         }
         let id: ulng = Ast.absent()
         if state.error.message.is_empty() {
-            let result: Specialization = specialize_function(state.functions, state.resolver, state.types, state.context,
-                decl, args, start.span)
+            let result: Specialization = specialize_function(state.declarations, state.context, decl, args, start.span)
             state.error = result.error
             id = result.id
         }

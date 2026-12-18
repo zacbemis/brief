@@ -9,41 +9,32 @@ mod Sema {
     priv type CallFrame [callee: ulng, next: ulng, diverges: bln]
 
     fn check(source: Arr(byt), program: Ast.Program): Result {
-        let namespaces: ResolverResult = build_resolver(source, program)
-        let resolver: Resolver = namespaces.resolver
-        if !namespaces.error.message.is_empty() {
-            free_resolver(resolver)
-            ret Result[TypedProgram[Vec(TypedFunction).new(), Ast.absent(), Types.Table.new()], namespaces.error]
-        }
-        let layout: TypeResult = build_types(resolver, program.records)
-        let entry: Item = member(resolver, 0, "main")
-        let checked: TypedProgram = TypedProgram[Vec(TypedFunction).new(), Ast.absent(), layout.types]
-        if !layout.error.message.is_empty() {
-            free_resolver(resolver)
-            ret Result[checked, layout.error]
-        }
-        let table: FunctionTable = function_table(program.functions)
+        let declarations: Catalog = catalog(source, program)
+        let error: Diag.Error = collect_program(declarations)
+        if error.message.is_empty() { error = flush_layouts(declarations) }
+        let entry: Item = member(declarations.resolver, 0, "main")
         let main_decl: ulng = if entry.kind == 'f' { entry.id } else { Ast.absent() }
-        let error: Diag.Error = register_functions(table, resolver, layout.types, main_decl)
+        if error.message.is_empty() { error = flush_signatures(declarations, main_decl) }
+        let checked: TypedProgram = TypedProgram[Vec(TypedFunction).new(), Ast.absent(), declarations.types]
         if error.message.is_empty() {
             if main_decl == Ast.absent() { error = Diag.error(0, "missing `main` function") }
-            else { checked.main = table.concrete.(main_decl) }
+            else { checked.main = declarations.functions.concrete.(main_decl) }
         }
         // A signature exists when an entry is enqueued, so calls may refer to
         // entries whose bodies haven't been checked yet, including themselves.
-        for error.message.is_empty() && checked.functions.len() < table.entries.len() {
-            let func: FunctionEntry = table.entries.(checked.functions.len())
-            let decl: Ast.Function = table.decls.(func.decl)
+        for error.message.is_empty() && checked.functions.len() < declarations.functions.entries.len() {
+            let func: FunctionEntry = declarations.functions.entries.(checked.functions.len())
+            let decl: Ast.Function = declarations.functions.decls.(func.decl).syntax
             if decl.body == Ast.absent() {
                 checked.functions.add(extern_function(source, decl, func.signature))
             } else {
-                let body: FunctionResult = check_function(resolver, decl, table, func, layout.types, program.annotations)
+                let body: FunctionResult = check_function(declarations, decl, func)
                 checked.functions.add(body.function)
                 error = body.error
             }
         }
-        free_resolver(resolver)
-        free_function_table(table)
+        checked.types = declarations.types
+        free_catalog(declarations)
         Result[checked, error]
     }
 
@@ -70,12 +61,12 @@ mod Sema {
 
     priv fn check_call_start(ref state: Checker, node: Ast.Node): Node {
         let name: Str = spelling(state.source, node.span)
-        let root: Str = first_name(state.resolver, node.span)
+        let root: Str = first_name(state.declarations.resolver, node.span)
         if state.scope.resolve(root).id != Scope.missing() {
             state.error = Diag.named(node.span.start, "cannot call local variable", root, " as a function")
             ret no_value('u')
         }
-        let item: Lookup = resolve_path(state.resolver, state.context, node.span)
+        let item: Lookup = resolve_path(state.declarations, state.context, node.span)
         if !item.error.message.is_empty() { state.error = item.error }
         else if item.item.kind == 't' || item.item.kind == 'y' || Types.from_name(name) != '\0' {
             state.error = Diag.named(node.span.start, "cannot call type", name, " as a function")
@@ -83,12 +74,12 @@ mod Sema {
             state.error = Diag.named(node.span.start, "undefined function", name, "")
         } else {
             let decl: ulng = item.item.id
-            state.error = check_group_arity(state.syntax.nodes, node, state.functions.decls.(decl).groups, name)
+            state.error = check_group_arity(state.syntax.nodes, node, state.declarations.functions.decls.(decl).syntax.groups, name)
             if state.error.message.is_empty() {
-                let concrete: ulng = state.functions.concrete.(decl)
+                let concrete: ulng = state.declarations.functions.concrete.(decl)
                 let callee: ulng = if concrete == Ast.absent() { instantiate_call(state, decl, node) } else { concrete }
                 if state.error.message.is_empty() {
-                    let sig: Signature = state.functions.entries.(callee).signature
+                    let sig: Signature = state.declarations.functions.entries.(callee).signature
                     let arg: ulng = state.syntax.nodes.(node.left).right
                     let i: ulng = sig.params.len()
                     for arg != Ast.absent() {
@@ -136,7 +127,7 @@ mod Sema {
 
     priv fn check_call_argument(ref state: Checker, node: Ast.Node): Node {
         let frame: CallFrame = state.calls.last()
-        let expected: chr = state.functions.entries.(frame.callee).signature.params.(frame.next)
+        let expected: chr = state.declarations.functions.entries.(frame.callee).signature.params.(frame.next)
         require_type(state, node.left, expected)
         state.calls.last().next += 1
         if state.typed.(node.left).ty == 'n' { state.calls.last().diverges = true }
@@ -145,7 +136,7 @@ mod Sema {
 
     priv fn check_call_end(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
         let frame: CallFrame = state.calls.take()
-        let abi_ty: chr = state.functions.entries.(frame.callee).signature.return_ty
+        let abi_ty: chr = state.declarations.functions.entries.(frame.callee).signature.return_ty
         let mode: chr = if use_mode == '\0' { node.op } else { use_mode }
         let ty: chr = abi_ty
         if frame.diverges {

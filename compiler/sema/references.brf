@@ -10,8 +10,8 @@ mod Sema {
     // A reference type in this table is a contextual hint, not a conversion.
     // Otherwise: a = take address, s = rebindable slot, w = write-only
     // destination, m = read/modify/write destination, zero = ordinary value.
-    priv fn reference_uses(resolver: Resolver, context: Context, syntax: Ast.Function,
-        return_ty: chr, types: Types.Table, annotations: Vec(Ast.TypeName)): Vec(chr) {
+    priv fn reference_uses(ref declarations: Catalog, context: Context, syntax: Ast.Function,
+        return_ty: chr, annotations: Vec(Ast.TypeName)): Vec(chr) {
         let uses: Vec(chr) = Vec(chr).with_capacity(syntax.nodes.len())
         for 0..syntax.nodes.len() { uses.add('\0') }
         let i: ulng = uses.len()
@@ -21,28 +21,10 @@ mod Sema {
             let node: Ast.Node = syntax.nodes.(i)
             let mode: chr = uses.(i)
             if node.kind == Kind.binding() && annotations.(node.right).reference {
-                let resolved: TypeRef = resolve_type(resolver, context, types, annotations.(node.right))
+                let resolved: TypeRef = resolve_type(declarations, context, annotations.(node.right))
                 uses.(node.left) = resolved.ty
             } else if node.kind == Kind.return_stmt() && Types.is_ref(return_ty) && node.left != Ast.absent() {
                 uses.(node.left) = return_ty
-            } else if node.kind == Kind.record() {
-                let start: Ast.Node = syntax.nodes.(node.left)
-                let resolved: TypeRef = resolve_pointee(resolver, context, Ast.TypeName[start.span, false, false])
-                let ty: chr = resolved.ty
-                if Types.is_record(ty) {
-                    let fields: Vec(Types.Field) = types.record(ty).fields
-                    if fields.len() == start.left {
-                        let arg: ulng = node.right
-                        let p: ulng = fields.len()
-                        for p > 0 {
-                            p -= 1
-                            let marker: Ast.Node = syntax.nodes.(arg)
-                            let field_ty: chr = fields.(p).ty
-                            if Types.is_ref(field_ty) { uses.(marker.left) = field_ty }
-                            arg = marker.right
-                        }
-                    }
-                }
             } else if node.kind == Kind.field() {
                 uses.(ungroup(syntax.nodes, node.left)) = 'f'
             } else if node.kind == Kind.assign() {
@@ -100,7 +82,7 @@ mod Sema {
             ret Node['p', inner, mode, local.id, 0, if reference { 1 } else { 0 }]
         }
         if mode == 'a' || Types.is_ref(mode) {
-            if state.types.size(inner) == 0 {
+            if state.declarations.types.size(inner) == 0 {
                 state.error = Diag.typed(node.span.start, if mode == 'a' { "cannot take address of zero-sized type" }
                     else { "cannot create reference to zero-sized type" }, inner, "")
                 ret no_value('u')
@@ -162,7 +144,7 @@ mod Sema {
     priv fn check_address_builtin(ref state: Checker, node: Ast.Node): Node {
         let elem: chr = state.typed.(node.right).ty
         let stack: bln = node.op == 'k'
-        if state.types.size(elem) == 0 || Types.is_ref(elem) {
+        if state.declarations.types.size(elem) == 0 || Types.is_ref(elem) {
             let message: Str = if stack {
                 if !Types.is_ref(elem) { "cannot stack-allocate zero-sized type" } else { "cannot stack-allocate reference type" }
             } else {

@@ -60,8 +60,10 @@ mod Syntax {
             }
             let end: ulng = cursor.lookahead.span.end
             expect(cursor, "]", "expected `]`")
+            let record: ulng = push(cursor, Ast.Node[Diag.Span[name.start, end], Kind.record(), '\0', start, last])
             cursor.nodes.(start).left = count
-            push(cursor, Ast.Node[Diag.Span[name.start, end], Kind.record(), '\0', start, last])
+            cursor.nodes.(start).right = record
+            record
         }
 
         priv fn field_access(ref cursor: Cursor, base: ulng): ulng {

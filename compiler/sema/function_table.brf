@@ -6,60 +6,73 @@ use Syntax.Ast
 mod Sema {
     priv type Signature [params: Vec(chr), return_ty: chr]
     priv type SignatureResult [signature: Signature, error: Diag.Error]
+    priv type FunctionDecl [syntax: Ast.Function, context: Context]
     priv type FunctionEntry [decl: ulng, context: Context, signature: Signature, type_args: Vec(chr)]
-    // A namespace item identifies syntax; a call and an IR function identify
-    // a concrete entry. Bodies can append entries without changing any IDs.
-    priv type FunctionTable [decls: Vec(Ast.Function), entries: Vec(FunctionEntry), concrete: Vec(ulng),
-        instances: Map(SpecializationKey, ulng)]
+    // Names bind to declaration IDs; calls bind to concrete entry IDs. All
+    // signatures needed by a body are registered before it can be checked.
+    priv type FunctionTable [decls: Vec(FunctionDecl), entries: Vec(FunctionEntry), concrete: Vec(ulng),
+        instances: Map(SpecializationKey, ulng), externs: Map(Str, ulng), next_decl: ulng]
 
-    priv fn function_table(decls: Vec(Ast.Function)): FunctionTable {
-        FunctionTable[decls, Vec(FunctionEntry).new(), Vec(ulng).with_capacity(decls.len()), Map(SpecializationKey, ulng).new()]
+    priv fn function_table(): FunctionTable {
+        FunctionTable[Vec(FunctionDecl).new(), Vec(FunctionEntry).new(), Vec(ulng).new(),
+            Map(SpecializationKey, ulng).new(), Map(Str, ulng).new(), 0]
     }
 
     priv fn free_function_table(ref table: FunctionTable) {
         table.instances.free()
+        table.externs.free()
         for i: ulng in 0..table.entries.len() {
             table.entries.(i).signature.params.free()
             table.entries.(i).type_args.free()
         }
+        table.decls.free()
         table.entries.free()
         table.concrete.free()
     }
 
-    priv fn register_functions(ref table: FunctionTable, resolver: Resolver, types: Types.Table, main: ulng): Diag.Error {
-        let c_symbols: Map(Str, ulng) = Map(Str, ulng).new()
-        let error: Diag.Error = Diag.none()
-        for i: ulng in 0..table.decls.len() {
-            let func: Ast.Function = table.decls.(i)
-            if !func.type_params.is_empty() {
-                if i == main {
-                    error = Diag.error(func.name.start, "`main` must have a single runtime parameter group")
-                    break
-                }
-                error = validate_generic(resolver.source, func)
-                if !error.message.is_empty() { break }
-                table.concrete.add(Ast.absent())
-                cont
-            }
-            let context: Context = resolver.contexts.(func.scope)
-            let checked: SignatureResult = resolve_signature(resolver, context, types, func, i == main)
-            let id: ulng = table.entries.len()
-            table.entries.add(FunctionEntry[i, context, checked.signature, Vec(chr).new()])
-            table.concrete.add(id)
-            error = checked.error
-            if !error.message.is_empty() { break }
-            if func.body == Ast.absent() {
-                error = check_extern(resolver.source, types, func, table.entries, id, c_symbols)
-                if !error.message.is_empty() { break }
-            }
+    priv fn declare_function(ref declarations: Catalog, func: Ast.Function, context: Context): Diag.Error {
+        let name: Str = spelling(declarations.resolver.source, func.name)
+        if func.body == Ast.absent() {
+            if name == "main" { ret Diag.error(func.name.start, "cannot declare `main` as `extern`") }
+            if name.starts_with("__brief_") { ret Diag.error(func.name.start, "cannot declare `extern` function with reserved `__brief_` prefix") }
         }
-        c_symbols.free()
-        error
+        let id: ulng = declarations.functions.decls.len()
+        let error: Diag.Error = declare_item(declarations.resolver, func.name, Item['f', id, context.module, func.is_private])
+        if !error.message.is_empty() { ret error }
+        declarations.functions.decls.add(FunctionDecl[func, context])
+        declarations.functions.concrete.add(Ast.absent())
+        Diag.none()
     }
 
-    priv fn resolve_signature(resolver: Resolver, context: Context, types: Types.Table, decl: Ast.Function, main: bln): SignatureResult {
+    priv fn flush_signatures(ref declarations: Catalog, main: ulng): Diag.Error {
+        for declarations.functions.next_decl < declarations.functions.decls.len() {
+            let i: ulng = declarations.functions.next_decl
+            let entry: FunctionDecl = declarations.functions.decls.(i)
+            let func: Ast.Function = entry.syntax
+            declarations.functions.next_decl += 1
+            if !func.type_params.is_empty() {
+                if i == main { ret Diag.error(func.name.start, "`main` must have a single runtime parameter group") }
+                let error: Diag.Error = validate_generic(declarations.resolver.source, func)
+                if !error.message.is_empty() { ret error }
+                cont
+            }
+            let checked: SignatureResult = resolve_signature(declarations, entry.context, func, i == main)
+            let id: ulng = declarations.functions.entries.len()
+            declarations.functions.entries.add(FunctionEntry[i, entry.context, checked.signature, Vec(chr).new()])
+            declarations.functions.concrete.(i) = id
+            if !checked.error.message.is_empty() { ret checked.error }
+            if func.body == Ast.absent() {
+                let error: Diag.Error = check_extern(declarations.resolver.source, declarations.types, func,
+                    declarations.functions.entries, id, declarations.functions.externs)
+                if !error.message.is_empty() { ret error }
+            }
+        }
+        Diag.none()
+    }
+
+    priv fn resolve_signature(ref declarations: Catalog, context: Context, decl: Ast.Function, main: bln): SignatureResult {
         let params: Vec(chr) = Vec(chr).new()
-        let result: TypeRef = resolve_type(resolver, context, types, decl.return_ty)
+        let result: TypeRef = resolve_type(declarations, context, decl.return_ty)
         let signature: Signature = Signature[params, result.ty]
         if !result.error.message.is_empty() { ret SignatureResult[signature, result.error] }
         if main {
@@ -72,7 +85,7 @@ mod Sema {
             }
         }
         for j: ulng in 0..decl.params.len() {
-            let param: TypeRef = resolve_type(resolver, context, types, decl.params.(j).ty)
+            let param: TypeRef = resolve_type(declarations, context, decl.params.(j).ty)
             if !param.error.message.is_empty() { ret SignatureResult[Signature[params, result.ty], param.error] }
             params.add(param.ty)
         }

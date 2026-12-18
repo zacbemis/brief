@@ -16,6 +16,7 @@ syntax/builtins.brf
 syntax/conditional.brf
 syntax/loops.brf
 sema/scope.brf
+sema/catalog.brf
 sema/modules.brf
 sema/literals.brf
 sema/check.brf
