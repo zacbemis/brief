@@ -1,0 +1,142 @@
+use std.Arr
+use std.Map
+use std.Str
+use std.Vec
+use Syntax.Ast
+use Syntax.Ast.Kind
+
+mod Sema {
+    priv mod SpecializationKey: @Eq & @Hash {
+        type SpecializationKey [decl: ulng, args: Arr(chr)]
+
+        fn @eq(a: SpecializationKey, b: SpecializationKey): bln {
+            if a.decl != b.decl || a.args.len() != b.args.len() { ret false }
+            for i: ulng in 0..a.args.len() {
+                if a.args.(i) != b.args.(i) { ret false }
+            }
+            true
+        }
+
+        fn @hash(key: SpecializationKey): ulng {
+            let hash: ulng = @hash(key.decl)
+            for i: ulng in 0..key.args.len() {
+                hash = (hash ^ @hash(key.args.(i))) * 1099511628211
+            }
+            hash
+        }
+    }
+
+    priv type Specialization [id: ulng, error: Diag.Error]
+
+    priv fn validate_generic(source: Arr(byt), func: Ast.Function): Diag.Error {
+        let names: Map(Str, bln) = Map(Str, bln).new()
+        let error: Diag.Error = Diag.none()
+        let next_type: ulng = 0
+        let next_value: ulng = 0
+        for i: ulng in 0..func.groups.len() {
+            let group: Ast.ParamGroup = func.groups.(i)
+            for 0..group.count {
+                let span: Diag.Span = if group.is_type { func.type_params.(next_type) } else { func.params.(next_value).name }
+                let name: Str = spelling(source, span)
+                if group.is_type {
+                    if Types.from_name(name) != '\0' || name == "Any" {
+                        error = Diag.named(span.start, "cannot use built-in name", name, " as a type parameter")
+                        break
+                    }
+                    next_type += 1
+                } else { next_value += 1 }
+                if names.has(name) {
+                    error = Diag.named(span.start, "duplicate parameter", name, "")
+                    break
+                }
+                names.add(name, true)
+            }
+            if !error.message.is_empty() { break }
+        }
+        names.free()
+        error
+    }
+
+    priv fn specialize_function(ref table: FunctionTable, resolver: Resolver, types: Types.Table, caller: Context,
+        decl: ulng, args: Vec(chr), span: Diag.Span): Specialization {
+        let key: SpecializationKey = SpecializationKey[decl, args.values()]
+        if table.instances.has(key) { ret Specialization[table.instances.(key), Diag.none()] }
+        let func: Ast.Function = table.decls.(decl)
+        let context: Context = resolver.contexts.(func.scope)
+        context.depth = caller.depth + 1
+        if context.depth > 64 {
+            ret Specialization[Ast.absent(), Diag.named(span.start, "function instantiation depth limit exceeded while instantiating",
+                spelling(resolver.source, func.name), "")]
+        }
+        // The entry owns the type IDs for both its context and the cache key.
+        let owned: Vec(chr) = args.clone()
+        context.type_params = func.type_params.values()
+        context.type_args = owned.values()
+        let checked: SignatureResult = resolve_signature(resolver, context, types, func, false)
+        if !checked.error.message.is_empty() {
+            checked.signature.params.free()
+            owned.free()
+            ret Specialization[Ast.absent(), checked.error]
+        }
+        let id: ulng = table.entries.len()
+        table.entries.add(FunctionEntry[decl, context, checked.signature, owned])
+        table.instances.add(SpecializationKey[decl, context.type_args], id)
+        Specialization[id, Diag.none()]
+    }
+
+    priv fn instantiate_call(ref state: Checker, decl: ulng, start: Ast.Node): ulng {
+        let func: Ast.Function = state.functions.decls.(decl)
+        let args: Vec(chr) = Vec(chr).with_capacity(func.type_params.len())
+        let marker: ulng = state.syntax.nodes.(start.left).right
+        // Collect the linked argument markers in reverse, then interpret them
+        // in source order so diagnostics match ordinary grouped calls.
+        state.work.clear()
+        for marker != Ast.absent() {
+            state.work.add(marker)
+            marker = state.syntax.nodes.(marker).right
+        }
+        let end: ulng = state.work.len()
+        for i: ulng in 0..func.groups.len() {
+            let group: Ast.ParamGroup = func.groups.(i)
+            if group.is_type {
+                for 0..group.count {
+                    end -= 1
+                    marker = state.work.(end)
+                    let ty: chr = check_call_type_argument(state, state.syntax.nodes.(marker).left)
+                    if !state.error.message.is_empty() { break }
+                    state.uses.(marker) = 'x'
+                    args.add(ty)
+                }
+            } else { end -= group.count }
+            if !state.error.message.is_empty() { break }
+        }
+        let id: ulng = Ast.absent()
+        if state.error.message.is_empty() {
+            let result: Specialization = specialize_function(state.functions, state.resolver, state.types, state.context,
+                decl, args, start.span)
+            state.error = result.error
+            id = result.id
+        }
+        args.free()
+        id
+    }
+
+    priv fn check_call_type_argument(ref state: Checker, root: ulng): chr {
+        let expr: Ast.Node = state.syntax.nodes.(root)
+        let id: ulng = root
+        if expr.kind != Kind.unit() {
+            for {
+                let node: Ast.Node = state.syntax.nodes.(id)
+                if node.kind == Kind.name() { break }
+                if node.kind != Kind.address() && (node.kind != Kind.field() || node.op != 'n') {
+                    state.error = Diag.error(expr.span.start, "expected type")
+                    ret '\0'
+                }
+                state.uses.(id) = 'x'
+                id = node.left
+            }
+        }
+        state.uses.(id) = 'x'
+        check_type_name(state, Ast.TypeName[expr.span, expr.kind == Kind.unit(), false])
+    }
+}

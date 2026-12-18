@@ -18,10 +18,12 @@ mod Syntax {
             fn loop_end(): chr { 'K' }
             fn loop_jump(): chr { 'J' }
             fn call_start(): chr { 'Q' }
+            fn call_group(): chr { 'B' }
             fn call_arg(): chr { 'P' }
             fn call(): chr { 'C' }
             fn builtin(): chr { '@' }
             fn type_operand(): chr { 'Y' }
+            fn ignored(): chr { 'z' }
             fn layout_name(): chr { 'A' }
             fn unevaluated(): chr { 'U' }
             fn name(): chr { 'n' }
@@ -52,27 +54,40 @@ mod Syntax {
         // if_else and the optional else arm.
         // A loop header precedes the condition or bounds. Its body marker
         // refers to the finished header expressions and opens the loop scope.
-        // A call starts with its name and arity. Argument markers link back to
-        // the previous argument; the call node points to the last one.
+        // A call start points forward to its call node and last group marker.
+        // Groups link backwards for arity checking; a separate argument chain
+        // preserves evaluation and ABI order across all runtime groups.
         // Layout queries bracket their operand with an unevaluated marker and
         // the builtin node. The marker points forward to that builtin.
         type Node [span: Diag.Span, kind: chr, op: chr, left: ulng, right: ulng]
         type TypeName [span: Diag.Span, unit: bln, reference: bln]
-        type Field [name: Diag.Span, ty: TypeName, is_const: bln]
-        type Record [name: Diag.Span, fields: Vec(Field)]
+        type Field [name: Diag.Span, ty: TypeName, is_const: bln, is_private: bln]
+        type Record [name: Diag.Span, fields: Vec(Field), scope: ulng, is_private: bln]
         type Param [name: Diag.Span, ty: TypeName]
-        type Function [name: Diag.Span, return_ty: TypeName, params: Vec(Param), nodes: Vec(Node), body: ulng]
-        type Program [functions: Vec(Function), records: Vec(Record), annotations: Vec(TypeName)]
+        type ParamGroup [count: ulng, is_type: bln]
+        // An extern declaration shares the signature grammar but has no body.
+        type Function [name: Diag.Span, return_ty: TypeName, params: Vec(Param), type_params: Vec(Diag.Span),
+            groups: Vec(ParamGroup), nodes: Vec(Node), body: ulng, scope: ulng, is_private: bln]
+        // Roots are per file. Non-root entries are module fragments, which
+        // semantic analysis merges by path before resolving declarations.
+        type Module [name: Diag.Span, parent: ulng, file: ulng, is_private: bln]
+        type Import [name: Diag.Span, path: Diag.Span, scope: ulng, is_alias: bln, is_private: bln]
+        type Program [functions: Vec(Function), records: Vec(Record), annotations: Vec(TypeName),
+            modules: Vec(Module), imports: Vec(Import)]
 
         fn free(ref program: Program) {
             for i: ulng in 0..program.functions.len() {
                 program.functions.(i).params.free()
+                program.functions.(i).type_params.free()
+                program.functions.(i).groups.free()
                 program.functions.(i).nodes.free()
             }
             program.functions.free()
             for i: ulng in 0..program.records.len() { program.records.(i).fields.free() }
             program.records.free()
             program.annotations.free()
+            program.modules.free()
+            program.imports.free()
         }
 
         fn absent(): ulng { @max(ulng) }

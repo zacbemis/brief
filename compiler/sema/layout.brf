@@ -9,8 +9,8 @@ mod Sema {
     priv type TypeRef [ty: chr, error: Diag.Error]
     priv type LayoutFrame [record: chr, next: ulng]
 
-    priv fn resolve_type(source: Arr(byt), types: Types.Table, name: Ast.TypeName): TypeRef {
-        let inner: TypeRef = resolve_pointee(source, types, name)
+    priv fn resolve_type(resolver: Resolver, context: Context, types: Types.Table, name: Ast.TypeName): TypeRef {
+        let inner: TypeRef = resolve_pointee(resolver, context, name)
         if !inner.error.message.is_empty() || !name.reference { ret inner }
         if types.size(inner.ty) == 0 {
             ret TypeRef['\0', Diag.typed(name.span.start, "cannot create reference to zero-sized type", inner.ty, "")]
@@ -18,33 +18,49 @@ mod Sema {
         TypeRef[Types.reference(inner.ty), Diag.none()]
     }
 
-    priv fn resolve_pointee(source: Arr(byt), types: Types.Table, name: Ast.TypeName): TypeRef {
+    priv fn resolve_pointee(resolver: Resolver, context: Context, name: Ast.TypeName): TypeRef {
         if name.unit { ret TypeRef['u', Diag.none()] }
-        let text: Str = spelling(source, name.span)
-        let ty: chr = types.find(text)
-        if ty == '\0' { ret TypeRef[ty, Diag.named(name.span.start, "unknown type", text, "")] }
-        TypeRef[ty, Diag.none()]
+        let text: Str = spelling(resolver.source, name.span)
+        let primitive: chr = Types.from_name(text)
+        if primitive != '\0' { ret TypeRef[primitive, Diag.none()] }
+        let lookup: Lookup = resolve_path(resolver, context, name.span)
+        if !lookup.error.message.is_empty() { ret TypeRef['\0', lookup.error] }
+        let item: Item = if lookup.item.kind == 'm' { resolver.modules.(lookup.item.id).associated } else { lookup.item }
+        if item.kind == 'y' { ret TypeRef[@convert(chr, @convert(uint, item.id)), Diag.none()] }
+        if item.kind == 't' {
+            if item.is_private && !inside(resolver, context.module, item.owner) {
+                ret TypeRef['\0', Diag.named(name.span.start, "private type", text, " is not accessible here")]
+            }
+            ret TypeRef[Types.record_id(item.id), Diag.none()]
+        }
+        let message: Str = if lookup.item.kind == '\0' { "unknown type" } else { "not a type:" }
+        TypeRef['\0', Diag.named(name.span.start, message, text, "")]
     }
 
-    priv fn build_types(source: Arr(byt), decls: Vec(Ast.Record)): TypeResult {
+    priv fn build_types(resolver: Resolver, decls: Vec(Ast.Record)): TypeResult {
         let types: Types.Table = Types.Table.new()
         if decls.len() > 196608 { ret TypeResult[types, Diag.error(0, "too many type declarations")] }
         for i: ulng in 0..decls.len() {
-            let span: Diag.Span = decls.(i).name
-            let name: Str = spelling(source, span)
-            if types.find(name) != '\0' {
-                ret TypeResult[types, Diag.named(span.start, "duplicate type", name, "")]
-            }
-            types.add_record(name)
+            let decl: Ast.Record = decls.(i)
+            let owner: ulng = resolver.contexts.(decl.scope).module
+            let name: Str = spelling(resolver.source, decl.name)
+            let module: Module = resolver.modules.(owner)
+            let full: Str = if owner == 0 { name } else { join_name(module.qualified, if name == module.name { "" } else { name }) }
+            types.add_record(full, owner)
         }
         for i: ulng in 0..decls.len() {
             let decl: Ast.Record = decls.(i)
+            let context: Context = resolver.contexts.(decl.scope)
             ref record: Types.Record = types.records.(i)
             let seen: Map(Str, bln) = Map(Str, bln).new()
             let error: Diag.Error = Diag.none()
             for j: ulng in 0..decl.fields.len() {
                 let field: Ast.Field = decl.fields.(j)
-                let name: Str = spelling(source, field.name)
+                let name: Str = spelling(resolver.source, field.name)
+                if field.is_private && context.module == 0 {
+                    error = Diag.error(field.ty.span.start, "`priv` fields are not allowed on top-level types")
+                    break
+                }
                 if !name.is_empty() {
                     if name == "adr" || seen.has(name) {
                         error = Diag.named(field.name.start, if name == "adr" { "reserved field name" } else { "duplicate field" }, name, "")
@@ -54,12 +70,12 @@ mod Sema {
                 }
                 // Ref fields have pointer layout regardless of the pointee. Check
                 // their zero-size restriction after all records are laid out.
-                let resolved: TypeRef = resolve_pointee(source, types, field.ty)
+                let resolved: TypeRef = resolve_pointee(resolver, context, field.ty)
                 if !resolved.error.message.is_empty() { error = resolved.error
                     break
                 }
                 let ty: chr = if field.ty.reference { Types.reference(resolved.ty) } else { resolved.ty }
-                record.fields.add(Types.Field[name, ty, 0, field.is_const])
+                record.fields.add(Types.Field[name, ty, 0, field.is_const, field.is_private])
             }
             seen.free()
             if !error.message.is_empty() { ret TypeResult[types, error] }

@@ -1,4 +1,5 @@
 main.brf
+source.brf
 lib.brf
 diag.brf
 operators.brf
@@ -8,15 +9,20 @@ syntax/literals.brf
 syntax/lexer.brf
 syntax/ast.brf
 syntax/parser.brf
+syntax/modules.brf
 syntax/functions.brf
 syntax/records.brf
 syntax/builtins.brf
 syntax/conditional.brf
 syntax/loops.brf
 sema/scope.brf
+sema/modules.brf
 sema/literals.brf
 sema/check.brf
 sema/functions.brf
+sema/function_table.brf
+sema/generics.brf
+sema/externs.brf
 sema/layout.brf
 sema/records.brf
 sema/references.brf

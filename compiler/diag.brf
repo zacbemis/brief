@@ -32,10 +32,12 @@ mod Diag {
         Error[offset, "cannot convert", "", "", src, '\0', dst]
     }
 
-    fn report(path: Str, source: Arr(byt), types: Types.Table, error: Error) {
+    fn report(files: Source.Files, types: Types.Table, error: Error) {
+        let input: Source.Input = Source.at(files, error.offset)
+        let source: Arr(byt) = files.bytes.values()
         let line: ulng = 1
         let column: ulng = 1
-        for i: ulng in 0..error.offset {
+        for i: ulng in input.start..error.offset {
             if source.(i) == 10 {
                 line += 1
                 column = 1
@@ -43,7 +45,7 @@ mod Diag {
                 column += 1
             }
         }
-        IO.eprint(path)
+        IO.eprint(input.path)
         IO.eprint(":")
         print_number(line)
         IO.eprint(":")

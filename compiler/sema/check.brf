@@ -1,5 +1,4 @@
 use std.Arr
-use std.Map
 use std.Str
 use std.Vec
 use Syntax.Ast
@@ -9,24 +8,25 @@ mod Sema {
     // Mirrors AST indices with resolved locals and constant bit patterns.
     // A zero kind has no value to lower; pending numeric types never leave sema.
     type Node [kind: chr, ty: chr, op: chr, left: ulng, right: ulng, value: ulng]
-    type TypedFunction [nodes: Vec(Node), body: ulng, locals: Vec(chr), param_count: ulng, return_ty: chr]
+    type TypedFunction [nodes: Vec(Node), body: ulng, locals: Vec(chr), param_count: ulng, return_ty: chr, extern_name: Str]
     priv type FunctionResult [function: TypedFunction, error: Diag.Error]
 
     priv type Checker [
         source: Arr(byt)
         syntax: Ast.Function
-        functions: Vec(Signature)
+        ref functions: FunctionTable
         signature: Signature
         types: Types.Table
         annotations: Vec(Ast.TypeName)
-        symbols: Map(Str, ulng)
+        resolver: Resolver
+        context: Context
         calls: Vec(CallFrame)
         records: Vec(RecordFrame)
         negations: Vec(ulng)
         uses: Vec(chr)
         typed: Vec(Node)
         work: Vec(ulng)
-        unevaluated: Vec(ulng)
+        unevaluated: Vec(QueryFrame)
         locals: Vec(chr)
         loop_headers: Vec(ulng)
         loops: Vec(LoopFrame)
@@ -34,13 +34,16 @@ mod Sema {
         error: Diag.Error
     ]
 
-    priv fn check_function(source: Arr(byt), syntax: Ast.Function, functions: Vec(Signature), signature: Signature,
-        symbols: Map(Str, ulng), types: Types.Table, annotations: Vec(Ast.TypeName)): FunctionResult {
+    priv fn check_function(resolver: Resolver, syntax: Ast.Function, ref functions: FunctionTable, entry: FunctionEntry,
+        types: Types.Table, annotations: Vec(Ast.TypeName)): FunctionResult {
+        let context: Context = entry.context
+        let signature: Signature = entry.signature
         let count: ulng = syntax.nodes.len()
         let state: Checker = Checker[
-            source, syntax, functions, signature, types, annotations, symbols, Vec(CallFrame).new(), Vec(RecordFrame).new(), find_negations(syntax.nodes),
-            reference_uses(source, syntax, functions, signature.return_ty, symbols, types, annotations), Vec(Node).with_capacity(count),
-            Vec(ulng).new(), Vec(ulng).new(), Vec(chr).new(), Vec(ulng).new(), Vec(LoopFrame).new(), Scope.new(), Diag.none()
+            resolver.source, syntax, functions, signature, types, annotations, resolver, context,
+            Vec(CallFrame).new(), Vec(RecordFrame).new(), find_negations(syntax.nodes),
+            reference_uses(resolver, context, syntax, signature.return_ty, types, annotations), Vec(Node).with_capacity(count),
+            Vec(ulng).new(), Vec(QueryFrame).new(), Vec(chr).new(), Vec(ulng).new(), Vec(LoopFrame).new(), Scope.new(), Diag.none()
         ]
         state.scope.enter(true)
         check_parameters(state)
@@ -72,11 +75,22 @@ mod Sema {
         state.scope.free()
         state.calls.free()
         state.records.free()
-        FunctionResult[TypedFunction[state.typed, syntax.body, state.locals, syntax.params.len(), signature.return_ty], state.error]
+        FunctionResult[TypedFunction[state.typed, syntax.body, state.locals, syntax.params.len(), signature.return_ty, ""], state.error]
     }
 
     priv fn check_node(ref state: Checker, id: ulng): Node {
         let node: Ast.Node = state.syntax.nodes.(id)
+        if !state.unevaluated.is_empty() {
+            let frame: QueryFrame = state.unevaluated.last()
+            if frame.path != Ast.absent() && id <= frame.path { ret no_value(if id == frame.path { frame.ty } else { 'u' }) }
+        }
+        if state.uses.(id) == 'x' {
+            // Compile-time arguments occupy syntax nodes, but only retain their
+            // links in the argument chain. IR skips these unit-sized markers.
+            if node.kind == Kind.call_arg() { ret Node['P', 'u', '\0', node.left, node.right, 0] }
+            ret no_value('u')
+        }
+        if node.kind == Kind.ignored() { ret no_value('u') }
         if node.kind == Kind.literal() { ret Node['i', node.op, '\0', 0, 0, 0] }
         if node.kind == Kind.character() { ret Node['i', 'c', '\0', 0, 0, node.left] }
         if node.kind == Kind.unit() { ret no_value('u') }
@@ -104,6 +118,7 @@ mod Sema {
         }
         if node.kind == Kind.binary() { ret check_binary(state, node) }
         if node.kind == Kind.call_start() { ret check_call_start(state, node) }
+        if node.kind == Kind.call_group() { ret no_value('u') }
         if node.kind == Kind.call_arg() { ret check_call_argument(state, node) }
         if node.kind == Kind.call() { ret check_call_end(state, node, mode) }
         if node.kind == Kind.builtin() { ret check_builtin(state, node) }
@@ -258,7 +273,7 @@ mod Sema {
     }
 
     priv fn check_type_name(ref state: Checker, name: Ast.TypeName): chr {
-        let result: TypeRef = resolve_type(state.source, state.types, name)
+        let result: TypeRef = resolve_type(state.resolver, state.context, state.types, name)
         if !result.error.message.is_empty() { state.error = result.error }
         result.ty
     }

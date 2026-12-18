@@ -1,37 +1,32 @@
-use std.Map
 use std.Str
 use std.Vec
+use std.memory
 
 mod Types {
-    type Field [name: Str, ty: chr, offset: ulng, is_const: bln]
-    type Record [name: Str, fields: Vec(Field), size: ulng, align: ulng, layout: chr]
+    type Field [name: Str, ty: chr, offset: ulng, is_const: bln, is_private: bln]
+    type Record [name: Str, fields: Vec(Field), size: ulng, align: ulng, layout: chr, owner: ulng]
 
     fn record_id(index: ulng): chr { @convert(chr, @convert(uint, index) + 65536) }
     fn record_index(ty: chr): ulng { @convert(ulng, @convert(uint, ty) - 65536) }
     fn is_record(ty: chr): bln { ty >= '\u{10000}' && ty < '\u{40000}' }
 
     mod Table {
-        type Table [records: Vec(Record), order: Vec(chr), priv names: Map(Str, chr)]
+        type Table [records: Vec(Record), order: Vec(chr)]
 
-        fn new(): Table { Table[Vec(Record).new(), Vec(chr).new(), Map(Str, chr).new()] }
+        fn new(): Table { Table[Vec(Record).new(), Vec(chr).new()] }
 
         fn free(ref self: Table) {
-            for i: ulng in 0..self.records.len() { self.records.(i).fields.free() }
+            for i: ulng in 0..self.records.len() {
+                ref record: Record = self.records.(i)
+                record.fields.free()
+                if record.owner != 0 { memory.free(record.name.data) }
+            }
             self.records.free()
             self.order.free()
-            self.names.free()
         }
 
-        fn find(self: Table, name: Str): chr {
-            let primitive: chr = Types.from_name(name)
-            if primitive != '\0' { ret primitive }
-            if self.names.has(name) { ret self.names.(name) }
-            '\0'
-        }
-
-        fn add_record(ref self: Table, name: Str) {
-            self.names.add(name, Types.record_id(self.records.len()))
-            self.records.add(Record[name, Vec(Field).new(), 0, 1, '\0'])
+        fn add_record(ref self: Table, name: Str, owner: ulng) {
+            self.records.add(Record[name, Vec(Field).new(), 0, 1, '\0', owner])
         }
 
         fn record(self: Table, id: chr): ref Record { self.records.(Types.record_index(id)) }

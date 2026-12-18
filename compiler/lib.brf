@@ -6,8 +6,9 @@ use Syntax.Parser
 mod Compiler {
     type Result [error: Diag.Error, emitted: bln, types: Types.Table]
 
-    fn compile_to_qbe(source: Arr(byt)): Result {
-        let parsed: Parser.Result = Parser.parse(source)
+    fn compile_to_qbe(files: Source.Files): Result {
+        let source: Arr(byt) = files.bytes.values()
+        let parsed: Parser.Result = Parser.parse(source, files.inputs)
         if !parsed.error.message.is_empty() {
             Ast.free(parsed.program)
             ret Result[parsed.error, false, Types.Table.new()]

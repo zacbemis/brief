@@ -6,19 +6,19 @@ use Syntax.Lexer
 
 mod Syntax {
     mod Parser {
-        priv fn record_decl(ref cursor: Cursor): Ast.Record {
+        priv fn record_decl(ref cursor: Cursor, is_private: bln): Ast.Record {
             advance(cursor)
             let name: Lexer.Token = cursor.lookahead
             let fields: Vec(Ast.Field) = Vec(Ast.Field).new()
             if !cursor.lexer.is_ident(name) {
                 cursor.error = Diag.error(name.span.start, "expected type name")
-                ret Ast.Record[name.span, fields]
+                ret Ast.Record[name.span, fields, cursor.scope, is_private]
             }
             advance(cursor)
             expect(cursor, "[", "expected `[` after type name")
             for cursor.error.message.is_empty() && cursor.lookahead.symbol != ']' {
-                // All fields are in the same module in stage 1.
-                if cursor.lexer.matches(cursor.lookahead, "priv") { advance(cursor) }
+                let field_private: bln = cursor.lexer.matches(cursor.lookahead, "priv")
+                if field_private { advance(cursor) }
                 let is_const: bln = cursor.lexer.matches(cursor.lookahead, "const")
                 if is_const { advance(cursor) }
                 let reference: bln = cursor.lexer.matches(cursor.lookahead, "ref")
@@ -33,14 +33,14 @@ mod Syntax {
                     }
                 }
                 let ty: Ast.TypeName = type_name(cursor, reference)
-                fields.add(Ast.Field[field, ty, is_const])
+                fields.add(Ast.Field[field, ty, is_const, field_private])
                 if cursor.lookahead.symbol == ',' { advance(cursor) }
                 else if cursor.lookahead.symbol != ']' && !cursor.lookahead.newline_before && cursor.error.message.is_empty() {
                     cursor.error = Diag.error(cursor.lookahead.span.start, "expected `,`, newline, or `]`")
                 }
             }
             expect(cursor, "]", "expected `]`")
-            Ast.Record[name.span, fields]
+            Ast.Record[name.span, fields, cursor.scope, is_private]
         }
 
         priv fn record_literal(ref cursor: Cursor, name: Diag.Span, depth: int): ulng {

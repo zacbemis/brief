@@ -5,15 +5,24 @@ use Syntax.Lexer
 
 mod Syntax {
     mod Parser {
-        priv fn function_decl(ref cursor: Cursor): Ast.Function {
-            advance(cursor)
+        priv fn function_decl(ref cursor: Cursor, is_private: bln, external: bln): Ast.Function {
+            expect(cursor, "fn", "expected `fn`")
             let name: Lexer.Token = cursor.lookahead
             let params: Vec(Ast.Param) = Vec(Ast.Param).new()
+            let type_params: Vec(Diag.Span) = Vec(Diag.Span).new()
+            let groups: Vec(Ast.ParamGroup) = Vec(Ast.ParamGroup).new()
             if !cursor.lexer.is_ident(name) {
                 cursor.error = Diag.error(name.span.start, "expected function name")
             } else {
                 advance(cursor)
-                parameters(cursor, params)
+                for cursor.error.message.is_empty() {
+                    groups.add(parameters(cursor, params, type_params, external))
+                    if !cursor.error.message.is_empty() || cursor.lookahead.symbol != '(' { break }
+                    if external {
+                        cursor.error = Diag.error(cursor.lookahead.span.start, "`extern fn` must have a single runtime parameter group")
+                        break
+                    }
+                }
             }
             let return_ty: Ast.TypeName = Ast.TypeName[name.span, true, false]
             if cursor.error.message.is_empty() && cursor.lookahead.symbol == ':' {
@@ -22,14 +31,22 @@ mod Syntax {
                 if reference { advance(cursor) }
                 return_ty = type_name(cursor, reference)
             }
-            // The semantic checker opens the body scope with the parameters in it.
-            let body: ulng = block_contents(cursor, 0, false)
-            if cursor.error.message.is_empty() && return_ty.unit && !return_ty.reference { discard(cursor, body) }
-            Ast.Function[name.span, return_ty, params, cursor.nodes, body]
+            let body: ulng = Ast.absent()
+            if external {
+                if cursor.error.message.is_empty() && cursor.lookahead.symbol == '{' {
+                    cursor.error = Diag.error(cursor.lookahead.span.start, "extern function cannot have a body")
+                }
+            } else {
+                // The semantic checker opens the body scope with the parameters in it.
+                body = block_contents(cursor, 0, false)
+                if cursor.error.message.is_empty() && return_ty.unit && !return_ty.reference { discard(cursor, body) }
+            }
+            Ast.Function[name.span, return_ty, params, type_params, groups, cursor.nodes, body, cursor.scope, is_private]
         }
 
-        priv fn parameters(ref cursor: Cursor, ref params: Vec(Ast.Param)) {
+        priv fn parameters(ref cursor: Cursor, ref params: Vec(Ast.Param), ref type_params: Vec(Diag.Span), external: bln): Ast.ParamGroup {
             expect(cursor, "(", "expected `(`")
+            let group: Ast.ParamGroup = Ast.ParamGroup[0, false]
             if cursor.lookahead.symbol != ')' {
                 for cursor.error.message.is_empty() {
                     let reference: bln = cursor.lexer.matches(cursor.lookahead, "ref")
@@ -42,31 +59,63 @@ mod Syntax {
                     advance(cursor)
                     expect(cursor, ":", "expected `:`")
                     if !cursor.error.message.is_empty() { break }
-                    let ty: Ast.TypeName = type_name(cursor, reference)
-                    params.add(Ast.Param[name.span, ty])
+                    let is_type: bln = cursor.lexer.matches(cursor.lookahead, "type")
+                    if group.count != 0 && group.is_type != is_type {
+                        cursor.error = Diag.error(name.span.start, "cannot mix compile-time and runtime parameters")
+                        break
+                    }
+                    group.is_type = is_type
+                    group.count += 1
+                    if is_type {
+                        if external || reference {
+                            cursor.error = Diag.error(name.span.start, if external { "`extern fn` cannot have type parameters" }
+                                else { "type parameters cannot be `ref`" })
+                            break
+                        }
+                        advance(cursor)
+                        type_params.add(name.span)
+                    } else {
+                        let ty: Ast.TypeName = type_name(cursor, reference)
+                        params.add(Ast.Param[name.span, ty])
+                    }
                     if cursor.lookahead.symbol != ',' { break }
                     advance(cursor)
                 }
             }
             expect(cursor, ")", "expected `)`")
+            group
         }
 
-        priv fn call(ref cursor: Cursor, name: Diag.Span, depth: int): ulng {
-            let start: ulng = push(cursor, Ast.Node[name, Kind.call_start(), '\0', 0, 0])
-            let args: Arguments = arguments(cursor, depth, true)
-            if !cursor.error.message.is_empty() { ret Ast.absent() }
-            cursor.nodes.(start).left = args.count
-            push(cursor, Ast.Node[Diag.Span[name.start, args.end], Kind.call(), '\0', start, args.last])
+        priv fn call(ref cursor: Cursor, name: Diag.Span, depth: int, grouped: bln): ulng {
+            let start: ulng = push(cursor, Ast.Node[name, Kind.call_start(), '\0', 0, Ast.absent()])
+            let last: ulng = Ast.absent()
+            let group: ulng = Ast.absent()
+            let end: ulng = name.end
+            for {
+                let open: ulng = cursor.lookahead.span.start
+                let args: Arguments = arguments(cursor, depth, true, last)
+                if !cursor.error.message.is_empty() { ret Ast.absent() }
+                group = push(cursor, Ast.Node[Diag.Span[open, args.end], Kind.call_group(), '\0', args.count, group])
+                last = args.last
+                end = args.end
+                // Like the first group, another '(' on a new statement line
+                // belongs to a separate expression unless already grouped.
+                if cursor.lookahead.symbol != '(' || (!grouped && cursor.lookahead.newline_before) { break }
+            }
+            let call: ulng = push(cursor, Ast.Node[Diag.Span[name.start, end], Kind.call(), '\0', start, last])
+            cursor.nodes.(start).left = call
+            cursor.nodes.(start).right = group
+            call
         }
 
         // Calls keep a linked list of argument markers; fixed-arity builtins
         // only need the IDs of the first and last expressions.
         priv type Arguments [first: ulng, last: ulng, count: ulng, end: ulng]
 
-        priv fn arguments(ref cursor: Cursor, depth: int, linked: bln): Arguments {
+        priv fn arguments(ref cursor: Cursor, depth: int, linked: bln, previous: ulng): Arguments {
             expect(cursor, "(", "expected `(`")
             let first: ulng = Ast.absent()
-            let last: ulng = Ast.absent()
+            let last: ulng = previous
             let count: ulng = 0
             if cursor.lookahead.symbol != ')' {
                 for cursor.error.message.is_empty() {

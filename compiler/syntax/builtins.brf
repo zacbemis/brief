@@ -22,9 +22,9 @@ mod Syntax {
             advance(cursor)
             let layout: bln = op == 's' || op == 'a'
             let marker: ulng = if layout {
-                push(cursor, Ast.Node[name.span, Kind.unevaluated(), '\0', 0, 0])
+                push(cursor, Ast.Node[name.span, Kind.unevaluated(), '\0', 0, Ast.absent()])
             } else { Ast.absent() }
-            let args: Arguments = arguments(cursor, depth, false)
+            let args: Arguments = arguments(cursor, depth, false, Ast.absent())
             if !cursor.error.message.is_empty() { ret Ast.absent() }
             let two: bln = op == 'c' || op == 'p' || op == 'k'
             let arity: ulng = if two { 2 } else { if op == 't' { 0 } else { 1 } }
@@ -39,16 +39,27 @@ mod Syntax {
                 target = args.first
                 let operand: Ast.Node = cursor.nodes.(target)
                 if operand.kind != Kind.type_operand() {
-                    if operand.kind != Kind.name() && operand.kind != Kind.unit() {
+                    if operand.kind != Kind.unit() && path_root(cursor, target) == Ast.absent() {
                         cursor.error = Diag.error(operand.span.start, "expected type")
                         ret Ast.absent()
+                    }
+                    if operand.kind != Kind.unit() && operand.kind != Kind.name() {
+                        let prefix: ulng = operand.left
+                        for {
+                            let part: Ast.Node = cursor.nodes.(prefix)
+                            cursor.nodes.(prefix).kind = Kind.ignored()
+                            if part.kind == Kind.name() { break }
+                            prefix = part.left
+                        }
                     }
                     cursor.nodes.(target).kind = Kind.type_operand()
                     cursor.nodes.(target).op = if operand.kind == Kind.unit() { 'u' } else { '\0' }
                 }
-            } else if layout && cursor.nodes.(args.first).kind == Kind.name() {
-                // A bare name in a layout query can name either a local or a type.
-                cursor.nodes.(args.first).kind = Kind.layout_name()
+            } else if layout {
+                // A path in a layout query can name a type or a value field.
+                // Only semantic lookup can tell which interpretation applies.
+                if cursor.nodes.(args.first).kind == Kind.name() { cursor.nodes.(args.first).kind = Kind.layout_name() }
+                else { cursor.nodes.(marker).right = path_root(cursor, args.first) }
             }
             let id: ulng = push(cursor, Ast.Node[Diag.Span[start, args.end], Kind.builtin(), op, args.last, target])
             if layout { cursor.nodes.(marker).left = id }

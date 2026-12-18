@@ -8,14 +8,15 @@ mod Backend {
         fn emit(program: Ir.Program): bln {
             if !emit_records(program.types) { ret false }
             for i: ulng in 0..program.functions.len() {
-                if !emit_function(program.functions.(i), i, program.main, program.types) { ret false }
+                if !emit_function(program, i) { ret false }
             }
             C.fflush(null) == 0
         }
 
-        priv fn emit_inst(function: Ir.Function, index: ulng, main: ulng, types: Types.Table): bln {
+        priv fn emit_inst(program: Ir.Program, function: Ir.Function, index: ulng): bln {
+            let types: Types.Table = program.types
             let inst: Ir.Inst = function.instructions.(index)
-            if inst.op == 'C' { ret emit_call(function, inst, index, main, types) }
+            if inst.op == 'C' { ret emit_call(program, function, inst, index) }
             if inst.op == 'b' { ret emit_blit(inst.left, inst.right, inst.target) }
             if inst.op == ':' { ret write("@b") && emit_number(inst.target) && write("\n") }
             if inst.op == 'j' { ret write("    jmp @b") && emit_number(inst.target) && write("\n") }
@@ -49,7 +50,7 @@ mod Backend {
                 ret write(op) && emit_value(inst.left) && write("\n")
             }
             if inst.op == 'e' {
-                let ext: Str = if inst.ty == 'y' { "extub " } else { if inst.ty == 's' { "extsh " } else { "extuh " } }
+                let ext: Str = if inst.ty == 'y' || inst.ty == 'b' { "extub " } else { if inst.ty == 's' { "extsh " } else { "extuh " } }
                 ret write(ext) && emit_value(inst.left) && write("\n")
             }
             if inst.op == 'v' {

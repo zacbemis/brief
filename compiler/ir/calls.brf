@@ -31,6 +31,9 @@ mod Ir {
             if node.op == 'w' || node.op == 'm' { ret indirect_place(state, id, node, value) }
             if node.op == '\0' { ret load_address(state, node.ty, value) }
         }
+        // The C ABI need not clear the rest of the word on a boolean return.
+        // Applying this to Brief calls as well is an identity for their 0/1s.
+        if abi_ty == 'b' { ret emit_temp(state, Inst['e', abi_ty, value, constant(0), 0, 0]) }
         normalize(state, abi_ty, value)
     }
 }

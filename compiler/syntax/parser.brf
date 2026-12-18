@@ -8,29 +8,34 @@ use Syntax.Lexer
 mod Syntax {
     mod Parser {
         type Result [program: Ast.Program, error: Diag.Error]
-        priv type Cursor [lexer: Lexer, lookahead: Lexer.Token, error: Diag.Error, nodes: Vec(Ast.Node), annotations: Vec(Ast.TypeName)]
+        priv type Cursor [lexer: Lexer, lookahead: Lexer.Token, error: Diag.Error, nodes: Vec(Ast.Node),
+            annotations: Vec(Ast.TypeName), scope: ulng]
 
-        fn parse(source: Arr(byt)): Result {
-            let lexer: Lexer = Lexer.start(source)
+        fn parse(source: Arr(byt), inputs: Vec(Source.Input)): Result {
+            let program: Ast.Program = Ast.Program[Vec(Ast.Function).new(), Vec(Ast.Record).new(), Vec(Ast.TypeName).new(),
+                Vec(Ast.Module).new(), Vec(Ast.Import).new()]
+            for i: ulng in 0..inputs.len() {
+                let input: Source.Input = inputs.(i)
+                let error: Diag.Error = parse_file(program, source.slice(0, input.end), input.start, i)
+                if !error.message.is_empty() { ret Result[program, error] }
+            }
+            if program.functions.is_empty() && program.records.is_empty() && program.imports.is_empty()
+                && program.modules.len() == inputs.len() {
+                ret Result[program, Diag.error(inputs.(0).end, "expected `fn`")]
+            }
+            Result[program, Diag.none()]
+        }
+
+        priv fn parse_file(ref program: Ast.Program, source: Arr(byt), start: ulng, file: ulng): Diag.Error {
+            let lexer: Lexer = Lexer.start(source, start)
             let first: Lexer.Token = lexer.next()
-            let cursor: Cursor = Cursor[lexer, first, Diag.none(), Vec(Ast.Node).new(), Vec(Ast.TypeName).new()]
-            let functions: Vec(Ast.Function) = Vec(Ast.Function).new()
-            let records: Vec(Ast.Record) = Vec(Ast.Record).new()
-            for cursor.error.message.is_empty() {
-                if cursor.lexer.matches(cursor.lookahead, "fn") {
-                    functions.add(function_decl(cursor))
-                    cursor.nodes = Vec(Ast.Node).new()
-                } else if cursor.lexer.matches(cursor.lookahead, "type") {
-                    records.add(record_decl(cursor))
-                } else { break }
-            }
-            if cursor.error.message.is_empty() && functions.is_empty() && records.is_empty() {
-                cursor.error = Diag.error(cursor.lookahead.span.start, "expected `fn`")
-            } else if cursor.error.message.is_empty() && !at_eof(cursor) {
-                cursor.error = Diag.error(cursor.lookahead.span.start, "expected end of file")
-            }
+            let root: ulng = program.modules.len()
+            program.modules.add(Ast.Module[Diag.Span[start, start], Ast.absent(), file, false])
+            let cursor: Cursor = Cursor[lexer, first, Diag.none(), Vec(Ast.Node).new(), program.annotations, root]
+            items(cursor, program, 0)
+            program.annotations = cursor.annotations
             cursor.nodes.free()
-            Result[Ast.Program[functions, records, cursor.annotations], cursor.error]
+            cursor.error
         }
 
         priv fn block(ref cursor: Cursor, depth: int): ulng {
@@ -123,7 +128,7 @@ mod Syntax {
                     advance(cursor)
                     span.end = cursor.lookahead.span.end
                     expect(cursor, "]", "expected `]`")
-                } else if cursor.lexer.is_ident(token) { advance(cursor) }
+                } else if cursor.lexer.is_ident(token) { span = path(cursor).span }
                 else { cursor.error = Diag.error(span.start, "expected a type") }
             }
             Ast.TypeName[span, unit, reference]
@@ -212,11 +217,12 @@ mod Syntax {
             if cursor.lexer.matches(token, "if") { ret if_expression(cursor, depth, grouped) }
             if token.symbol == '@' { ret builtin(cursor, depth) }
             if cursor.lexer.is_ident(token) {
-                advance(cursor)
-                if grouped || !cursor.lookahead.newline_before {
-                    if cursor.lookahead.symbol == '(' { ret call(cursor, token.span, depth) }
-                    if cursor.lookahead.symbol == '[' { ret record_literal(cursor, token.span, depth) }
+                let callee: Diag.Span = callable_path(cursor, grouped)
+                if callee.start != callee.end {
+                    if cursor.lookahead.symbol == '(' { ret call(cursor, callee, depth, grouped) }
+                    ret record_literal(cursor, callee, depth)
                 }
+                advance(cursor)
                 ret push(cursor, Ast.Node[token.span, Kind.name(), '\0', 0, 0])
             }
             if !token.is_assign && (token.symbol == '+' || token.symbol == '-' || token.symbol == '~'

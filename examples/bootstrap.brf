@@ -28,12 +28,14 @@ fn main(): int {
     ref second: Partial = first.adr + 1
     first = Partial[x, 0]
     second = Partial[0, bonus]
-    add_into(first.count, second.bonus)
+    Totals.add_into(int)(first.count, second.bonus)
     ret first.count
 }
 
-fn add_into(ref target: int, value: int) {
-    target += value
+mod Totals {
+    fn add_into(T: type)(ref target: T, value: T) {
+        target += value
+    }
 }
 
 fn clear_bit(flags: int, bit: int): int {

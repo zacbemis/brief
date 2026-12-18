@@ -1,39 +1,33 @@
 use std.Arr
-use std.File
 use std.IO
 use std.Str
-use std.Vec
 
 fn main(args: Arr(Str)): int {
-    if args.len() != 2 {
-        IO.eprintln("usage: brief-stage1 <input.brf> (emits QBE to stdout)")
+    if args.len() < 2 {
+        IO.eprintln("usage: brief-stage1 <input.brf>... (emits QBE to stdout)")
         ret 1
     }
-    let path: Str = args.1
-    let file: File = File.open(path, "rb")
-    if !file.is_open() {
-        IO.eprint(path)
-        IO.eprintln(": error: could not open input")
-        ret 1
+    let files: Source.Files = Source.new()
+    for i: ulng in 1..args.len() {
+        let path: Str = args.(i)
+        let error: Str = Source.read(files, path)
+        if !error.is_empty() {
+            files.free()
+            IO.eprint(path)
+            IO.eprint(": error: ")
+            IO.eprintln(error)
+            ret 1
+        }
     }
-    let source: Vec(byt) = file.read_all()
-    let failed: bln = file.has_error()
-    file.close()
-    if failed {
-        source.free()
-        IO.eprint(path)
-        IO.eprintln(": error: could not read input")
-        ret 1
-    }
-    let result: Compiler.Result = Compiler.compile_to_qbe(source.values())
+    let result: Compiler.Result = Compiler.compile_to_qbe(files)
     if !result.error.message.is_empty() {
-        Diag.report(path, source.values(), result.types, result.error)
+        Diag.report(files, result.types, result.error)
         result.types.free()
-        source.free()
+        files.free()
         ret 1
     }
     result.types.free()
-    source.free()
+    files.free()
     if !result.emitted {
         IO.eprintln("error: could not write QBE output")
         ret 1

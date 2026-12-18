@@ -202,11 +202,21 @@ Generic function bodies are type-checked when specialized.
 
 The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
 [compiler written in Brief](compiler/), which is stage 1. Stage 1 currently
-accepts a parameterless `main(): int`, other top-level functions, and record
-declarations in the same source file. Functions take one group of parameters
-and can be called before their definition, including in recursive and mutually
-recursive calls.
-Omitting the return type means `[]`.
+accepts a parameterless `main(): int` and compiles multiple `.brf` inputs
+as one program. Functions can be called before their definition, including
+across files and in recursive calls. They can take multiple runtime parameter
+groups: `fn add(a: int)(b: int): int { a + b }` is called as `add(20)(22)`.
+They can also take explicit type groups, as in
+`fn identity(T: type)(value: T): T { value }` called as `identity(int)(42)`.
+The compiler checks and emits one concrete function for each distinct set of
+type arguments used. Type arguments are not passed at runtime. Omitting the
+return type means `[]`.
+
+Stage 1 supports plain `mod` declarations, nested modules, qualified names,
+`use` imports and aliases, and `mod Alias = Path`. A module can span multiple
+files; `use` bindings only apply in the file that declares them. A module path
+also names its same-named record, if it has one. `priv` restricts access to the
+owning module and its descendants.
 
 Locals, parameters, and returns support `byt`, `sht`, `usht`, `int`, `uint`,
 `lng`, `ulng`, `flt`, `dbl`, `bln`, `chr`, and `[]`. Stage 1 supports assignment,
@@ -252,8 +262,13 @@ function's stack frame and returns `null` for a zero count.
 Stage 1 also supports `@min` and `@max` for numeric types, `@size` and `@align`
 for scalar, record, unit, and `ref` types and unevaluated expressions, `@hash`
 for integers, `bln`, and `chr`, and `@trap()` to halt execution. It emits QBE
-IL to stdout. Modules, generic functions, and collection literals that depend
-on sequence contracts are not yet implemented in stage 1.
+IL to stdout. `extern fn` calls a C symbol by its unmangled name; parameters
+and returns can be scalars or references, and a return may be `[]` (C `void`).
+Pass records by reference at the C boundary. Declarations in different modules
+that link to the same C symbol must have matching signatures.
+
+Parameterized modules, method calls, automatic standard-library loading, and
+literals that depend on contracts are not yet implemented in stage 1.
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:
@@ -262,6 +277,7 @@ must return `42` under both compilers. To compare their generated QBE IL:
 make stage1
 build/debug/brief examples/bootstrap.brf --emit-qbe
 build/brief-stage1 examples/bootstrap.brf
+# With multiple inputs: build/brief-stage1 main.brf helpers.brf
 ```
 
 The IL need not be identical. `make bootstrap-test` assembles and runs both
@@ -272,7 +288,8 @@ Stage 1 follows the same pipeline as `bootstrap/src/`:
 
 ```text
 compiler/
-├── main.brf          CLI and file I/O
+├── main.brf          CLI
+├── source.brf        Input files and source offsets
 ├── lib.brf           compiler pipeline
 ├── diag.brf          source spans and diagnostics
 ├── syntax/           lexer, AST, and parser

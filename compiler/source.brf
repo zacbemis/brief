@@ -1,0 +1,75 @@
+use std.Arr
+use std.File
+use std.Str
+use std.Sys.CString
+use std.Vec
+use std.memory
+
+mod Source {
+    extern fn realpath(ref path: byt, ref resolved: byt): ref byt
+
+    type Input [path: Str, key: Str, owned_key: bln, start: ulng, end: ulng]
+    type Files [bytes: Vec(byt), inputs: Vec(Input)]
+
+    fn new(): Files { Files[Vec(byt).new(), Vec(Input).new()] }
+
+    fn read(ref files: Files, path: Str): Str {
+        let file: File = File.open(path, "rb")
+        if !file.is_open() { ret "could not open input" }
+        let bytes: Vec(byt) = file.read_all()
+        let failed: bln = file.has_error()
+        file.close()
+        if failed {
+            bytes.free()
+            ret "could not read input"
+        }
+        ref c_path: byt = CString.alloc(path)
+        ref resolved: byt = if c_path.adr == null { null } else { realpath(c_path, null) }
+        memory.free(c_path)
+        let owned: bln = resolved.adr != null
+        let key: Str = path
+        if owned {
+            let length: ulng = 0
+            for {
+                ref byte: byt = resolved.adr + length
+                if byte == 0 { break }
+                length += 1
+            }
+            key = Str.from(resolved, length)
+        }
+        for i: ulng in 0..files.inputs.len() {
+            if files.inputs.(i).key == key {
+                if owned { memory.free(resolved) }
+                bytes.free()
+                ret "duplicate input file"
+            }
+        }
+        let start: ulng = files.bytes.len()
+        files.bytes.add_all(bytes)
+        bytes.free()
+        files.inputs.add(Input[path, key, owned, start, files.bytes.len()])
+        // Leave each EOF a unique address, even for empty inputs. The lexer
+        // stops at the file's end; this gap is not part of any input.
+        files.bytes.add(0)
+        ""
+    }
+
+    fn at(files: Files, offset: ulng): Input {
+        let low: ulng = 0
+        let high: ulng = files.inputs.len()
+        for low + 1 < high {
+            let middle: ulng = low + (high - low) / 2
+            if files.inputs.(middle).start <= offset { low = middle } else { high = middle }
+        }
+        files.inputs.(low)
+    }
+
+    fn free(ref files: Files) {
+        for i: ulng in 0..files.inputs.len() {
+            let input: Input = files.inputs.(i)
+            if input.owned_key { memory.free(input.key.data) }
+        }
+        files.inputs.free()
+        files.bytes.free()
+    }
+}

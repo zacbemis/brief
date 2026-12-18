@@ -1,0 +1,81 @@
+use std.Map
+use std.Str
+use std.Vec
+use Syntax.Ast
+
+mod Sema {
+    priv type Signature [params: Vec(chr), return_ty: chr]
+    priv type SignatureResult [signature: Signature, error: Diag.Error]
+    priv type FunctionEntry [decl: ulng, context: Context, signature: Signature, type_args: Vec(chr)]
+    // A namespace item identifies syntax; a call and an IR function identify
+    // a concrete entry. Bodies can append entries without changing any IDs.
+    priv type FunctionTable [decls: Vec(Ast.Function), entries: Vec(FunctionEntry), concrete: Vec(ulng),
+        instances: Map(SpecializationKey, ulng)]
+
+    priv fn function_table(decls: Vec(Ast.Function)): FunctionTable {
+        FunctionTable[decls, Vec(FunctionEntry).new(), Vec(ulng).with_capacity(decls.len()), Map(SpecializationKey, ulng).new()]
+    }
+
+    priv fn free_function_table(ref table: FunctionTable) {
+        table.instances.free()
+        for i: ulng in 0..table.entries.len() {
+            table.entries.(i).signature.params.free()
+            table.entries.(i).type_args.free()
+        }
+        table.entries.free()
+        table.concrete.free()
+    }
+
+    priv fn register_functions(ref table: FunctionTable, resolver: Resolver, types: Types.Table, main: ulng): Diag.Error {
+        let c_symbols: Map(Str, ulng) = Map(Str, ulng).new()
+        let error: Diag.Error = Diag.none()
+        for i: ulng in 0..table.decls.len() {
+            let func: Ast.Function = table.decls.(i)
+            if !func.type_params.is_empty() {
+                if i == main {
+                    error = Diag.error(func.name.start, "`main` must have a single runtime parameter group")
+                    break
+                }
+                error = validate_generic(resolver.source, func)
+                if !error.message.is_empty() { break }
+                table.concrete.add(Ast.absent())
+                cont
+            }
+            let context: Context = resolver.contexts.(func.scope)
+            let checked: SignatureResult = resolve_signature(resolver, context, types, func, i == main)
+            let id: ulng = table.entries.len()
+            table.entries.add(FunctionEntry[i, context, checked.signature, Vec(chr).new()])
+            table.concrete.add(id)
+            error = checked.error
+            if !error.message.is_empty() { break }
+            if func.body == Ast.absent() {
+                error = check_extern(resolver.source, types, func, table.entries, id, c_symbols)
+                if !error.message.is_empty() { break }
+            }
+        }
+        c_symbols.free()
+        error
+    }
+
+    priv fn resolve_signature(resolver: Resolver, context: Context, types: Types.Table, decl: Ast.Function, main: bln): SignatureResult {
+        let params: Vec(chr) = Vec(chr).new()
+        let result: TypeRef = resolve_type(resolver, context, types, decl.return_ty)
+        let signature: Signature = Signature[params, result.ty]
+        if !result.error.message.is_empty() { ret SignatureResult[signature, result.error] }
+        if main {
+            if decl.groups.len() != 1 {
+                ret SignatureResult[signature, Diag.error(decl.name.start, "`main` must have a single runtime parameter group")]
+            }
+            if result.ty != 'i' { ret SignatureResult[signature, Diag.error(decl.return_ty.span.start, "`main` must return `int`")] }
+            if !decl.params.is_empty() {
+                ret SignatureResult[signature, Diag.error(decl.name.start, "`main` must have no parameters in stage 1")]
+            }
+        }
+        for j: ulng in 0..decl.params.len() {
+            let param: TypeRef = resolve_type(resolver, context, types, decl.params.(j).ty)
+            if !param.error.message.is_empty() { ret SignatureResult[Signature[params, result.ty], param.error] }
+            params.add(param.ty)
+        }
+        SignatureResult[Signature[params, result.ty], Diag.none()]
+    }
+}

@@ -1,4 +1,5 @@
 use std.Map
+use std.Str
 use std.Vec
 
 mod Ir {
@@ -11,7 +12,8 @@ mod Ir {
     type Inst [op: chr, ty: chr, left: Value, right: Value, target: ulng, otherwise: ulng]
     type Argument [ty: chr, value: Value]
     type Call [callee: ulng, first: ulng, count: ulng]
-    type Function [instructions: Vec(Inst), locals: Vec(chr), calls: Vec(Call), arguments: Vec(Argument), param_count: ulng, return_ty: chr]
+    type Function [instructions: Vec(Inst), locals: Vec(chr), calls: Vec(Call), arguments: Vec(Argument),
+        param_count: ulng, return_ty: chr, extern_name: Str]
     type Program [functions: Vec(Function), main: ulng, types: Types.Table]
 
     priv type LogicalFrame [entered: bln, slot: ulng, join: ulng]
@@ -51,6 +53,10 @@ mod Ir {
     }
 
     priv fn lower_function(function: Sema.TypedFunction, types: Types.Table): Function {
+        if !function.extern_name.is_empty() {
+            ret Function[Vec(Inst).new(), Vec(chr).new(), Vec(Call).new(), Vec(Argument).new(),
+                function.param_count, function.return_ty, function.extern_name]
+        }
         let count: ulng = function.nodes.len()
         let state: Lowerer = Lowerer[
             Vec(Value).with_capacity(count), Map(ulng, Value).new(), types, Vec(Inst).new(), Vec(LogicalFrame).new(), Vec(IfFrame).new(),
@@ -74,7 +80,7 @@ mod Ir {
         state.conditionals.free()
         state.loop_headers.free()
         state.loops.free()
-        Function[state.instructions, state.locals, state.calls, state.arguments, function.param_count, function.return_ty]
+        Function[state.instructions, state.locals, state.calls, state.arguments, function.param_count, function.return_ty, ""]
     }
 
     priv fn lower_node(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node): Value {

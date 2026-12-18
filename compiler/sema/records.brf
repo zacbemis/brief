@@ -6,14 +6,32 @@ mod Sema {
 
     priv fn check_record_start(ref state: Checker, node: Ast.Node): Node {
         let name: Str = spelling(state.source, node.span)
-        let ty: chr = state.types.find(name)
-        if !Types.is_record(ty) {
-            state.error = Diag.named(node.span.start, if ty == '\0' { "unknown type" } else { "cannot construct non-record type" }, name, "")
-        } else if state.types.record(ty).fields.len() != node.left {
-            state.error = Diag.named(node.span.start, "wrong number of fields for type", name, "")
-        } else {
-            state.records.add(RecordFrame[ty, 0, false])
+        let root: Str = first_name(state.resolver, node.span)
+        if state.scope.resolve(root).id != Scope.missing() {
+            state.error = if root == name { Diag.named(node.span.start, "cannot construct local variable", root, " with `[...]`") }
+                else { Diag.named(node.span.start, "local variable", root, " is not a module") }
+            ret no_value('u')
         }
+        let ty: chr = check_type_name(state, Ast.TypeName[node.span, false, false])
+        if !state.error.message.is_empty() { ret no_value('u') }
+        if !Types.is_record(ty) {
+            state.error = Diag.named(node.span.start, "cannot construct non-record type", name, "")
+            ret no_value('u')
+        }
+        let record: Types.Record = state.types.record(ty)
+        if record.fields.len() != node.left {
+            state.error = Diag.named(node.span.start, "wrong number of fields for type", name, "")
+            ret no_value('u')
+        }
+        if !inside(state.resolver, state.context.module, record.owner) {
+            for i: ulng in 0..record.fields.len() {
+                if record.fields.(i).is_private {
+                    state.error = Diag.named(node.span.start, "cannot construct type with private field:", name, "")
+                    ret no_value('u')
+                }
+            }
+        }
+        state.records.add(RecordFrame[ty, 0, false])
         no_value('u')
     }
 
@@ -77,6 +95,10 @@ mod Sema {
             ret no_value('u')
         }
         let field: Types.Field = record.fields.(index)
+        if field.is_private && !inside(state.resolver, state.context.module, record.owner) {
+            state.error = Diag.named(node.span.start, "private field", field.name, " is not accessible here")
+            ret no_value('u')
+        }
         let reference: bln = Types.is_ref(field.ty)
         let inner: chr = if reference { Types.pointee(field.ty) } else { field.ty }
         let origin: chr = projection_origin(state, base)

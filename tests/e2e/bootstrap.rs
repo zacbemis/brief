@@ -1,8 +1,11 @@
 mod bitwise;
 mod builtins;
 mod conditional;
+mod externs;
 mod functions;
+mod generics;
 mod loops;
+mod modules;
 mod primitives;
 mod records;
 mod references;
@@ -471,12 +474,25 @@ fn build_stage1(root: &Path, output: &Path) {
 }
 
 fn run_both(dir: &Path, stage1: &Path, source: &Path, wrapper: &Path) -> [Output; 2] {
+    run_both_files(dir, stage1, &[source], wrapper)
+}
+
+fn run_both_files(dir: &Path, stage1: &Path, sources: &[&Path], wrapper: &Path) -> [Output; 2] {
+    run_both_linking(dir, stage1, sources, &[wrapper])
+}
+
+fn run_both_linking(
+    dir: &Path,
+    stage1: &Path,
+    sources: &[&Path],
+    objects: &[&Path],
+) -> [Output; 2] {
     let stage0_il = assert_ok(
         Command::new(env!("CARGO_BIN_EXE_brief"))
             .arg("--emit-qbe")
-            .arg(source),
+            .args(sources),
     );
-    let stage1_il = assert_ok(Command::new(stage1).arg(source));
+    let stage1_il = assert_ok(Command::new(stage1).args(sources));
     [stage0_il, stage1_il].map(|emit| {
         let il = dir.join("arithmetic.ssa");
         let asm = dir.join("arithmetic.s");
@@ -488,7 +504,7 @@ fn run_both(dir: &Path, stage1: &Path, source: &Path, wrapper: &Path) -> [Output
         assert_ok(
             Command::new("cc")
                 .arg(&asm)
-                .arg(wrapper)
+                .args(objects)
                 .arg("-o")
                 .arg(&exe),
         );

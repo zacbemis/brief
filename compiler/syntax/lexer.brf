@@ -6,8 +6,8 @@ mod Syntax {
         type Lexer [priv source: Arr(byt), priv offset: ulng]
         type Token [span: Diag.Span, literal: chr, scalar: ulng, is_word: bln, is_assign: bln, symbol: chr, infix: chr, newline_before: bln, error: Str]
 
-        fn start(source: Arr(byt)): Lexer {
-            Lexer[source, 0]
+        fn start(source: Arr(byt), offset: ulng): Lexer {
+            Lexer[source, offset]
         }
 
         fn next(ref self: Lexer): Token {

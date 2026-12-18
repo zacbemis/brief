@@ -1,0 +1,259 @@
+use std.Arr
+use std.Map
+use std.Str
+use std.Vec
+use std.memory
+use Syntax.Ast
+use Syntax.Lexer
+
+mod Sema {
+    priv type Item [kind: chr, id: ulng, owner: ulng, is_private: bln]
+    priv type Lookup [item: Item, error: Diag.Error]
+    priv type Context [module: ulng, file: ulng, type_params: Arr(Diag.Span), type_args: Arr(chr), depth: ulng]
+    priv type Module [parent: ulng, name: Str, qualified: Str, associated: Item,
+        items: Map(Str, Item), fragments: Map(ulng, ulng)]
+    priv type Resolver [source: Arr(byt), modules: Vec(Module), contexts: Vec(Context), imports: Vec(Map(Str, Item))]
+    priv type ResolverResult [resolver: Resolver, error: Diag.Error]
+
+    priv fn missing_item(): Item { Item['\0', 0, 0, false] }
+
+    priv fn namespace(parent: ulng, name: Str, qualified: Str): Module {
+        Module[parent, name, qualified, missing_item(), Map(Str, Item).new(), Map(ulng, ulng).new()]
+    }
+
+    priv fn build_resolver(source: Arr(byt), program: Ast.Program): ResolverResult {
+        let resolver: Resolver = Resolver[source, Vec(Module).new(), Vec(Context).new(), Vec(Map(Str, Item)).new()]
+        resolver.modules.add(namespace(Ast.absent(), "", ""))
+        let error: Diag.Error = collect_modules(resolver, program.modules)
+        if error.message.is_empty() { error = collect_items(resolver, program) }
+        if error.message.is_empty() { error = bind_imports(resolver, program.imports) }
+        ResolverResult[resolver, error]
+    }
+
+    priv fn free_resolver(ref resolver: Resolver) {
+        for i: ulng in 0..resolver.modules.len() {
+            ref module: Module = resolver.modules.(i)
+            if module.parent != 0 && module.parent != Ast.absent() { memory.free(module.qualified.data) }
+            module.items.free()
+            module.fragments.free()
+        }
+        for i: ulng in 0..resolver.imports.len() { resolver.imports.(i).free() }
+        resolver.modules.free()
+        resolver.contexts.free()
+        resolver.imports.free()
+    }
+
+    priv fn collect_modules(ref resolver: Resolver, fragments: Vec(Ast.Module)): Diag.Error {
+        for i: ulng in 0..fragments.len() {
+            let fragment: Ast.Module = fragments.(i)
+            let id: ulng = 0
+            if fragment.parent != Ast.absent() {
+                let parent: ulng = resolver.contexts.(fragment.parent).module
+                let name: Str = spelling(resolver.source, fragment.name)
+                if Types.from_name(name) != '\0' || name == "Any" {
+                    ret Diag.named(fragment.name.start, "reserved module name", name, "")
+                }
+                let existing: Item = member(resolver, parent, name)
+                if existing.kind == 'm' {
+                    id = existing.id
+                    if resolver.modules.(id).fragments.has(fragment.file) {
+                        ret Diag.named(fragment.name.start, "duplicate module", name, "")
+                    }
+                    if existing.is_private != fragment.is_private {
+                        ret Diag.named(fragment.name.start, "conflicting visibility for module", name, "")
+                    }
+                } else {
+                    id = resolver.modules.len()
+                    let full: Str = if parent == 0 { name } else { join_name(resolver.modules.(parent).qualified, name) }
+                    resolver.modules.add(namespace(parent, name, full))
+                    resolver.modules.(parent).items.add(name, Item['m', id, parent, fragment.is_private])
+                }
+            }
+            resolver.modules.(id).fragments.add(fragment.file, i)
+            resolver.contexts.add(Context[id, fragment.file, Arr(Diag.Span).empty(), Arr(chr).empty(), 0])
+            resolver.imports.add(Map(Str, Item).new())
+        }
+        Diag.none()
+    }
+
+    priv fn collect_items(ref resolver: Resolver, program: Ast.Program): Diag.Error {
+        for i: ulng in 0..program.records.len() {
+            let decl: Ast.Record = program.records.(i)
+            let owner: ulng = resolver.contexts.(decl.scope).module
+            let error: Diag.Error = declare_item(resolver, decl.name, Item['t', i, owner, decl.is_private])
+            if !error.message.is_empty() { ret error }
+            if owner != 0 && spelling(resolver.source, decl.name) == resolver.modules.(owner).name {
+                resolver.modules.(owner).associated = Item['t', i, owner, decl.is_private]
+            }
+        }
+        for i: ulng in 0..program.functions.len() {
+            let decl: Ast.Function = program.functions.(i)
+            if decl.body == Ast.absent() {
+                let name: Str = spelling(resolver.source, decl.name)
+                if name == "main" { ret Diag.error(decl.name.start, "cannot declare `main` as `extern`") }
+                if name.starts_with("__brief_") {
+                    ret Diag.error(decl.name.start, "cannot declare `extern` function with reserved `__brief_` prefix")
+                }
+            }
+            let owner: ulng = resolver.contexts.(decl.scope).module
+            let error: Diag.Error = declare_item(resolver, decl.name, Item['f', i, owner, decl.is_private])
+            if !error.message.is_empty() { ret error }
+        }
+        Diag.none()
+    }
+
+    priv fn declare_item(ref resolver: Resolver, span: Diag.Span, item: Item): Diag.Error {
+        let name: Str = spelling(resolver.source, span)
+        if Types.from_name(name) != '\0' {
+            let message: Str = if item.kind == 'f' { "cannot define function with primitive type name" }
+                else { "cannot define type with primitive type name" }
+            ret Diag.named(span.start, message, name, "")
+        }
+        if name == "Any" { ret Diag.named(span.start, "reserved declaration name", name, "") }
+        let existing: Item = member(resolver, item.owner, name)
+        if existing.kind != '\0' {
+            let message: Str = if item.kind == 'f' { "duplicate function" }
+                else if item.kind == 't' { "duplicate type" } else { "duplicate module" }
+            ret Diag.named(span.start, message, name, "")
+        }
+        resolver.modules.(item.owner).items.add(name, item)
+        Diag.none()
+    }
+
+    priv fn bind_imports(ref resolver: Resolver, imports: Vec(Ast.Import)): Diag.Error {
+        // Reserve aliases before looking up any path. A pending name shadows
+        // outer scopes, just like its resolved binding will.
+        for i: ulng in 0..imports.len() {
+            let decl: Ast.Import = imports.(i)
+            if !decl.is_alias { cont }
+            let owner: ulng = resolver.contexts.(decl.scope).module
+            let error: Diag.Error = declare_item(resolver, decl.name, Item['p', i, owner, decl.is_private])
+            if !error.message.is_empty() { ret error }
+        }
+        for i: ulng in 0..imports.len() {
+            let decl: Ast.Import = imports.(i)
+            if decl.is_alias { cont }
+            let owner: ulng = resolver.contexts.(decl.scope).module
+            let name: Str = spelling(resolver.source, decl.name)
+            if Types.from_name(name) != '\0' || name == "Any" || member(resolver, owner, name).kind != '\0' {
+                ret Diag.named(decl.name.start, "conflicting `use` binding", name, "")
+            }
+            if resolver.imports.(decl.scope).has(name) { ret Diag.named(decl.name.start, "duplicate `use` binding", name, "") }
+            resolver.imports.(decl.scope).add(name, Item['p', i, owner, false])
+        }
+        let left: ulng = imports.len()
+        for left > 0 {
+            let previous: ulng = left
+            let first: ulng = Ast.absent()
+            for i: ulng in 0..imports.len() {
+                let decl: Ast.Import = imports.(i)
+                let context: Context = resolver.contexts.(decl.scope)
+                let name: Str = spelling(resolver.source, decl.name)
+                let binding: Item = if decl.is_alias { member(resolver, context.module, name) }
+                    else { resolver.imports.(decl.scope).(name) }
+                if binding.kind != 'p' { cont }
+                if first == Ast.absent() { first = i }
+                let target: Lookup = resolve_path(resolver, context, decl.path)
+                if !target.error.message.is_empty() { ret target.error }
+                if target.item.kind == 'p' { cont }
+                if target.item.kind != 'm' {
+                    ret Diag.named(decl.path.start, if target.item.kind == '\0' { "unknown module" }
+                        else { "`use` and module aliases only bind modules, found" }, spelling(resolver.source, decl.path), "")
+                }
+                let resolved: Item = Item['m', target.item.id, context.module, decl.is_private]
+                if decl.is_alias { resolver.modules.(context.module).items.(name) = resolved }
+                else { resolver.imports.(decl.scope).(name) = resolved }
+                left -= 1
+            }
+            if previous == left {
+                let decl: Ast.Import = imports.(first)
+                ret Diag.named(decl.name.start, if decl.is_alias { "cyclic module alias" } else { "cyclic `use` declaration involving" },
+                    spelling(resolver.source, decl.name), "")
+            }
+        }
+        Diag.none()
+    }
+
+    priv fn member(resolver: Resolver, id: ulng, name: Str): Item {
+        let items: Map(Str, Item) = resolver.modules.(id).items
+        if items.has(name) { ret items.(name) }
+        missing_item()
+    }
+
+    priv fn lookup_name(resolver: Resolver, context: Context, name: Str): Item {
+        for i: ulng in 0..context.type_params.len() {
+            if spelling(resolver.source, context.type_params.(i)) == name {
+                ret Item['y', @convert(ulng, @convert(uint, context.type_args.(i))), context.module, false]
+            }
+        }
+        let id: ulng = context.module
+        for id != Ast.absent() {
+            let module: Module = resolver.modules.(id)
+            if module.associated.kind == 't' && module.name == name { ret Item['m', id, module.parent, false] }
+            let item: Item = member(resolver, id, name)
+            if item.kind != '\0' { ret item }
+            if module.fragments.has(context.file) {
+                let imports: Map(Str, Item) = resolver.imports.(module.fragments.(context.file))
+                if imports.has(name) { ret imports.(name) }
+            }
+            id = module.parent
+        }
+        missing_item()
+    }
+
+    priv fn inside(resolver: Resolver, from: ulng, owner: ulng): bln {
+        let id: ulng = from
+        for id != Ast.absent() {
+            if id == owner { ret true }
+            id = resolver.modules.(id).parent
+        }
+        false
+    }
+
+    priv fn first_name(resolver: Resolver, span: Diag.Span): Str {
+        let lexer: Lexer = Lexer.start(resolver.source.slice(0, span.end), span.start)
+        lexer.text(lexer.next())
+    }
+
+    priv fn resolve_path(resolver: Resolver, context: Context, span: Diag.Span): Lookup {
+        let lexer: Lexer = Lexer.start(resolver.source.slice(0, span.end), span.start)
+        let segment: Lexer.Token = lexer.next()
+        let name: Str = lexer.text(segment)
+        let item: Item = lookup_name(resolver, context, name)
+        let next: Lexer.Token = lexer.next()
+        if item.kind == '\0' && next.symbol == '.' {
+            ret Lookup[item, Diag.named(segment.span.start, "unknown module", name, "")]
+        }
+        for {
+            if item.is_private && !inside(resolver, context.module, item.owner) {
+                ret Lookup[item, Diag.named(segment.span.start, "private item", name, " is not accessible here")]
+            }
+            if item.kind == 'p' || next.symbol != '.' { ret Lookup[item, Diag.none()] }
+            if item.kind != 'm' { ret Lookup[item, Diag.named(segment.span.start, "not a module:", name, "")] }
+            segment = lexer.next()
+            name = lexer.text(segment)
+            item = member(resolver, item.id, name)
+            if item.kind == '\0' { ret Lookup[item, Diag.named(segment.span.start, "no item", name, " in module")] }
+            next = lexer.next()
+        }
+    }
+
+    priv fn join_name(prefix: Str, suffix: Str): Str {
+        let count: ulng = prefix.len() + (if prefix.is_empty() || suffix.is_empty() { 0 } else { 1 }) + suffix.len()
+        ref data: byt = memory.alloc(count)
+        for i: ulng in 0..prefix.len() {
+            ref byte: byt = data.adr + i
+            byte = prefix.byte_at(i)
+        }
+        let start: ulng = count - suffix.len()
+        if start > prefix.len() {
+            ref dot: byt = data.adr + prefix.len()
+            dot = 46
+        }
+        for i: ulng in 0..suffix.len() {
+            ref byte: byt = data.adr + start + i
+            byte = suffix.byte_at(i)
+        }
+        Str.from(data, count)
+    }
+}

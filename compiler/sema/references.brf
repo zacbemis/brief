@@ -1,5 +1,3 @@
-use std.Arr
-use std.Map
 use std.Str
 use std.Vec
 use Syntax.Ast
@@ -12,8 +10,8 @@ mod Sema {
     // A reference type in this table is a contextual hint, not a conversion.
     // Otherwise: a = take address, s = rebindable slot, w = write-only
     // destination, m = read/modify/write destination, zero = ordinary value.
-    priv fn reference_uses(source: Arr(byt), syntax: Ast.Function, functions: Vec(Signature), return_ty: chr,
-        symbols: Map(Str, ulng), types: Types.Table, annotations: Vec(Ast.TypeName)): Vec(chr) {
+    priv fn reference_uses(resolver: Resolver, context: Context, syntax: Ast.Function,
+        return_ty: chr, types: Types.Table, annotations: Vec(Ast.TypeName)): Vec(chr) {
         let uses: Vec(chr) = Vec(chr).with_capacity(syntax.nodes.len())
         for 0..syntax.nodes.len() { uses.add('\0') }
         let i: ulng = uses.len()
@@ -23,30 +21,14 @@ mod Sema {
             let node: Ast.Node = syntax.nodes.(i)
             let mode: chr = uses.(i)
             if node.kind == Kind.binding() && annotations.(node.right).reference {
-                let resolved: TypeRef = resolve_type(source, types, annotations.(node.right))
+                let resolved: TypeRef = resolve_type(resolver, context, types, annotations.(node.right))
                 uses.(node.left) = resolved.ty
             } else if node.kind == Kind.return_stmt() && Types.is_ref(return_ty) && node.left != Ast.absent() {
                 uses.(node.left) = return_ty
-            } else if node.kind == Kind.call() {
-                let start: Ast.Node = syntax.nodes.(node.left)
-                let name: Str = spelling(source, start.span)
-                // Ordinary call checking still handles shadowing and invalid calls.
-                if symbols.has(name) {
-                    let params: Vec(chr) = functions.(symbols.(name)).params
-                    if params.len() == start.left {
-                        let arg: ulng = node.right
-                        let p: ulng = params.len()
-                        for p > 0 {
-                            p -= 1
-                            let marker: Ast.Node = syntax.nodes.(arg)
-                            if Types.is_ref(params.(p)) { uses.(marker.left) = params.(p) }
-                            arg = marker.right
-                        }
-                    }
-                }
             } else if node.kind == Kind.record() {
                 let start: Ast.Node = syntax.nodes.(node.left)
-                let ty: chr = types.find(spelling(source, start.span))
+                let resolved: TypeRef = resolve_pointee(resolver, context, Ast.TypeName[start.span, false, false])
+                let ty: chr = resolved.ty
                 if Types.is_record(ty) {
                     let fields: Vec(Types.Field) = types.record(ty).fields
                     if fields.len() == start.left {
@@ -77,6 +59,24 @@ mod Sema {
             }
         }
         uses
+    }
+
+    // Called after resolving a callee but before checking any of its arguments.
+    // Only transparent value expressions relay a reference-context hint.
+    priv fn set_reference_use(ref state: Checker, root: ulng, ty: chr) {
+        state.work.clear()
+        state.work.add(root)
+        for !state.work.is_empty() {
+            let id: ulng = state.work.take()
+            let node: Ast.Node = state.syntax.nodes.(id)
+            state.uses.(id) = ty
+            if node.kind == Kind.end_block() || (node.kind == Kind.unary() && node.op == '(') {
+                if node.left != Ast.absent() { state.work.add(node.left) }
+            } else if node.kind == Kind.conditional() && node.op == 'v' {
+                state.work.add(state.syntax.nodes.(node.left).left)
+                state.work.add(node.right)
+            }
+        }
     }
 
     priv fn ungroup(nodes: Vec(Ast.Node), root: ulng): ulng {

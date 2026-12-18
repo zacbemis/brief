@@ -1,5 +1,4 @@
 use std.Arr
-use std.Map
 use std.Str
 use std.Vec
 use Syntax.Ast
@@ -7,72 +6,44 @@ use Syntax.Ast
 mod Sema {
     type TypedProgram [functions: Vec(TypedFunction), main: ulng, types: Types.Table]
     type Result [program: TypedProgram, error: Diag.Error]
-    priv type Signature [params: Vec(chr), return_ty: chr]
     priv type CallFrame [callee: ulng, next: ulng, diverges: bln]
 
     fn check(source: Arr(byt), program: Ast.Program): Result {
-        let layout: TypeResult = build_types(source, program.records)
+        let namespaces: ResolverResult = build_resolver(source, program)
+        let resolver: Resolver = namespaces.resolver
+        if !namespaces.error.message.is_empty() {
+            free_resolver(resolver)
+            ret Result[TypedProgram[Vec(TypedFunction).new(), Ast.absent(), Types.Table.new()], namespaces.error]
+        }
+        let layout: TypeResult = build_types(resolver, program.records)
+        let entry: Item = member(resolver, 0, "main")
         let checked: TypedProgram = TypedProgram[Vec(TypedFunction).new(), Ast.absent(), layout.types]
-        if !layout.error.message.is_empty() { ret Result[checked, layout.error] }
-        let symbols: Map(Str, ulng) = Map(Str, ulng).new()
-        let signatures: Vec(Signature) = Vec(Signature).new()
-        let error: Diag.Error = Diag.none()
-        // Register signatures before checking any body. Function IDs are their
-        // declaration indices, including for forward and recursive calls.
-        for i: ulng in 0..program.functions.len() {
-            let func: Ast.Function = program.functions.(i)
-            let name: Str = spelling(source, func.name)
-            if Types.from_name(name) != '\0' {
-                error = Diag.named(func.name.start, "cannot define function with primitive type name", name, "")
-                break
-            }
-            if symbols.has(name) || layout.types.find(name) != '\0' {
-                error = Diag.named(func.name.start, "duplicate function", name, "")
-                break
-            }
-            let result: TypeRef = resolve_type(source, layout.types, func.return_ty)
-            if !result.error.message.is_empty() { error = result.error
-                break
-            }
-            if name == "main" {
-                checked.main = i
-                if result.ty != 'i' {
-                    error = Diag.error(func.return_ty.span.start, "`main` must return `int`")
-                    break
-                }
-                if !func.params.is_empty() {
-                    error = Diag.error(func.name.start, "`main` must have no parameters in stage 1")
-                    break
-                }
-            }
-            let params: Vec(chr) = Vec(chr).new()
-            for j: ulng in 0..func.params.len() {
-                let param: TypeRef = resolve_type(source, layout.types, func.params.(j).ty)
-                if !param.error.message.is_empty() { error = param.error
-                    break
-                }
-                params.add(param.ty)
-            }
-            signatures.add(Signature[params, result.ty])
-            if !error.message.is_empty() { break }
-            symbols.add(name, i)
+        if !layout.error.message.is_empty() {
+            free_resolver(resolver)
+            ret Result[checked, layout.error]
         }
-        if error.message.is_empty() && checked.main == Ast.absent() {
-            error = Diag.error(0, "missing `main` function")
-        }
+        let table: FunctionTable = function_table(program.functions)
+        let main_decl: ulng = if entry.kind == 'f' { entry.id } else { Ast.absent() }
+        let error: Diag.Error = register_functions(table, resolver, layout.types, main_decl)
         if error.message.is_empty() {
-            for i: ulng in 0..program.functions.len() {
-                let body: FunctionResult = check_function(source, program.functions.(i), signatures, signatures.(i), symbols, layout.types, program.annotations)
+            if main_decl == Ast.absent() { error = Diag.error(0, "missing `main` function") }
+            else { checked.main = table.concrete.(main_decl) }
+        }
+        // A signature exists when an entry is enqueued, so calls may refer to
+        // entries whose bodies haven't been checked yet, including themselves.
+        for error.message.is_empty() && checked.functions.len() < table.entries.len() {
+            let func: FunctionEntry = table.entries.(checked.functions.len())
+            let decl: Ast.Function = table.decls.(func.decl)
+            if decl.body == Ast.absent() {
+                checked.functions.add(extern_function(source, decl, func.signature))
+            } else {
+                let body: FunctionResult = check_function(resolver, decl, table, func, layout.types, program.annotations)
                 checked.functions.add(body.function)
-                if !body.error.message.is_empty() {
-                    error = body.error
-                    break
-                }
+                error = body.error
             }
         }
-        symbols.free()
-        for i: ulng in 0..signatures.len() { signatures.(i).params.free() }
-        signatures.free()
+        free_resolver(resolver)
+        free_function_table(table)
         Result[checked, error]
     }
 
@@ -99,26 +70,73 @@ mod Sema {
 
     priv fn check_call_start(ref state: Checker, node: Ast.Node): Node {
         let name: Str = spelling(state.source, node.span)
-        if state.scope.resolve(name).id != Scope.missing() {
-            state.error = Diag.named(node.span.start, "cannot call local variable", name, " as a function")
-        } else if state.types.find(name) != '\0' {
+        let root: Str = first_name(state.resolver, node.span)
+        if state.scope.resolve(root).id != Scope.missing() {
+            state.error = Diag.named(node.span.start, "cannot call local variable", root, " as a function")
+            ret no_value('u')
+        }
+        let item: Lookup = resolve_path(state.resolver, state.context, node.span)
+        if !item.error.message.is_empty() { state.error = item.error }
+        else if item.item.kind == 't' || item.item.kind == 'y' || Types.from_name(name) != '\0' {
             state.error = Diag.named(node.span.start, "cannot call type", name, " as a function")
-        } else if !state.symbols.has(name) {
+        } else if item.item.kind != 'f' {
             state.error = Diag.named(node.span.start, "undefined function", name, "")
         } else {
-            let callee: ulng = state.symbols.(name)
-            if state.functions.(callee).params.len() != node.left {
-                state.error = Diag.named(node.span.start, "wrong number of arguments to function", name, "")
-            } else {
-                state.calls.add(CallFrame[callee, 0, false])
+            let decl: ulng = item.item.id
+            state.error = check_group_arity(state.syntax.nodes, node, state.functions.decls.(decl).groups, name)
+            if state.error.message.is_empty() {
+                let concrete: ulng = state.functions.concrete.(decl)
+                let callee: ulng = if concrete == Ast.absent() { instantiate_call(state, decl, node) } else { concrete }
+                if state.error.message.is_empty() {
+                    let sig: Signature = state.functions.entries.(callee).signature
+                    let arg: ulng = state.syntax.nodes.(node.left).right
+                    let i: ulng = sig.params.len()
+                    for arg != Ast.absent() {
+                        let marker: Ast.Node = state.syntax.nodes.(arg)
+                        if state.uses.(arg) != 'x' {
+                            i -= 1
+                            if Types.is_ref(sig.params.(i)) { set_reference_use(state, marker.left, sig.params.(i)) }
+                        }
+                        arg = marker.right
+                    }
+                    state.calls.add(CallFrame[callee, 0, false])
+                }
             }
         }
         no_value('u')
     }
 
+    priv fn check_group_arity(nodes: Vec(Ast.Node), start: Ast.Node, expected: Vec(Ast.ParamGroup), name: Str): Diag.Error {
+        let group: ulng = start.right
+        let count: ulng = 0
+        for group != Ast.absent() {
+            count += 1
+            group = nodes.(group).right
+        }
+        if count != expected.len() {
+            ret Diag.named(start.span.start, "wrong number of argument groups for function", name, "")
+        }
+        group = start.right
+        let i: ulng = count
+        let error: Diag.Error = Diag.none()
+        for i > 0 {
+            i -= 1
+            let provided: Ast.Node = nodes.(group)
+            if provided.left != expected.(i).count {
+                let message: Str = if expected.(i).is_type { "wrong number of type arguments in group for function" }
+                    else if count == 1 { "wrong number of arguments to function" }
+                    else { "wrong number of arguments in group for function" }
+                // Traversing backwards lets the earliest mismatch win.
+                error = Diag.named(provided.span.start, message, name, "")
+            }
+            group = provided.right
+        }
+        error
+    }
+
     priv fn check_call_argument(ref state: Checker, node: Ast.Node): Node {
         let frame: CallFrame = state.calls.last()
-        let expected: chr = state.functions.(frame.callee).params.(frame.next)
+        let expected: chr = state.functions.entries.(frame.callee).signature.params.(frame.next)
         require_type(state, node.left, expected)
         state.calls.last().next += 1
         if state.typed.(node.left).ty == 'n' { state.calls.last().diverges = true }
@@ -127,7 +145,7 @@ mod Sema {
 
     priv fn check_call_end(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
         let frame: CallFrame = state.calls.take()
-        let abi_ty: chr = state.functions.(frame.callee).return_ty
+        let abi_ty: chr = state.functions.entries.(frame.callee).signature.return_ty
         let mode: chr = if use_mode == '\0' { node.op } else { use_mode }
         let ty: chr = abi_ty
         if frame.diverges {

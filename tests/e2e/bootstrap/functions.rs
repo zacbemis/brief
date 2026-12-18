@@ -16,7 +16,7 @@ fn function_calls_and_recursion_match_stage_zero() {
     let wrapper = build_eval_wrapper(&dir);
     let source = dir.join("functions.brf");
 
-    // Cases adapted from tests/e2e/functions.rs, within stage 1's scalar subset.
+    // Cases adapted from the stage-0 function and grouped-call tests.
     for input in [
         r#"
 fn main(): int {
@@ -93,6 +93,39 @@ fn exit(value: int): int { value + 1 }
 fn printf(value: int): int { value * 2 }
 fn main(): int { printf(exit(20)) }
 "#,
+        r#"
+type Pair[n: int]
+mod Packed {
+    fn read(p: Pair)()(n: int, unit: [])(): int { p.n * 10 + n }
+    fn pick()(ref p: Pair)(bias: int): ref int {
+        p.n += bias
+        p.n
+    }
+}
+fn main(): int {
+    let p: Pair = Pair[4]
+    let value: int = Packed.read(p)()({ p.n = 2
+        p.n
+    }, [])()
+    Packed.pick()(p)(1) += 2
+    if p.n != 5 { ret 1 }
+    value
+}
+"#,
+        r#"
+fn add(a: int)(b: int): int { a + b }
+fn recurse()(n: int)(): int { if n == 0 { 40 } else { recurse()(n - 1)() } }
+fn nothing() {}
+fn main(): int {
+    nothing()
+    (add(recurse()(5)())
+        (add(1)(1)))
+}
+"#,
+        r#"
+fn choose(f: int)(ref n: int)(tail: int): int { f + n + tail }
+fn main(): int { choose(1)({ ret 42 })(@trap()) }
+"#,
     ] {
         fs::write(&source, input).expect("write function case");
         for output in run_both(&dir, &stage1, &source, &wrapper) {
@@ -108,6 +141,30 @@ fn main(): int { printf(exit(20)) }
             "`main` must have no parameters",
         ),
         ("fn main() {}", "`main` must return `int`"),
+        (
+            "fn main()(): int { 0 }",
+            "`main` must have a single runtime parameter group",
+        ),
+        (
+            "fn f(x: int)(x: int): int { x }\nfn main(): int { f(1)(2) }",
+            "duplicate parameter `x`",
+        ),
+        (
+            "fn f(x: int)(): int { x }\nfn main(): int { f(1) }",
+            "wrong number of argument groups for function `f`",
+        ),
+        (
+            "fn f(x: int)(y: int): int { x + y }\nfn main(): int { f(1, 2)() }",
+            "wrong number of arguments in group for function `f`",
+        ),
+        (
+            "fn f(x: int)(y: int): int { x + y }\nfn main(): int { f(1)(true) }",
+            "expected `int`, found `bln`",
+        ),
+        (
+            "extern fn abs(x: int): int\nfn main(): int { abs()(1) }",
+            "wrong number of argument groups for function `abs`",
+        ),
         ("fn main(): int { f() }", "undefined function `f`"),
         (
             "fn main(): int { int(1) }",

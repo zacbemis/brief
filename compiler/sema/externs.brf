@@ -1,0 +1,61 @@
+use std.Arr
+use std.Map
+use std.Str
+use std.Vec
+use Syntax.Ast
+
+mod Sema {
+    priv fn check_extern(source: Arr(byt), types: Types.Table, decl: Ast.Function, entries: Vec(FunctionEntry),
+        id: ulng, ref bindings: Map(Str, ulng)): Diag.Error {
+        let signature: Signature = entries.(id).signature
+        for i: ulng in 0..signature.params.len() {
+            let ty: chr = signature.params.(i)
+            let param: Ast.Param = decl.params.(i)
+            if types.size(ty) == 0 {
+                ret Diag.typed(param.name.start, "zero-sized type", ty, " is not allowed as an `extern` parameter")
+            }
+            if Types.is_record(ty) {
+                ret Diag.typed(param.name.start, "record type", ty, " cannot be passed by value in `extern` function signatures; use `ref` instead")
+            }
+            let name: Str = spelling(source, param.name)
+            for j: ulng in 0..i {
+                if name == spelling(source, decl.params.(j).name) {
+                    ret Diag.named(param.name.start, "duplicate parameter", name, "")
+                }
+            }
+        }
+        let ret_ty: chr = signature.return_ty
+        if Types.is_record(ret_ty) {
+            if types.size(ret_ty) == 0 {
+                ret Diag.typed(decl.return_ty.span.start, "zero-sized type", ret_ty, " is not allowed in `extern` function signatures")
+            }
+            ret Diag.typed(decl.return_ty.span.start, "record type", ret_ty,
+                " cannot be returned by value in `extern` function signatures; use `ref` instead")
+        }
+
+        // Module names scope Brief lookup, not the linked C symbol. All
+        // declarations of that symbol must agree, even in separate files.
+        let symbol: Str = spelling(source, decl.name)
+        if bindings.has(symbol) {
+            let previous: Signature = entries.(bindings.(symbol)).signature
+            if !same_signature(previous, signature) {
+                ret Diag.named(decl.name.start, "conflicting `extern` declaration for", symbol,
+                    ": signature does not match previous declaration")
+            }
+        } else { bindings.add(symbol, id) }
+        Diag.none()
+    }
+
+    priv fn same_signature(a: Signature, b: Signature): bln {
+        if a.return_ty != b.return_ty || a.params.len() != b.params.len() { ret false }
+        for i: ulng in 0..a.params.len() {
+            if a.params.(i) != b.params.(i) { ret false }
+        }
+        true
+    }
+
+    priv fn extern_function(source: Arr(byt), decl: Ast.Function, signature: Signature): TypedFunction {
+        TypedFunction[Vec(Node).new(), Ast.absent(), Vec(chr).new(), signature.params.len(), signature.return_ty,
+            spelling(source, decl.name)]
+    }
+}
