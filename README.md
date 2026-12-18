@@ -202,8 +202,9 @@ Generic function bodies are type-checked when specialized.
 
 The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
 [compiler written in Brief](compiler/), which is stage 1. Stage 1 currently
-accepts a parameterless `main(): int` and compiles multiple `.brf` inputs
-as one program. Functions can be called before their definition, including
+compiles multiple `.brf` inputs as one program. `main` either takes no
+parameters or a single `args: Arr(Str)` parameter; in the latter case the
+compiler emits the C entry wrapper that builds the argument array. Functions can be called before their definition, including
 across files and in recursive calls. They can take multiple runtime parameter
 groups: `fn add(a: int)(b: int): int { a + b }` is called as `add(20)(22)`.
 They can also take explicit type groups, as in

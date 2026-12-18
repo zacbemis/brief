@@ -4,7 +4,8 @@ use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    type TypedProgram [functions: Vec(TypedFunction), main: ulng, types: Types.Table, strings: Vec(Vec(byt))]
+    type TypedProgram [functions: Vec(TypedFunction), main: ulng, types: Types.Table, strings: Vec(Vec(byt)),
+        main_args: MainArgsSpec]
     type Result [program: TypedProgram, error: Diag.Error]
     priv type CallFrame [callee: ulng, next: ulng, diverges: bln]
 
@@ -16,10 +17,14 @@ mod Sema {
         let main_decl: ulng = if entry.kind == 'f' { entry.id } else { Ast.absent() }
         if error.message.is_empty() { error = flush_signatures(declarations, main_decl) }
         if error.message.is_empty() { error = flush_contracts(declarations) }
-        let checked: TypedProgram = TypedProgram[Vec(TypedFunction).new(), Ast.absent(), declarations.types, Vec(Vec(byt)).new()]
+        let checked: TypedProgram = TypedProgram[Vec(TypedFunction).new(), Ast.absent(), declarations.types, Vec(Vec(byt)).new(),
+            no_main_args()]
         if error.message.is_empty() {
             if main_decl == Ast.absent() { error = Diag.error(0, "missing `main` function") }
-            else { checked.main = declarations.functions.concrete.(main_decl) }
+            else {
+                checked.main = declarations.functions.concrete.(main_decl)
+                error = validate_main_args(declarations, checked, main_decl)
+            }
         }
         // A signature exists when an entry is enqueued, so calls may refer to
         // entries whose bodies haven't been checked yet, including themselves.
@@ -50,6 +55,20 @@ mod Sema {
         program.functions.free()
         for i: ulng in 0..program.strings.len() { program.strings.(i).free() }
         program.strings.free()
+    }
+
+    priv fn validate_main_args(ref declarations: Catalog, ref checked: TypedProgram, main_decl: ulng): Diag.Error {
+        let decl: Ast.Function = declarations.functions.decls.(main_decl).syntax
+        if decl.params.is_empty() { ret Diag.none() }
+        let context: Context = declarations.functions.decls.(main_decl).context
+        let found: MainArgsResult = lookup_main_args_spec(declarations, context, decl.params.(0).ty.span)
+        if !found.error.message.is_empty() { ret found.error }
+        let param: chr = declarations.functions.entries.(checked.main).signature.params.(0)
+        if found.spec.str_ty == '\0' || param != found.spec.arr_ty {
+            ret Diag.typed(decl.params.(0).ty.span.start, "`main` parameter must have type `Arr(Str)`, got", param, "")
+        }
+        checked.main_args = found.spec
+        Diag.none()
     }
 
     priv fn check_parameters(ref state: Checker) {

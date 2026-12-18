@@ -6,7 +6,7 @@ mod Backend {
             let function: Ir.Function = program.functions.(id)
             if !function.extern_name.is_empty() { ret true }
             let types: Types.Table = program.types
-            if id == program.main && !write("export ") { ret false }
+            if id == program.main && program.main_args.str_ty == '\0' && !write("export ") { ret false }
             if !write("function ") { ret false }
             if types.size(function.return_ty) > 0 && !(emit_abi(function.return_ty) && write(" ")) { ret false }
             if !(symbol(program, id) && write("(")) { ret false }
@@ -62,7 +62,8 @@ mod Backend {
         priv fn symbol(program: Ir.Program, id: ulng): bln {
             let external: Str = program.functions.(id).extern_name
             if !external.is_empty() { ret write("$") && write(external) }
-            if id == program.main { ret write("$main") }
+            // With `main(args)`, the exported `$main` is the C entry wrapper.
+            if id == program.main && program.main_args.str_ty == '\0' { ret write("$main") }
             write("$__brief_f") && emit_number(id)
         }
 

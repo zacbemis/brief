@@ -8,6 +8,7 @@ mod generics;
 mod indexing;
 mod literals;
 mod loops;
+mod main_args;
 mod modules;
 mod param_modules;
 mod pipes;

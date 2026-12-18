@@ -26,6 +26,7 @@ sema/contracts.brf
 sema/literals.brf
 sema/check.brf
 sema/functions.brf
+sema/main_args.brf
 sema/pipes.brf
 sema/indexing.brf
 sema/literal_values.brf
@@ -49,5 +50,6 @@ ir/conditional.brf
 ir/loops.brf
 backend/qbe/emit.brf
 backend/qbe/functions.brf
+backend/qbe/main_args.brf
 backend/qbe/records.brf
 backend/qbe/conversions.brf

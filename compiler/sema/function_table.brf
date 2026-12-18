@@ -81,8 +81,8 @@ mod Sema {
                 ret SignatureResult[signature, Diag.error(decl.name.start, "`main` must have a single runtime parameter group")]
             }
             if result.ty != 'i' { ret SignatureResult[signature, Diag.error(decl.return_ty.span.start, "`main` must return `int`")] }
-            if !decl.params.is_empty() {
-                ret SignatureResult[signature, Diag.error(decl.name.start, "`main` must have no parameters in stage 1")]
+            if decl.params.len() > 1 {
+                ret SignatureResult[signature, Diag.error(decl.name.start, "`main` function can take at most 1 parameter (`args: Arr(Str))`")]
             }
         }
         for j: ulng in 0..decl.params.len() {

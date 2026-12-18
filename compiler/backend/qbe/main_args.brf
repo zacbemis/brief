@@ -1,0 +1,34 @@
+mod Backend {
+    mod Qbe {
+        // The C entry point builds the argument vector before user code runs,
+        // mirroring stage 0's emitted wrapper. Arguments keep their pointers
+        // into the original argv strings, and the buffer is freed afterwards.
+        priv fn emit_main_args(program: Ir.Program): bln {
+            let spec: Sema.MainArgsSpec = program.main_args
+            let size: ulng = program.types.size(spec.str_ty)
+            if !write("export function w $main(w %argc, l %argv) {\n@start\n    %buf_slot =l alloc8 8\n    %len_slot =l alloc8 8\n    %i_slot =l alloc8 8\n    storel 0, %buf_slot\n    storel 0, %len_slot\n    %argc_pos =w csgtw %argc, 0\n    jnz %argc_pos, @check_argv, @call_main\n@check_argv\n    %argv_nz =w cnel %argv, 0\n    jnz %argv_nz, @alloc_buf, @call_main\n@alloc_buf\n    %n =l extsw %argc\n    %bytes =l mul %n, ") { ret false }
+            if !emit_number(size) { ret false }
+            if !write("\n    %buf =l call $malloc(l %bytes)\n    %buf_nz =w cnel %buf, 0\n    jnz %buf_nz, @init_loop, @oom\n@oom\n    hlt\n@init_loop\n    storel %buf, %buf_slot\n    storel %n, %len_slot\n    storel 0, %i_slot\n    jmp @loop_cond\n@loop_cond\n    %i =l loadl %i_slot\n    %n_cur =l loadl %len_slot\n    %more =w cultl %i, %n_cur\n    jnz %more, @loop_body, @call_main\n@loop_body\n    %arg_off =l mul %i, 8\n    %arg_ptr =l add %argv, %arg_off\n    %cstr =l loadl %arg_ptr\n    %cstr_nz =w cnel %cstr, 0\n    jnz %cstr_nz, @measure, @empty_arg\n@measure\n    %slen =l call $strlen(l %cstr)\n    %s_nonempty =") { ret false }
+            if !emit_abi(spec.str_ty) { ret false }
+            if !(write(" call ") && symbol(program, spec.str_from)) { ret false }
+            if !write("(l %cstr, l %slen)\n    %buf_cur1 =l loadl %buf_slot\n    %dst_off1 =l mul %i, ") { ret false }
+            if !emit_number(size) { ret false }
+            if !write("\n    %dst1 =l add %buf_cur1, %dst_off1\n    blit %s_nonempty, %dst1, ") { ret false }
+            if !emit_number(size) { ret false }
+            if !write("\n    jmp @loop_next\n@empty_arg\n    %s_empty =") { ret false }
+            if !emit_abi(spec.str_ty) { ret false }
+            if !(write(" call ") && symbol(program, spec.str_from)) { ret false }
+            if !write("(l 0, l 0)\n    %buf_cur2 =l loadl %buf_slot\n    %dst_off2 =l mul %i, ") { ret false }
+            if !emit_number(size) { ret false }
+            if !write("\n    %dst2 =l add %buf_cur2, %dst_off2\n    blit %s_empty, %dst2, ") { ret false }
+            if !emit_number(size) { ret false }
+            if !write("\n    jmp @loop_next\n@loop_next\n    %i_next =l add %i, 1\n    storel %i_next, %i_slot\n    jmp @loop_cond\n@call_main\n    %final_buf =l loadl %buf_slot\n    %final_len =l loadl %len_slot\n    %args =") { ret false }
+            if !emit_abi(spec.arr_ty) { ret false }
+            if !(write(" call ") && symbol(program, spec.arr_from)) { ret false }
+            if !(write("(l %final_buf, l %final_len)\n    %rc =w call ") && symbol(program, program.main) && write("(")) { ret false }
+            if !emit_abi(spec.arr_ty) { ret false }
+            if !write(" %args)\n    %free_nz =w cnel %final_buf, 0\n    jnz %free_nz, @do_free, @done\n@do_free\n    call $free(l %final_buf)\n    jmp @done\n@done\n    ret %rc\n}\n") { ret false }
+            true
+        }
+    }
+}

@@ -1,0 +1,50 @@
+use std.Vec
+use Syntax.Ast
+
+mod Sema {
+    type MainArgsSpec [str_ty: chr, arr_ty: chr, str_from: ulng, arr_from: ulng]
+    priv type MainArgsResult [spec: MainArgsSpec, error: Diag.Error]
+
+    fn no_main_args(): MainArgsSpec { MainArgsSpec['\0', '\0', 0, 0] }
+
+    // The entry-point wrapper builds `Arr(Str)` by calling exactly these
+    // constructors, so they must exist with the expected signatures.
+    priv fn lookup_main_args_spec(ref declarations: Catalog, context: Context, span: Diag.Span): MainArgsResult {
+        let absent: MainArgsSpec = no_main_args()
+        let std: Item = member(declarations.resolver, 0, "std")
+        if std.kind != 'm' { ret MainArgsResult[absent, Diag.none()] }
+        let str_mod: Item = member(declarations.resolver, std.id, "Str")
+        if str_mod.kind != 'm' { ret MainArgsResult[absent, Diag.none()] }
+        let str_item: Item = declarations.resolver.modules.(str_mod.id).associated
+        if str_item.kind != 't' { ret MainArgsResult[absent, Diag.none()] }
+        let str_ty: chr = Types.record_id(str_item.id)
+        let arr: Item = member(declarations.resolver, std.id, "Arr")
+        if arr.kind != 'g' { ret MainArgsResult[absent, Diag.none()] }
+        let args: Vec(chr) = Vec(chr).new()
+        args.add(str_ty)
+        let inst: Lookup = instantiate_module(declarations, context, arr.id, args, span)
+        args.free()
+        if !inst.error.message.is_empty() { ret MainArgsResult[absent, inst.error] }
+        if inst.item.kind != 'm' { ret MainArgsResult[absent, Diag.none()] }
+        let arr_item: Item = declarations.resolver.modules.(inst.item.id).associated
+        if arr_item.kind != 't' { ret MainArgsResult[absent, Diag.none()] }
+        let arr_ty: chr = Types.record_id(arr_item.id)
+        let error: Diag.Error = flush_signatures(declarations, Ast.absent())
+        if !error.message.is_empty() { ret MainArgsResult[absent, error] }
+        let str_from: Item = member(declarations.resolver, str_mod.id, "from")
+        let arr_from: Item = member(declarations.resolver, inst.item.id, "from")
+        if str_from.kind != 'f' || arr_from.kind != 'f' { ret MainArgsResult[absent, Diag.none()] }
+        let str_id: ulng = declarations.functions.concrete.(str_from.id)
+        let arr_id: ulng = declarations.functions.concrete.(arr_from.id)
+        if str_id == Ast.absent() || arr_id == Ast.absent() { ret MainArgsResult[absent, Diag.none()] }
+        let str_sig: Signature = declarations.functions.entries.(str_id).signature
+        let arr_sig: Signature = declarations.functions.entries.(arr_id).signature
+        if str_sig.params.len() != 2 || str_sig.params.(0) != Types.reference('y')
+            || str_sig.params.(1) != 'L' || str_sig.return_ty != str_ty
+            || arr_sig.params.len() != 2 || arr_sig.params.(0) != Types.reference(str_ty)
+            || arr_sig.params.(1) != 'L' || arr_sig.return_ty != arr_ty {
+            ret MainArgsResult[absent, Diag.none()]
+        }
+        MainArgsResult[MainArgsSpec[str_ty, arr_ty, str_id, arr_id], Diag.none()]
+    }
+}

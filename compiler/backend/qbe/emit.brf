@@ -14,6 +14,8 @@ mod Backend {
             for i: ulng in 0..program.functions.len() {
                 if !emit_function(program, i) { ret false }
             }
+            if program.main_args.str_ty != '\0' && program.functions.len() > 0 && !write("\n") { ret false }
+            if program.main_args.str_ty != '\0' && !emit_main_args(program) { ret false }
             C.fflush(null) == 0
         }
 

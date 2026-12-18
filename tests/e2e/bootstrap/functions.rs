@@ -138,7 +138,7 @@ fn main(): int { choose(1)({ ret 42 })(@trap()) }
         ("fn f(): int { 0 }", "missing `main` function"),
         (
             "fn main(x: int): int { x }",
-            "`main` must have no parameters",
+            "`main` parameter must have type `Arr(Str)`, got `int`",
         ),
         ("fn main() {}", "`main` must return `int`"),
         (

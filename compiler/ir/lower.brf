@@ -17,7 +17,7 @@ mod Ir {
     type Call [callee: ulng, first: ulng, count: ulng]
     type Function [instructions: Vec(Inst), locals: Vec(chr), calls: Vec(Call), arguments: Vec(Argument),
         param_count: ulng, return_ty: chr, extern_name: Str]
-    type Program [functions: Vec(Function), main: ulng, types: Types.Table, strings: Vec(Str)]
+    type Program [functions: Vec(Function), main: ulng, types: Types.Table, strings: Vec(Str), main_args: Sema.MainArgsSpec]
 
     priv type LogicalFrame [entered: bln, slot: ulng, join: ulng]
     priv type Lowerer [
@@ -42,7 +42,7 @@ mod Ir {
         for i: ulng in 0..program.functions.len() {
             functions.add(lower_function(program.functions.(i), program.types))
         }
-        Program[functions, program.main, program.types, copy_strings(program.strings)]
+        Program[functions, program.main, program.types, copy_strings(program.strings), program.main_args]
     }
 
     fn free(ref program: Program) {
