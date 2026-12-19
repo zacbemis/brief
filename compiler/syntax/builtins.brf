@@ -5,7 +5,7 @@ use Syntax.Lexer
 
 mod Syntax {
     mod Parser {
-        priv fn builtin(ref cursor: Cursor, depth: int): ulng {
+        priv fn builtin(ref cursor: Cursor): ulng {
             let start: ulng = cursor.lookahead.span.start
             advance(cursor)
             let name: Lexer.Token = cursor.lookahead
@@ -24,7 +24,7 @@ mod Syntax {
             let marker: ulng = if layout {
                 push(cursor, Ast.Node[name.span, Kind.unevaluated(), '\0', 0, Ast.absent()])
             } else { Ast.absent() }
-            let args: Arguments = arguments(cursor, depth, false, Ast.absent())
+            let args: Arguments = arguments(cursor, false, Ast.absent())
             if !cursor.error.message.is_empty() { ret Ast.absent() }
             let two: bln = op == 'c' || op == 'p' || op == 'k'
             let arity: ulng = if two { 2 } else { if op == 't' { 0 } else { 1 } }

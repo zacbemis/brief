@@ -3,17 +3,20 @@ use Syntax.Ast.Kind
 
 mod Syntax {
     mod Parser {
-        priv fn if_expression(ref cursor: Cursor, depth: int, grouped: bln): ulng {
+        priv fn if_expression(ref cursor: Cursor, grouped: bln): ulng {
             let keyword: Diag.Span = cursor.lookahead.span
-            if depth >= 128 {
-                cursor.error = Diag.error(keyword.start, "expression nesting limit exceeded")
-                ret Ast.absent()
-            }
+            if !enter_depth(cursor, keyword) { ret Ast.absent() }
+            let result: ulng = if_body(cursor, keyword, grouped)
+            leave_depth(cursor)
+            result
+        }
+
+        priv fn if_body(ref cursor: Cursor, keyword: Diag.Span, grouped: bln): ulng {
             advance(cursor)
-            let condition: ulng = expression(cursor, 1, depth + 1, grouped)
+            let condition: ulng = expression(cursor, 1, grouped)
             if !cursor.error.message.is_empty() { ret Ast.absent() }
             let start: ulng = push(cursor, Ast.Node[keyword, Kind.if_then(), '\0', condition, 0])
-            let then_arm: ulng = block(cursor, depth + 1)
+            let then_arm: ulng = block(cursor, true)
             if !cursor.error.message.is_empty() { ret Ast.absent() }
             let middle: ulng = push(cursor, Ast.Node[cursor.lookahead.span, Kind.if_else(), '\0', then_arm, start])
 
@@ -21,9 +24,9 @@ mod Syntax {
             if cursor.lexer.matches(cursor.lookahead, "else") {
                 advance(cursor)
                 else_arm = if cursor.lexer.matches(cursor.lookahead, "if") {
-                    if_expression(cursor, depth + 1, grouped)
+                    if_expression(cursor, grouped)
                 } else {
-                    block(cursor, depth + 1)
+                    block(cursor, true)
                 }
             }
             if !cursor.error.message.is_empty() { ret Ast.absent() }

@@ -43,13 +43,21 @@ mod Syntax {
             Ast.Record[name.span, fields, cursor.scope, is_private]
         }
 
-        priv fn record_literal(ref cursor: Cursor, name: Diag.Span, depth: int): ulng {
+        priv fn record_literal(ref cursor: Cursor, name: Diag.Span): ulng {
+            let open: Diag.Span = cursor.lookahead.span
             let start: ulng = push(cursor, Ast.Node[name, Kind.record_start(), '\0', 0, 0])
             advance(cursor)
+            if !enter_depth(cursor, open) { ret Ast.absent() }
+            let result: ulng = record_body(cursor, name, start)
+            leave_depth(cursor)
+            result
+        }
+
+        priv fn record_body(ref cursor: Cursor, name: Diag.Span, start: ulng): ulng {
             let last: ulng = Ast.absent()
             let count: ulng = 0
             for cursor.error.message.is_empty() && cursor.lookahead.symbol != ']' {
-                let arg: ulng = expression(cursor, 1, depth + 1, false)
+                let arg: ulng = expression(cursor, 1, false)
                 if !cursor.error.message.is_empty() { ret Ast.absent() }
                 last = push(cursor, Ast.Node[cursor.nodes.(arg).span, Kind.record_arg(), '\0', arg, last])
                 count += 1

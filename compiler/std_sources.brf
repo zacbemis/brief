@@ -70,8 +70,10 @@ mod StdSources {
 
     // Entries follow stage 0's embedded table. A path matches when either the
     // scanned prefix or the entry prefix contains the other, so `use std.Sys`
-    // loads every `std.Sys.*` module.
-    priv fn count(): ulng { 17 }
+    // loads every `std.Sys.*` module. Every name declared by num.brf gets its
+    // own entry, and `std.num` itself resolves so its privacy is reported the
+    // same way stage 0 does.
+    priv fn count(): ulng { 24 }
 
     priv fn entry(i: ulng): Entry {
         if i == 0 { ret Entry["std", "memory", "", "mem/memory.brf"] }
@@ -88,10 +90,16 @@ mod StdSources {
         if i == 11 { ret Entry["std", "IO", "", "io/io.brf"] }
         if i == 12 { ret Entry["std", "File", "", "io/file.brf"] }
         if i == 13 { ret Entry["std", "Process", "", "sys/process.brf"] }
-        if i == 14 { ret Entry["std", "Byt", "", "num.brf"] }
-        if i == 15 { ret Entry["std", "Ulng", "", "num.brf"] }
-        if i == 16 { ret Entry["std", "Dbl", "", "num.brf"] }
-        Entry["std", "num", "", "num.brf"]
+        if i == 14 { ret Entry["std", "num", "", "num.brf"] }
+        if i == 15 { ret Entry["std", "Byt", "", "num.brf"] }
+        if i == 16 { ret Entry["std", "Sht", "", "num.brf"] }
+        if i == 17 { ret Entry["std", "Usht", "", "num.brf"] }
+        if i == 18 { ret Entry["std", "Int", "", "num.brf"] }
+        if i == 19 { ret Entry["std", "Uint", "", "num.brf"] }
+        if i == 20 { ret Entry["std", "Lng", "", "num.brf"] }
+        if i == 21 { ret Entry["std", "Ulng", "", "num.brf"] }
+        if i == 22 { ret Entry["std", "Flt", "", "num.brf"] }
+        Entry["std", "Dbl", "", "num.brf"]
     }
 
     priv fn scan(ref needed: Vec(bln), program: Ast.Program, source: Arr(byt), from: ulng): ulng {

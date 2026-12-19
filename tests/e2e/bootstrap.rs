@@ -111,24 +111,31 @@ fn bootstrap_compiles_integer_addition_to_a_native_program() {
         ")".repeat(128)
     );
     fs::write(&source, nested).expect("write nested arithmetic input");
+    // Both stages share one nesting budget and report the same diagnostic.
+    let nested_diag = format!(
+        "{}:1:145: error: expression or block nesting exceeds maximum depth\n",
+        source.display()
+    );
+    let stage0 = Command::new(env!("CARGO_BIN_EXE_brief"))
+        .arg(&source)
+        .output()
+        .expect("run stage 0 with nested arithmetic input");
+    assert_eq!(stage0.status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&stage0.stderr), nested_diag);
     assert_failure(
         Command::new(&stage1).arg(&source),
         Some(&source),
-        ":1:146: error: expression nesting limit exceeded",
+        ":1:145: error: expression or block nesting exceeds maximum depth",
     );
 
     assert_failure(
         Command::new(&stage1).arg(dir.join("missing.brf")),
         None,
-        "error: could not open input",
+        "failed to read `",
     );
     #[cfg(target_os = "linux")]
     {
-        assert_failure(
-            Command::new(&stage1).arg(&dir),
-            Some(&dir),
-            ": error: could not read input",
-        );
+        assert_failure(Command::new(&stage1).arg(&dir), None, "failed to read `");
         if let Ok(full) = fs::File::options().write(true).open("/dev/full") {
             let result = Command::new(&stage1)
                 .arg("--emit-qbe")

@@ -10,8 +10,9 @@ mod Syntax {
             start(self.source.slice(0, span.end), span.start)
         }
 
+        // `depth` is the enclosing parser depth; each type argument list adds
+        // one level, exactly like stage 0's `parse_type_args`.
         fn scan_type(ref self: Lexer, first: Token, depth: int): TypeScan {
-            if depth >= 128 { ret TypeScan[first.span.end, first.span, first, "type nesting limit exceeded"] }
             if first.symbol == '[' {
                 let close: Token = self.next()
                 if close.symbol != ']' { ret TypeScan[first.span.end, first.span, close, "expected `]`"] }
@@ -23,6 +24,9 @@ mod Syntax {
             let end: ulng = first.span.end
             for {
                 if look.symbol == '(' {
+                    if depth + 1 > nesting_limit() {
+                        ret TypeScan[look.span.end, look.span, look, nesting_error()]
+                    }
                     let args: TypeScan = scan_type_args(self, look, depth + 1)
                     if !args.error.is_empty() { ret args }
                     end = args.end

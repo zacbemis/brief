@@ -10,6 +10,13 @@ mod Syntax {
             Lexer[source, offset]
         }
 
+        // Stage 0's single nesting budget covers expressions and blocks. The
+        // parser and the type-path scanner share these so both stages accept
+        // exactly the same programs and report the same diagnostic.
+        fn nesting_limit(): int { 128 }
+
+        fn nesting_error(): Str { "expression or block nesting exceeds maximum depth" }
+
         fn next(ref self: Lexer): Token {
             let newline: bln = skip_trivia(self)
             let start: ulng = self.offset

@@ -66,8 +66,8 @@ mod Sema {
         let context: Context = entry.context
         if caller.depth > context.depth { context.depth = caller.depth }
         context.depth += 1
-        if context.depth > 64 {
-            ret Specialization[Ast.absent(), Diag.named(span.start, "function instantiation depth limit exceeded while instantiating",
+        if context.depth > instantiation_limit() {
+            ret Specialization[Ast.absent(), Diag.named(span.start, "function instantiation depth limit (64) exceeded while instantiating",
                 spelling(declarations.resolver.source, func.name), "")]
         }
         // The entry owns the type IDs for both its context and the cache key.

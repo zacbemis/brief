@@ -40,7 +40,7 @@ mod Syntax {
                 }
             } else {
                 // The semantic checker opens the body scope with the parameters in it.
-                body = block_contents(cursor, 0, false)
+                body = block(cursor, false)
                 if cursor.error.message.is_empty() && return_ty.unit && !return_ty.reference { discard(cursor, body) }
             }
             Ast.Function[name.span, return_ty, params, type_params, groups, cursor.nodes, body, cursor.scope, is_private, is_contract]
@@ -88,14 +88,14 @@ mod Syntax {
             group
         }
 
-        priv fn call(ref cursor: Cursor, name: Diag.Span, depth: int, grouped: bln, dotted: bln): ulng {
+        priv fn call(ref cursor: Cursor, name: Diag.Span, grouped: bln, dotted: bln): ulng {
             let start: ulng = push(cursor, Ast.Node[name, Kind.call_start(), if dotted { '.' } else { '\0' }, 0, Ast.absent()])
             let last: ulng = if dotted { start } else { Ast.absent() }
             let group: ulng = Ast.absent()
             let end: ulng = name.end
             for {
                 let open: ulng = cursor.lookahead.span.start
-                let args: Arguments = arguments(cursor, depth, true, last)
+                let args: Arguments = arguments(cursor, true, last)
                 if !cursor.error.message.is_empty() { ret Ast.absent() }
                 group = push(cursor, Ast.Node[Diag.Span[open, args.end], Kind.call_group(), '\0', args.count, group])
                 last = args.last
@@ -114,8 +114,17 @@ mod Syntax {
         // only need the IDs of the first and last expressions.
         priv type Arguments [first: ulng, last: ulng, count: ulng, end: ulng]
 
-        priv fn arguments(ref cursor: Cursor, depth: int, linked: bln, previous: ulng): Arguments {
+        priv fn arguments(ref cursor: Cursor, linked: bln, previous: ulng): Arguments {
+            let open: Diag.Span = cursor.lookahead.span
             expect(cursor, "(", "expected `(`")
+            if !cursor.error.message.is_empty() { ret Arguments[Ast.absent(), previous, 0, cursor.lookahead.span.end] }
+            if !enter_depth(cursor, open) { ret Arguments[Ast.absent(), previous, 0, cursor.lookahead.span.end] }
+            let result: Arguments = arguments_body(cursor, linked, previous)
+            leave_depth(cursor)
+            result
+        }
+
+        priv fn arguments_body(ref cursor: Cursor, linked: bln, previous: ulng): Arguments {
             let first: ulng = Ast.absent()
             let last: ulng = previous
             let count: ulng = 0
@@ -126,7 +135,7 @@ mod Syntax {
                         advance(cursor)
                         let ty: ulng = annotation(cursor, true)
                         push(cursor, Ast.Node[span, Kind.type_operand(), 'r', ty, 0])
-                    } else { expression(cursor, 1, depth + 1, true) }
+                    } else { expression(cursor, 1, true) }
                     if !cursor.error.message.is_empty() { break }
                     if count == 0 { first = arg }
                     last = if linked {

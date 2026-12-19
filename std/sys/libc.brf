@@ -9,6 +9,7 @@ mod std {
             extern fn putchar(c: int): int
             extern fn getenv(ref name: byt): ref byt
             extern fn strlen(ref s: byt): ulng
+            extern fn strerror(errnum: int): ref byt
             extern fn freopen(ref path: byt, ref mode: byt, ref stream: byt): ref byt
             extern fn fdopen(fd: int, ref mode: byt): ref byt
             extern fn unlink(ref path: byt): int

@@ -3,6 +3,10 @@ mod std {
         mod Errno {
             extern fn __errno_location(): ref int
 
+            fn value(): int {
+                __errno_location()
+            }
+
             fn is_interrupted(): bln {
                 let eintr: int = 4
                 __errno_location() == eintr

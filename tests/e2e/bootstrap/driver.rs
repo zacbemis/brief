@@ -53,6 +53,48 @@ fn main(): int {
     assert_eq!(Command::new(&stage0_exe).status().unwrap().code(), Some(2));
     assert_eq!(Command::new(&stage1_exe).status().unwrap().code(), Some(2));
 
+    // Every numeric module declared by num.brf is reachable by name, so both
+    // stages resolve `std.Int`, `std.Sht`, `std.Flt`, and the rest alike.
+    let numeric = dir.join("numeric.brf");
+    fs::write(
+        &numeric,
+        r#"
+use std.Arr
+use std.Flt
+use std.Int
+use std.Sht
+use std.Str
+
+fn main(): int {
+    if !Int.to_str(Int.parse("-7")).eq("-7") { ret 1 }
+    if Sht.parse("12") != 12 { ret 2 }
+    if Flt.parse("2.5") != 2.5 { ret 3 }
+    0
+}
+"#,
+    )
+    .unwrap();
+    let numeric0 = dir.join("numeric0");
+    let numeric1 = dir.join("numeric1");
+    let status0 = Command::new(env!("CARGO_BIN_EXE_brief"))
+        .arg(&numeric)
+        .arg("-o")
+        .arg(&numeric0)
+        .status()
+        .expect("run stage 0 numeric program");
+    let status1 = Command::new(&stage1)
+        .arg(&numeric)
+        .arg("-o")
+        .arg(&numeric1)
+        .env("BRIEF_STD", Path::new(REPO_ROOT).join("std"))
+        .env("QBE", VENDORED_QBE)
+        .status()
+        .expect("run stage 1 numeric program");
+    assert!(status0.success());
+    assert!(status1.success());
+    assert_eq!(Command::new(&numeric0).status().unwrap().code(), Some(0));
+    assert_eq!(Command::new(&numeric1).status().unwrap().code(), Some(0));
+
     // `--emit-qbe -o` writes IL to the file and nothing to stdout.
     let il = dir.join("program.ssa");
     let emitted = Command::new(&stage1)

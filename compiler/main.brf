@@ -3,6 +3,7 @@ use std.IO
 use std.Str
 use std.Sys.LibC as C
 use std.Vec
+use std.memory
 
 mod Cli {
     type Options [inputs: Vec(ulng), output: Str, emit_qbe: bln, no_std: bln]
@@ -78,11 +79,14 @@ fn main(args: Arr(Str)): int {
     }
     if parsed.error != '\0' {
         if parsed.error == 'o' {
-            IO.eprint("error: unknown option `")
+            IO.eprint("unknown option `")
             IO.eprint(parsed.argument)
             IO.eprintln("`")
+        } else if parsed.error == 'm' {
+            IO.eprintln("missing path after `-o`")
+        } else {
+            usage(true)
         }
-        usage(true)
         ret 1
     }
     let files: Source.Files = Source.new()
@@ -93,9 +97,8 @@ fn main(args: Arr(Str)): int {
         let error: Str = Source.read(files, path)
         if !error.is_empty() {
             files.free()
-            IO.eprint(path)
-            IO.eprint(": error: ")
             IO.eprintln(error)
+            memory.free(error.data)
             ret 1
         }
     }
@@ -105,10 +108,14 @@ fn main(args: Arr(Str)): int {
         else { Driver.default_output(args, parsed.options.inputs) }
     // Without `--emit-qbe` the IL goes to a temp file that the linker consumes.
     let il: Str = if parsed.options.emit_qbe { output } else { Driver.concat(output, ".ssa") }
-    if !il.is_empty() && !Driver.redirect(il) {
-        IO.eprintln("error: could not open output file")
-        files.free()
-        ret 1
+    if !il.is_empty() {
+        let failure: Str = Driver.redirect(il)
+        if !failure.is_empty() {
+            IO.eprintln(failure)
+            memory.free(failure.data)
+            files.free()
+            ret 1
+        }
     }
     let result: Compiler.Result = Compiler.compile_to_qbe(files, parsed.options.no_std, args.0, first)
     C.fflush(null)

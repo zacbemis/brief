@@ -4,12 +4,8 @@ use Syntax.Lexer
 
 mod Syntax {
     mod Parser {
-        priv fn for_statement(ref cursor: Cursor, depth: int) {
+        priv fn for_statement(ref cursor: Cursor) {
             let keyword: Diag.Span = cursor.lookahead.span
-            if depth >= 128 {
-                cursor.error = Diag.error(keyword.start, "loop nesting limit exceeded")
-                ret
-            }
             advance(cursor)
             let header: ulng = push(cursor, Ast.Node[keyword, Kind.loop_header(), 'i', 0, 0])
             let mode: chr = 'i'
@@ -27,7 +23,7 @@ mod Syntax {
                     if !cursor.error.message.is_empty() { ret }
                     cursor.nodes.(header) = Ast.Node[name, Kind.range_header(), 'v', ty, 0]
                 }
-                first = expression(cursor, 1, depth + 1, false)
+                first = expression(cursor, 1, false)
                 if !cursor.error.message.is_empty() { ret }
                 let exclusive: bln = cursor.lexer.matches(cursor.lookahead, "..")
                 let inclusive: bln = cursor.lexer.matches(cursor.lookahead, "..=")
@@ -35,7 +31,7 @@ mod Syntax {
                     if !bound { cursor.nodes.(header) = Ast.Node[keyword, Kind.range_header(), '\0', 0, 0] }
                     mode = if inclusive { 'R' } else { 'r' }
                     advance(cursor)
-                    last = expression(cursor, 1, depth + 1, false)
+                    last = expression(cursor, 1, false)
                 } else if bound {
                     cursor.error = Diag.error(cursor.lookahead.span.start, "expected `..` or `..=`")
                     ret
@@ -48,7 +44,7 @@ mod Syntax {
             push(cursor, Ast.Node[keyword, Kind.loop_body(), mode, first, last])
             // The body marker opens this scope so a range binding and the body's
             // local declarations share one scope, just as in stage zero.
-            let body: ulng = block_contents(cursor, depth + 1, false)
+            let body: ulng = block(cursor, false)
             if !cursor.error.message.is_empty() { ret }
             discard(cursor, body)
             let span: Diag.Span = Diag.Span[keyword.start, cursor.nodes.(body).span.end]

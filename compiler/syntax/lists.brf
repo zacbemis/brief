@@ -4,12 +4,12 @@ use Syntax.Lexer
 
 mod Syntax {
     mod Parser {
-        priv fn list_literal(ref cursor: Cursor, open: Diag.Span, depth: int): ulng {
+        priv fn list_literal(ref cursor: Cursor, open: Diag.Span): ulng {
             let start: ulng = push(cursor, Ast.Node[open, Kind.list_start(), '\0', 0, Ast.absent()])
             let last: ulng = Ast.absent()
             let count: ulng = 0
             for cursor.error.message.is_empty() && cursor.lookahead.symbol != ']' {
-                let element: ulng = expression(cursor, 1, depth + 1, false)
+                let element: ulng = expression(cursor, 1, false)
                 if !cursor.error.message.is_empty() { ret Ast.absent() }
                 last = push(cursor, Ast.Node[cursor.nodes.(element).span, Kind.list_arg(), '\0', element, last])
                 count += 1

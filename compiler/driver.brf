@@ -1,32 +1,40 @@
 use std.Arr
 use std.Str
 use std.Sys.CString
+use std.Sys.Errno
 use std.Sys.LibC as C
 use std.Process
 use std.Vec
 use std.memory
 
 mod Driver {
+    extern fn realpath(ref path: byt, ref resolved: byt): ref byt
+
     // Emitted IL goes through stdout, so a file target only needs a redirect.
-    fn redirect(path: Str): bln {
+    // Returns "" on success and stage 0's `failed to write` message on failure.
+    fn redirect(path: Str): Str {
         ref c_path: byt = CString.alloc(path)
-        if c_path.adr == null { ret false }
+        if c_path.adr == null { ret Source.write_failure(path, Errno.value()) }
         ref mode: byt = CString.alloc("wb")
         if mode.adr == null {
+            let code: int = Errno.value()
             memory.free(c_path)
-            ret false
+            ret Source.write_failure(path, code)
         }
         // freopen requires a live stream; wrap fd 1 so it adopts the file.
         ref base: byt = C.fdopen(1, mode)
         if base.adr == null {
+            let code: int = Errno.value()
             memory.free(c_path)
             memory.free(mode)
-            ret false
+            ret Source.write_failure(path, code)
         }
         ref stream: byt = C.freopen(c_path, mode, base)
+        let code: int = Errno.value()
         memory.free(c_path)
         memory.free(mode)
-        stream.adr != null
+        if stream.adr == null { ret Source.write_failure(path, code) }
+        ""
     }
 
     // Assemble and link the emitted IL the same way stage 0's driver does,
@@ -67,23 +75,64 @@ mod Driver {
     }
 
     // The first input's file stem, with `.out` appended when that collides
-    // with an input path (stage 0's rule, without canonicalization).
+    // with an input path. Mirrors stage 0's `same_path_in_cwd`, which also
+    // compares canonicalized paths so `dir/../name.brf` cannot overwrite itself.
     fn default_output(args: Arr(Str), inputs: Vec(ulng)): Str {
         let path: Str = args.(inputs.(0))
-        let start: ulng = 0
-        let end: ulng = path.len()
-        for i: ulng in 0..path.len() {
-            let byte: byt = path.byte_at(i)
-            if byte == 47 { start = i + 1 }
-            else if byte == 46 && i > start { end = i }
-        }
-        let stem: Str = path.slice(start, end)
+        let stem: Str = file_stem(path)
         for i: ulng in 0..inputs.len() {
             let other: Str = args.(inputs.(i))
             let trimmed: Str = if other.starts_with("./") { other.slice(2, other.len()) } else { other }
-            if trimmed == stem { ret concat(stem, ".out") }
+            if trimmed == stem || same_file(stem, other) { ret concat(stem, ".out") }
         }
         stem
+    }
+
+    // Matches Rust's `Path::file_stem`: the last path component without its
+    // extension, or `a.out` when there is no file name (empty, `.`, `..`).
+    // A leading dot is not an extension, so `.hidden` stays `.hidden`.
+    priv fn file_stem(path: Str): Str {
+        let name_end: ulng = path.len()
+        for name_end > 0 && path.byte_at(name_end - 1) == 47 { name_end -= 1 }
+        let name_start: ulng = name_end
+        for name_start > 0 && path.byte_at(name_start - 1) != 47 { name_start -= 1 }
+        if name_end == name_start { ret "a.out" }
+        let length: ulng = name_end - name_start
+        if length == 1 && path.byte_at(name_start) == 46 { ret "a.out" }
+        if length == 2 && path.byte_at(name_start) == 46 && path.byte_at(name_start + 1) == 46 { ret "a.out" }
+        let end: ulng = name_end
+        let i: ulng = name_end
+        for i > name_start {
+            i -= 1
+            if path.byte_at(i) == 46 {
+                if i != name_start { end = i }
+                break
+            }
+        }
+        path.slice(name_start, end)
+    }
+
+    priv fn same_file(candidate: Str, input: Str): bln {
+        ref a: byt = CString.alloc(candidate)
+        if a.adr == null { ret false }
+        ref b: byt = CString.alloc(input)
+        if b.adr == null {
+            memory.free(a)
+            ret false
+        }
+        ref resolved_a: byt = realpath(a, null)
+        ref resolved_b: byt = realpath(b, null)
+        memory.free(a)
+        memory.free(b)
+        let same: bln = false
+        if resolved_a.adr != null && resolved_b.adr != null {
+            let left: Str = Str.from(resolved_a, C.strlen(resolved_a))
+            let right: Str = Str.from(resolved_b, C.strlen(resolved_b))
+            same = left == right
+        }
+        if resolved_a.adr != null { memory.free(resolved_a) }
+        if resolved_b.adr != null { memory.free(resolved_b) }
+        same
     }
 
     fn env(name: Str): Str {

@@ -31,6 +31,10 @@ mod Sema {
         out
     }
 
+    // Stage 0's MAX_INSTANTIATION_DEPTH. Diagnostics embed the number so both
+    // stages print the same message.
+    fn instantiation_limit(): ulng { 64 }
+
     // The caller retains the type table through emission or diagnostic printing.
     priv fn free_catalog(ref declarations: Catalog) {
         free_resolver(declarations.resolver)

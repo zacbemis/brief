@@ -113,8 +113,8 @@ mod Sema {
         let bounds: Diag.Error = check_module_bounds(declarations, decl, args, span)
         if !bounds.message.is_empty() { ret Lookup[missing_item(), bounds] }
         let depth: ulng = caller.depth + 1
-        if depth > 64 {
-            ret Lookup[missing_item(), Diag.named(span.start, "module instantiation depth limit exceeded while instantiating", name, "")]
+        if depth > instantiation_limit() {
+            ret Lookup[missing_item(), Diag.named(span.start, "module instantiation depth limit (64) exceeded while instantiating", name, "")]
         }
         let full: Str = instance_name(declarations, entry.parent, name, args)
         let id: ulng = resolver.modules.len()

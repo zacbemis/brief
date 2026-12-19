@@ -7,12 +7,12 @@ mod Syntax {
     mod Parser {
         priv type Path [span: Diag.Span, last: Diag.Span]
 
-        priv fn items(ref cursor: Cursor, ref program: Ast.Program, depth: int) {
+        priv fn items(ref cursor: Cursor, ref program: Ast.Program) {
             let any: bln = false
-            for cursor.error.message.is_empty() && !at_eof(cursor) && (depth == 0 || cursor.lookahead.symbol != '}') {
+            for cursor.error.message.is_empty() && !at_eof(cursor) && (cursor.module_depth == 0 || cursor.lookahead.symbol != '}') {
                 let is_private: bln = cursor.lexer.matches(cursor.lookahead, "priv")
                 if is_private {
-                    if depth == 0 {
+                    if cursor.module_depth == 0 {
                         cursor.error = Diag.error(cursor.lookahead.span.start, "`priv` is not allowed on top-level items")
                         ret
                     }
@@ -26,7 +26,7 @@ mod Syntax {
                 } else if cursor.lexer.matches(cursor.lookahead, "type") {
                     program.records.add(record_decl(cursor, is_private))
                 } else if cursor.lexer.matches(cursor.lookahead, "mod") {
-                    module_decl(cursor, program, depth, is_private)
+                    module_decl(cursor, program, is_private)
                 } else if !is_private && cursor.lexer.matches(cursor.lookahead, "use") {
                     advance(cursor)
                     let target: Path = path(cursor)
@@ -38,13 +38,13 @@ mod Syntax {
                     program.imports.add(Ast.Import[name, target.span, cursor.scope, false, false])
                 } else {
                     cursor.error = Diag.error(cursor.lookahead.span.start,
-                        if depth != 0 { "expected module item" } else if any { "expected end of file" } else { "expected `fn`" })
+                        if cursor.module_depth != 0 { "expected module item" } else if any { "expected end of file" } else { "expected `fn`" })
                 }
                 any = true
             }
         }
 
-        priv fn module_decl(ref cursor: Cursor, ref program: Ast.Program, depth: int, is_private: bln) {
+        priv fn module_decl(ref cursor: Cursor, ref program: Ast.Program, is_private: bln) {
             advance(cursor)
             let name: Diag.Span = identifier(cursor, "expected module name")
             if !cursor.error.message.is_empty() { ret }
@@ -54,10 +54,6 @@ mod Syntax {
                 program.imports.add(Ast.Import[name, target.span, cursor.scope, true, is_private])
                 ret
             }
-            if depth >= 128 {
-                cursor.error = Diag.error(name.start, "module nesting limit exceeded")
-                ret
-            }
             let params: Vec(Ast.ModuleParam) = Vec(Ast.ModuleParam).new()
             let contracts: Vec(Ast.Contract) = Vec(Ast.Contract).new()
             if cursor.lookahead.symbol == '(' { module_params(cursor, params) }
@@ -65,12 +61,18 @@ mod Syntax {
                 advance(cursor)
                 contract_list(cursor, contracts)
             }
+            let open: Diag.Span = cursor.lookahead.span
             expect(cursor, "{", "expected `{` after module name")
+            if !cursor.error.message.is_empty() { ret }
+            if !enter_depth(cursor, open) { ret }
             let parent: ulng = cursor.scope
             cursor.scope = program.modules.len()
             program.modules.add(Ast.Module[name, parent, program.modules.(parent).file, is_private, params, contracts])
-            items(cursor, program, depth + 1)
+            cursor.module_depth += 1
+            items(cursor, program)
+            cursor.module_depth -= 1
             expect(cursor, "}", "expected `}` after module items")
+            leave_depth(cursor)
             cursor.scope = parent
         }
 
@@ -104,7 +106,7 @@ mod Syntax {
                 if cursor.error.message.is_empty() { cursor.error = Diag.error(first.span.start, "expected a name") }
                 ret Path[first.span, first.span]
             }
-            let scanned: Lexer.TypeScan = cursor.lexer.scan_type(first, 0)
+            let scanned: Lexer.TypeScan = cursor.lexer.scan_type(first, cursor.depth)
             cursor.lookahead = scanned.next
             if !scanned.error.is_empty() && cursor.error.message.is_empty() {
                 cursor.error = Diag.error(scanned.next.span.start, scanned.error)
@@ -117,7 +119,7 @@ mod Syntax {
         priv fn constructor_path(ref cursor: Cursor, grouped: bln): Diag.Span {
             let first: Lexer.Token = cursor.lookahead
             let lexer: Lexer = cursor.lexer
-            let scanned: Lexer.TypeScan = lexer.scan_type(first, 0)
+            let scanned: Lexer.TypeScan = lexer.scan_type(first, cursor.depth)
             if scanned.error.is_empty() && scanned.next.symbol == '[' && (grouped || !scanned.next.newline_before) {
                 cursor.lexer = lexer
                 cursor.lookahead = scanned.next

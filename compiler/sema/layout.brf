@@ -144,7 +144,7 @@ mod Sema {
                     record.size = align_up(offset, align)
                     if record.size > @convert(ulng, @max(uint)) {
                         let span: Diag.Span = decls.(Types.record_index(frame.record)).syntax.name
-                        error = Diag.named(span.start, "type exceeds maximum size:", record.name, "")
+                        error = Diag.named(span.start, "type", record.name, " exceeds maximum size")
                         break
                     }
                     record.align = align
