@@ -9,66 +9,66 @@ In the signatures below, `t` is a placeholder for the collection's own name, e.g
 Query operations take the collection by value (`self: t`); operations that change its header or allocation take `ref self: t`.
 
 ### Core (all collections)
-- A type with the same name as the module, e.g. `type Vec` — collection representation
-- `fn len(self: t): ulng` — number of stored elements
-- `fn is_empty(self: t): bln` — `len(self) == 0`
+- A type with the same name as the module, e.g. `pub type Vec` — collection representation
+- `pub fn len(self: t): ulng` — number of stored elements
+- `pub fn is_empty(self: t): bln` — `len(self) == 0`
 
 ### Lifecycle (owning heap collections: `Vec`, `Set`, `Map`)
-- `fn new(): t` — empty collection with no allocation (`cap == 0`)
-- `fn with_capacity(capacity: ulng): t` — empty collection that holds at least `capacity` elements without reallocating (`capacity == 0` matches `new()`)
-- `fn cap(self: t): ulng` — number of elements storable without reallocating
-- `fn reserve(ref self: t, additional: ulng)` — ensure room for `additional` more elements with geometric growth
-- `fn reserve_exact(ref self: t, additional: ulng)` — ensure room for at least `additional` more elements without geometric over-allocation
-- `fn clear(ref self: t)` — remove every element, keeping allocated storage
-- `fn shrink_to_fit(ref self: t)` — shrink storage to fit `len(self)` (frees when empty)
-- `fn clone(self: t): t` — copy into an independent collection (elements are copied shallowly, like assignment)
-- `fn free(ref self: t)` — release backing memory and reset to the unallocated empty state (idempotent)
+- `pub fn new(): t` — empty collection with no allocation (`cap == 0`)
+- `pub fn with_capacity(capacity: ulng): t` — empty collection that holds at least `capacity` elements without reallocating (`capacity == 0` matches `new()`)
+- `pub fn cap(self: t): ulng` — number of elements storable without reallocating
+- `pub fn reserve(ref self: t, additional: ulng)` — ensure room for `additional` more elements with geometric growth
+- `pub fn reserve_exact(ref self: t, additional: ulng)` — ensure room for at least `additional` more elements without geometric over-allocation
+- `pub fn clear(ref self: t)` — remove every element, keeping allocated storage
+- `pub fn shrink_to_fit(ref self: t)` — shrink storage to fit `len(self)` (frees when empty)
+- `pub fn clone(self: t): t` — copy into an independent collection (elements are copied shallowly, like assignment)
+- `pub fn free(ref self: t)` — release backing memory and reset to the unallocated empty state (idempotent)
 
 ### Growable (`Vec`, `Set`; key-value variant on `Map`)
-- `fn add(ref self: t, value: T)` — `Vec`: append; `Set`: insert unless an equal element is present
-- `fn add(ref self: t, key: K, value: V)` — `Map`: insert, or replace the value of an existing key
-- `fn add_all(ref dst: t, ref src: t)` — add every element of `src` to `dst` (safe when `dst` and `src` alias)
+- `pub fn add(ref self: t, value: T)` — `Vec`: append; `Set`: insert unless an equal element is present
+- `pub fn add(ref self: t, key: K, value: V)` — `Map`: insert, or replace the value of an existing key
+- `pub fn add_all(ref dst: t, ref src: t)` — add every element of `src` to `dst` (safe when `dst` and `src` alias)
 
 ### Traversal (`Vec`, `Set`, `Map`)
-- `fn values(self: t): Arr(T)` — `Vec` and `Map`: mutable, non-owning view of their values, valid until the next change to length or backing storage
-- `fn key_at(self: t, index: ulng): K` — `Map`: copy of the key paired with `values().(index)` (traps when out of bounds)
-- `fn value_at(self: t, index: ulng): T` — `Set`: copy of the element at `index` (traps when out of bounds)
+- `pub fn values(self: t): Arr(T)` — `Vec` and `Map`: mutable, non-owning view of their values, valid until the next change to length or backing storage
+- `pub fn key_at(self: t, index: ulng): K` — `Map`: copy of the key paired with `values().(index)` (traps when out of bounds)
+- `pub fn value_at(self: t, index: ulng): T` — `Set`: copy of the element at `index` (traps when out of bounds)
 
 Traverse by index with `for i: ulng in 0..c.len()`. `Set` and `Map` keep elements in insertion order until a removal, which moves the last element into the removed position. Key access returns a shallow copy rather than a reference into the table. Any data a key borrows (such as the bytes of a `Str`) must stay alive and unchanged while the key is stored.
 
 ### Ordered / Removable-Next (`Vec`, later `Heap`, `Queue`)
-- `fn peek(self: t): ref T` — inspect the next element to be taken without removing it (traps when empty)
-- `fn take(ref self: t): T` — remove and return the next element (`Vec`: back, `Heap`: top, `Queue`: front; traps when empty)
+- `pub fn peek(self: t): ref T` — inspect the next element to be taken without removing it (traps when empty)
+- `pub fn take(ref self: t): T` — remove and return the next element (`Vec`: back, `Heap`: top, `Queue`: front; traps when empty)
 
 ### Indexed (`Arr`, `Vec`)
 - `@Index(ulng, T)` (`pub fn @index(self: t, index: ulng): ref T`) — bounds-checked element reference via `v.(i)` / `v.0` (traps when out of bounds)
-- `fn first(self: t): ref T` — first element reference (traps when empty)
-- `fn last(self: t): ref T` — last element reference (traps when empty)
-- `fn swap(self: t, a: ulng, b: ulng)` — swap two elements in place (traps when out of bounds)
-- `fn reverse(self: t)` — reverse elements in place
+- `pub fn first(self: t): ref T` — first element reference (traps when empty)
+- `pub fn last(self: t): ref T` — last element reference (traps when empty)
+- `pub fn swap(self: t, a: ulng, b: ulng)` — swap two elements in place (traps when out of bounds)
+- `pub fn reverse(self: t)` — reverse elements in place
 
 ### Positioned Mutation (`Vec`)
-- `fn insert(ref self: t, index: ulng, value: T)` — insert at `index`, shifting subsequent elements right (traps if `index > len`)
-- `fn remove(ref self: t, index: ulng): T` — remove at `index`, preserving order (traps if `index >= len`)
-- `fn swap_remove(ref self: t, index: ulng): T` — O(1) removal by swapping with the last element (traps if `index >= len`)
-- `fn truncate(ref self: t, new_len: ulng)` — shorten to `new_len` if smaller than current length
+- `pub fn insert(ref self: t, index: ulng, value: T)` — insert at `index`, shifting subsequent elements right (traps if `index > len`)
+- `pub fn remove(ref self: t, index: ulng): T` — remove at `index`, preserving order (traps if `index >= len`)
+- `pub fn swap_remove(ref self: t, index: ulng): T` — O(1) removal by swapping with the last element (traps if `index >= len`)
+- `pub fn truncate(ref self: t, new_len: ulng)` — shorten to `new_len` if smaller than current length
 
 ### Keyed / Membership (`Set`, `Map`)
-- `fn has(self: t, key: K): bln` — membership check
+- `pub fn has(self: t, key: K): bln` — membership check
 - `@Index(K, V)` (`pub fn @index(self: t, key: K): ref V`) — `Map` only: value reference via `m.(key)`, assignable for existing keys (traps if missing)
-- `fn remove(ref self: t, key: K): V` — remove the entry and return its value (`Set`: the stored element); traps if missing, like `Vec.remove` out of bounds
+- `pub fn remove(ref self: t, key: K): V` — remove the entry and return its value (`Set`: the stored element); traps if missing, like `Vec.remove` out of bounds
 
 > `get(...)` is reserved for non-trapping lookups once Brief adds sum types / error returns (`#!notFound` / `#none`). Until then, check `has` before `@index` or `remove`.
 
 ### Construction from contiguous data (`Arr`, `Vec`, `Set`)
-- `fn from(ref data: T, length: ulng): t` — `Arr` wraps the storage; `Vec` and `Set` copy it (`length == 0` gives the empty collection; traps on `null` with `length > 0`)
+- `pub fn from(ref data: T, length: ulng): t` — `Arr` wraps the storage; `Vec` and `Set` copy it (`length == 0` gives the empty collection; traps on `null` with `length > 0`)
 - `@Sequence(T)` — list literals: `let s: Set(int) = [1, 2, 2]`
 
 ### Non-Owning Views (`Arr`)
-- `fn empty(): t` — empty view (`t[null, 0]`)
-- `fn slice(self: t, start: ulng, end: ulng): t` — shared sub-view over `[start, end)`
-- `fn fill(self: t, value: T)` — assign `value` to every slot
-- `fn copy_from(dst: t, src: t)` — overlap-safe elementwise copy between equal-length views
+- `pub fn empty(): t` — empty view (`t[null, 0]`)
+- `pub fn slice(self: t, start: ulng, end: ulng): t` — shared sub-view over `[start, end)`
+- `pub fn fill(self: t, value: T)` — assign `value` to every slot
+- `pub fn copy_from(dst: t, src: t)` — overlap-safe elementwise copy between equal-length views
 
 ## Compiler Contracts
 

@@ -162,6 +162,30 @@ fn main(): int {
 }
 
 #[test]
+fn private_nested_template_and_public_reexport_alias() {
+    let error = check_err(
+        "
+mod M {
+    mod N(T: Any) { pub fn f(): int { 0 } }
+}
+fn main(): int { M.N(int).f() }
+",
+    );
+    assert!(error.contains("`M.N` is private"), "{error}");
+
+    compile(
+        "
+mod M {
+    mod N { pub fn f(): int { 42 } }
+    pub mod P = N
+}
+fn main(): int { M.P.f() }
+",
+    )
+    .unwrap();
+}
+
+#[test]
 fn rejects_misplaced_or_inconsistent_pub() {
     for (source, expected) in [
         (

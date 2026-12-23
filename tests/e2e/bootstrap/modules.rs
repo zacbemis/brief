@@ -96,6 +96,21 @@ mod Shared {
 "#,
             "fn main(): int { Shared.first() + Shared.second() }",
         ),
+        (
+            r#"
+mod M {
+    mod N { pub fn base(): int { 10 } }
+    pub mod P = N
+    pub mod Inner { pub fn left(): int { 12 } }
+}
+"#,
+            r#"
+mod M {
+    pub mod Inner { pub fn right(): int { 20 } }
+}
+"#,
+            "fn main(): int { M.P.base() + M.Inner.left() + M.Inner.right() }",
+        ),
     ] {
         fs::write(&a, first).expect("write first module fragment");
         fs::write(&b, second).expect("write second module fragment");
@@ -118,8 +133,13 @@ mod Shared {
         ("pub fn f() {}", root),
         ("pub extern fn abs(x: int): int", root),
         ("pub mod M {}", root),
+        ("mod A {}\npub mod B = A", root),
         ("pub type T[int]", root),
         ("type T[pub int]", root),
+        ("mod A {}\npub use A", "remove `pub`"),
+        ("pub pub fn f() {}", "duplicate `pub` modifier"),
+        ("type T[pub pub int]", "duplicate `pub` modifier on field"),
+        ("pub let x: int = 1", "after `pub`"),
         ("mod M { pub use M }", "remove `pub`"),
         ("mod M { pub pub fn f() {} }", "duplicate `pub` modifier"),
         ("mod M { pub }", "after `pub`"),
@@ -186,6 +206,12 @@ mod Shared {
             "mod M { fn secret(): int { 42 } }",
             "fn main(): int { M.secret() }",
             "private item `secret`",
+        ),
+        ("fn main(): int { 0 }", "pub", "after `pub`"),
+        (
+            "mod M { mod N(T: Any) { pub fn f(): int { 0 } } }",
+            "fn main(): int { M.N(int).f() }",
+            "private item `N`",
         ),
         (
             "mod M { mod Inner { pub fn value(): int { 42 } } }",

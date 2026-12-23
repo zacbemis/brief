@@ -7,18 +7,20 @@ mod Syntax {
     pub mod Parser {
         type Path [span: Diag.Span, last: Diag.Span]
 
-        fn private_declaration(ref cursor: Cursor, field: bln): bln {
+        fn parse_visibility(ref cursor: Cursor, field: bln): bln {
             if !cursor.lexer.matches(cursor.lookahead, "pub") { ret cursor.module_depth != 0 }
-            if cursor.module_depth == 0 {
-                cursor.error = Diag.error(cursor.lookahead.span.start, "`pub` has no effect at the top level; declare the item inside a module")
-                ret false
-            }
+            let pub_span: Diag.Span = cursor.lookahead.span
             advance(cursor)
             if cursor.lexer.matches(cursor.lookahead, "pub") {
                 cursor.error = Diag.error(cursor.lookahead.span.start,
                     if field { "duplicate `pub` modifier on field" } else { "duplicate `pub` modifier" })
             } else if !field && cursor.lexer.matches(cursor.lookahead, "use") {
                 cursor.error = Diag.error(cursor.lookahead.span.start, "`use` bindings are already local to their file; remove `pub`")
+            } else if !field && !cursor.lexer.matches(cursor.lookahead, "fn") && !cursor.lexer.matches(cursor.lookahead, "extern")
+                && !cursor.lexer.matches(cursor.lookahead, "type") && !cursor.lexer.matches(cursor.lookahead, "mod") {
+                cursor.error = Diag.error(cursor.lookahead.span.start, "expected `fn`, `extern`, `type`, or `mod` after `pub`")
+            } else if cursor.module_depth == 0 {
+                cursor.error = Diag.error(pub_span.start, "`pub` has no effect at the top level; declare the item inside a module")
             }
             false
         }
@@ -26,7 +28,7 @@ mod Syntax {
         fn items(ref cursor: Cursor, ref program: Ast.Program) {
             let any: bln = false
             for cursor.error.message.is_empty() && !at_eof(cursor) && (cursor.module_depth == 0 || cursor.lookahead.symbol != '}') {
-                let is_private: bln = private_declaration(cursor, false)
+                let is_private: bln = parse_visibility(cursor, false)
                 if !cursor.error.message.is_empty() { ret }
                 let external: bln = cursor.lexer.matches(cursor.lookahead, "extern")
                 if external || cursor.lexer.matches(cursor.lookahead, "fn") {
@@ -46,8 +48,6 @@ mod Syntax {
                         name = identifier(cursor, "expected `use` alias")
                     }
                     program.imports.add(Ast.Import[name, target.span, cursor.scope, false, false])
-                } else if cursor.module_depth != 0 && !is_private {
-                    cursor.error = Diag.error(cursor.lookahead.span.start, "expected `fn`, `extern`, `type`, or `mod` after `pub`")
                 } else {
                     cursor.error = Diag.error(cursor.lookahead.span.start,
                         if cursor.module_depth != 0 { "expected module item" } else if any { "expected end of file" } else { "expected `fn`" })

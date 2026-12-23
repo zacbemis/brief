@@ -17,7 +17,7 @@ mod Syntax {
             advance(cursor)
             expect(cursor, "[", "expected `[` after type name")
             for cursor.error.message.is_empty() && cursor.lookahead.symbol != ']' {
-                let field_private: bln = private_declaration(cursor, true)
+                let field_private: bln = parse_visibility(cursor, true)
                 if !cursor.error.message.is_empty() { break }
                 let is_const: bln = cursor.lexer.matches(cursor.lookahead, "const")
                 if is_const { advance(cursor) }

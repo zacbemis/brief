@@ -1265,9 +1265,16 @@ fn priv_is_reserved_not_a_modifier() {
         "mod priv {}",
         "mod M { priv fn f() {} }",
         "mod M { type T[priv int] }",
+        "type T[priv: int]",
+        "fn f(priv: int) {}",
         "fn f() { let priv: int = 1 }",
+        "fn f() { priv let x: int = 1 }",
     ] {
-        assert!(parse_source(source).is_err(), "{source}");
+        let err = parse_source(source).unwrap_err();
+        assert!(
+            err.contains("found `priv`"),
+            "source `{source}`: expected `found `priv``, got: {err}"
+        );
     }
 }
 
