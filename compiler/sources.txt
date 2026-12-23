@@ -52,11 +52,6 @@ ir/hash.brf
 ir/conditional.brf
 ir/loops.brf
 ir/dce.brf
-backend/qbe/emit.brf
-backend/qbe/functions.brf
-backend/qbe/main_args.brf
-backend/qbe/records.brf
-backend/qbe/conversions.brf
 backend/llvm/emit.brf
 backend/llvm/conversions.brf
 backend/llvm/records.brf

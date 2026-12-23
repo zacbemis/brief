@@ -6,7 +6,7 @@ use std.Vec
 use std.memory
 
 mod Cli {
-    type Options [inputs: Vec(ulng), output: Str, emit_qbe: bln, emit_llvm: bln, no_std: bln, small: bln, release: bln]
+    type Options [inputs: Vec(ulng), output: Str, emit_llvm: bln, no_std: bln, small: bln, release: bln]
     // `error` is '\0' when parsing succeeds: 'o' unknown option with
     // `argument`, 'm' missing `-o` path, 'u' missing inputs, 'c' conflicting
     // options with a diagnostic in `argument`.
@@ -15,7 +15,6 @@ mod Cli {
     fn parse(args: Arr(Str)): Result {
         let inputs: Vec(ulng) = Vec(ulng).new()
         let output: Str = ""
-        let emit_qbe: bln = false
         let emit_llvm: bln = false
         let no_std: bln = false
         let small: bln = false
@@ -34,14 +33,9 @@ mod Cli {
                 if argument == "-o" {
                     i += 1
                     if i >= args.len() {
-                        ret Result[Options[inputs, output, emit_qbe, emit_llvm, no_std, small, release], 'm', argument, false]
+                        ret Result[Options[inputs, output, emit_llvm, no_std, small, release], 'm', argument, false]
                     }
                     output = args.(i)
-                    i += 1
-                    cont
-                }
-                if argument == "--emit-qbe" {
-                    emit_qbe = true
                     i += 1
                     cont
                 }
@@ -66,27 +60,21 @@ mod Cli {
                     cont
                 }
                 if argument == "-h" || argument == "--help" {
-                    ret Result[Options[inputs, output, emit_qbe, emit_llvm, no_std, small, release], '\0', "", true]
+                    ret Result[Options[inputs, output, emit_llvm, no_std, small, release], '\0', "", true]
                 }
                 if argument.len() > 1 && argument.byte_at(0) == 45 {
-                    ret Result[Options[inputs, output, emit_qbe, emit_llvm, no_std, small, release], 'o', argument, false]
+                    ret Result[Options[inputs, output, emit_llvm, no_std, small, release], 'o', argument, false]
                 }
             }
             inputs.add(i)
             i += 1
         }
-        let options: Options = Options[inputs, output, emit_qbe, emit_llvm, no_std, small, release]
-        if emit_qbe && emit_llvm {
-            ret Result[options, 'c', "conflicting options `--emit-qbe` and `--emit-llvm`", false]
-        }
+        let options: Options = Options[inputs, output, emit_llvm, no_std, small, release]
         if release && small {
             ret Result[options, 'c', "conflicting options `--release` and `--small`", false]
         }
-        if emit_qbe && release {
-            ret Result[options, 'c', "conflicting options `--emit-qbe` and `--release`", false]
-        }
-        if emit_qbe && small {
-            ret Result[options, 'c', "conflicting options `--emit-qbe` and `--small`", false]
+        if emit_llvm && release {
+            ret Result[options, 'c', "conflicting options `--emit-llvm` and `--release`", false]
         }
         if inputs.is_empty() {
             ret Result[options, 'u', "", false]
@@ -95,15 +83,18 @@ mod Cli {
     }
 
     fn usage(to_stderr: bln) {
-        if to_stderr {
-            IO.eprintln("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--emit-llvm] [--no-std] [--small] [--release]")
-        } else {
-            IO.println("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--emit-llvm] [--no-std] [--small] [--release]")
-        }
+        let text: Str = "usage: brief [build] <input.brf>... [-o <output>] [--emit-llvm] [--no-std] [--small] [--release]"
+        if to_stderr { IO.eprintln(text) } else { IO.println(text) }
     }
 
     pub fn run(args: Arr(Str)): int {
         let parsed: Result = parse(args)
+        let status: int = execute(args, parsed)
+        parsed.options.inputs.free()
+        status
+    }
+
+    fn execute(args: Arr(Str), parsed: Result): int {
         if parsed.help {
             usage(false)
             ret 0
@@ -137,17 +128,13 @@ mod Cli {
             }
         }
 
-        let llvm_lang: bln = parsed.options.emit_llvm || parsed.options.release || parsed.options.small
-        let emit: bln = parsed.options.emit_qbe || parsed.options.emit_llvm
+        let emit: bln = parsed.options.emit_llvm
         let output: Str = if emit { parsed.options.output }
             else if !parsed.options.output.is_empty() { parsed.options.output }
             else { Driver.default_output(args, parsed.options.inputs) }
-        // Emit modes write to the requested file or stdout; linked builds use
-        // unique temp IL files that the selected backend consumes and we unlink.
         let il: Str = output
         if !emit {
-            let suffix: Str = if llvm_lang { ".ll" } else { ".ssa" }
-            let temp: Driver.TempResult = Driver.temp_file(output, suffix)
+            let temp: Driver.TempResult = Driver.temp_file(output, ".ll")
             if !temp.error.is_empty() {
                 IO.eprintln(temp.error)
                 memory.free(temp.error.data)
@@ -162,57 +149,27 @@ mod Cli {
                 IO.eprintln(failure)
                 memory.free(failure.data)
                 files.free()
-                if !emit { Driver.remove(il) }
+                if !emit { Driver.remove_temp(il) }
                 ret 1
             }
         }
-        let result: Compiler.Result = if llvm_lang {
-            Compiler.compile_to_llvm(files, parsed.options.no_std, args.0, first, parsed.options.small)
-        } else {
-            Compiler.compile_to_qbe(files, parsed.options.no_std, args.0, first)
-        }
+        let result: Compiler.Result = Compiler.compile(files, parsed.options.no_std, args.0, first, parsed.options.small)
         C.fflush(null)
         if !result.error.message.is_empty() {
             Diag.report(files, result.types, result.error)
-            result.types.free()
-            files.free()
-            if !emit { Driver.remove(il) }
-            ret 1
+        } else if !result.emitted {
+            IO.eprintln("error: could not write LLVM output")
         }
-        result.types.free()
+        Compiler.free(result)
         files.free()
         if !result.emitted {
-            if llvm_lang {
-                IO.eprintln("error: could not write LLVM output")
-            } else {
-                IO.eprintln("error: could not write QBE output")
-            }
-            if !emit { Driver.remove(il) }
+            if !emit { Driver.remove_temp(il) }
             ret 1
         }
         if emit { ret 0 }
 
-        if llvm_lang {
-            let failure: Str = Driver.link_llvm(output, il, parsed.options.small)
-            Driver.remove(il)
-            if !failure.is_empty() {
-                IO.eprintln(failure)
-                ret 1
-            }
-            ret 0
-        }
-
-        let assembly_temp: Driver.TempResult = Driver.temp_file(output, ".s")
-        if !assembly_temp.error.is_empty() {
-            Driver.remove(il)
-            IO.eprintln(assembly_temp.error)
-            memory.free(assembly_temp.error.data)
-            ret 1
-        }
-        let assembly: Str = assembly_temp.path
-        let failure: Str = Driver.link(output, il, assembly)
-        Driver.remove(il)
-        Driver.remove(assembly)
+        let failure: Str = Driver.link_llvm(output, il, parsed.options.release, parsed.options.small)
+        Driver.remove_temp(il)
         if !failure.is_empty() {
             IO.eprintln(failure)
             ret 1

@@ -1,45 +1,42 @@
 use std.Arr
 use std.Str
 use Backend.Llvm
-use Backend.Qbe
+use std.memory
 use Syntax.Ast
 use Syntax.Parser
 
 mod Compiler {
-    pub type Result [error: Diag.Error, emitted: bln, types: Types.Table]
+    pub type Result [error: Diag.Error, emitted: bln, types: Types.Table, owned_message: bln]
 
-    pub fn compile_to_qbe(ref files: Source.Files, no_std: bln, argv0: Str, first_input: Str): Result {
-        compile(files, no_std, argv0, first_input, 'q', false)
+    pub fn free(ref result: Result) {
+        result.types.free()
+        if result.owned_message { memory.free(result.error.message.data) }
     }
 
-    pub fn compile_to_llvm(ref files: Source.Files, no_std: bln, argv0: Str, first_input: Str, small: bln): Result {
-        compile(files, no_std, argv0, first_input, 'l', small)
-    }
-
-    fn compile(ref files: Source.Files, no_std: bln, argv0: Str, first_input: Str, backend: chr, small: bln): Result {
+    pub fn compile(ref files: Source.Files, no_std: bln, argv0: Str, first_input: Str, small: bln): Result {
         let source: Arr(byt) = files.bytes.values()
         let parsed: Parser.Result = Parser.parse(source, files.inputs)
         if !parsed.error.message.is_empty() {
             Ast.free(parsed.program)
-            ret Result[parsed.error, false, Types.Table.new()]
+            ret Result[parsed.error, false, Types.Table.new(), false]
         }
         if !no_std {
-            let missing: Str = StdSources.add(parsed.program, files, argv0, first_input)
-            if !missing.is_empty() {
+            let loaded: StdSources.Result = StdSources.add(parsed.program, files, argv0, first_input)
+            if !loaded.error.message.is_empty() {
                 Ast.free(parsed.program)
-                ret Result[Diag.error(0, missing), false, Types.Table.new()]
+                ret Result[loaded.error, false, Types.Table.new(), loaded.owned_message]
             }
         }
         let checked: Sema.Result = Sema.check(files.bytes.values(), parsed.program)
         Ast.free(parsed.program)
         if !checked.error.message.is_empty() {
             Sema.free(checked.program)
-            ret Result[checked.error, false, checked.program.types]
+            ret Result[checked.error, false, checked.program.types, false]
         }
         let program: Ir.Program = Ir.lower(checked.program)
         Sema.free(checked.program)
-        let emitted: bln = if backend == 'l' { Llvm.emit(program, small) } else { Qbe.emit(program) }
+        let emitted: bln = Llvm.emit(program, small)
         Ir.free(program)
-        Result[Diag.none(), emitted, checked.program.types]
+        Result[Diag.none(), emitted, checked.program.types, false]
     }
 }

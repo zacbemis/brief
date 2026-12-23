@@ -75,42 +75,28 @@ mod Driver {
         ""
     }
 
-    // Assemble and link the emitted QBE IL the same way stage 0's driver does,
-    // with temp files instead of pipes. Returns "" on success.
-    pub fn link(output: Str, il: Str, assembly: Str): Str {
-        let qbe: Str = env("QBE")
-        if qbe.is_empty() { qbe = "qbe" }
-        if Process.run([qbe, il, "-o", assembly]) != 0 {
-            ret "failed to run QBE; set `QBE` to a qbe executable"
-        }
-        let cc: Str = env("CC")
-        if cc.is_empty() { cc = "cc" }
-        let status: int = Process.run([cc, assembly, "-o", output])
-        if status != 0 {
-            ret "failed to run the C compiler; install `cc` or set `CC`"
-        }
-        ""
-    }
-
     // Compile LLVM IR directly with Clang. Release optimizes for speed;
     // small optimizes for code size; both strip and use compact ELF layout.
-    pub fn link_llvm(output: Str, il: Str, small: bln): Str {
+    pub fn link_llvm(output: Str, il: Str, release: bln, small: bln): Str {
         let clang: Str = env("CLANG")
         if clang.is_empty() { clang = "clang" }
         let opt: Str = if small { "-Oz" } else { "-O2" }
-        let status: int = Process.run([clang, opt, "-Wno-override-module", il, "-o", output, "-s",
-            "-Wl,--gc-sections,-z,noseparate-code,--build-id=none"])
+        let status: int = if release || small {
+            Process.run([clang, opt, "-Wno-override-module", il, "-o", output, "-s",
+                "-Wl,--gc-sections,-z,noseparate-code,--build-id=none"])
+        } else {
+            Process.run([clang, "-O0", "-Wno-override-module", il, "-o", output])
+        }
         if status != 0 {
             ret "failed to run the C compiler (clang); install `clang` or set `CLANG`"
         }
         ""
     }
 
-    pub fn remove(path: Str) {
-        ref c_path: byt = CString.alloc(path)
-        if c_path.adr == null { ret }
-        C.unlink(c_path)
-        memory.free(c_path)
+    pub fn remove_temp(path: Str) {
+        // mkstemps leaves the path NUL-terminated.
+        C.unlink(path.data)
+        memory.free(path.data)
     }
 
     fn concat(a: Str, b: Str): Str {
