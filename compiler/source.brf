@@ -11,7 +11,7 @@ use std.memory
 mod Source {
     extern fn realpath(ref path: byt, ref resolved: byt): ref byt
 
-    pub type Input [path: Str, key: Str, owned_key: bln, start: ulng, end: ulng]
+    pub type Input [path: Str, owned_path: bln, key: Str, owned_key: bln, start: ulng, end: ulng]
     pub type Files [bytes: Vec(byt), inputs: Vec(Input)]
 
     pub fn new(): Files { Files[Vec(byt).new(), Vec(Input).new()] }
@@ -109,6 +109,15 @@ mod Source {
     }
 
     pub fn read(ref files: Files, path: Str): Str {
+        read_input(files, path, false)
+    }
+
+    // Ownership transfers only when the input is appended successfully.
+    pub fn read_owned(ref files: Files, path: Str): Str {
+        read_input(files, path, true)
+    }
+
+    fn read_input(ref files: Files, path: Str, owned_path: bln): Str {
         let file: File = File.open(path, "rb")
         if !file.is_open() {
             // `File.open` short-circuits empty paths without touching errno;
@@ -152,7 +161,7 @@ mod Source {
         let start: ulng = files.bytes.len()
         files.bytes.add_all(bytes)
         bytes.free()
-        files.inputs.add(Input[path, key, owned, start, files.bytes.len()])
+        files.inputs.add(Input[path, owned_path, key, owned, start, files.bytes.len()])
         // Leave each EOF a unique address, even for empty inputs. The lexer
         // stops at the file's end; this gap is not part of any input.
         files.bytes.add(0)
@@ -173,6 +182,7 @@ mod Source {
         for i: ulng in 0..files.inputs.len() {
             let input: Input = files.inputs.(i)
             if input.owned_key { memory.free(input.key.data) }
+            if input.owned_path { memory.free(input.path.data) }
         }
         files.inputs.free()
         files.bytes.free()

@@ -9,63 +9,61 @@ use Syntax.Ast
 use Syntax.Lexer
 
 mod StdSources {
+    extern fn readlink(ref path: byt, ref buf: byt, size: ulng): lng
+
     // The std directory is found relative to the executable or the first
     // input, so a repo-local build works without configuration. `BRIEF_STD`
     // overrides those guesses.
     type Root [value: Str, owned: bln]
     type Entry [a: Str, b: Str, c: Str, file: Str]
+    type Selection [defined: bln, selected: bln]
+    pub type Result [error: Diag.Error, owned_message: bln]
 
     // The program is passed by reference: appending files grows its vectors,
     // and the caller must observe the reallocated buffers.
-    pub fn add(ref program: Ast.Program, ref files: Source.Files, argv0: Str, first: Str): Str {
-        let root: Root = find_root(files, argv0, first)
-        let needed: Vec(bln) = Vec(bln).with_capacity(count())
-        let loaded: Vec(bln) = Vec(bln).with_capacity(count())
-        for 0..count() {
-            needed.add(false)
-            loaded.add(false)
+    pub fn add(ref program: Ast.Program, ref files: Source.Files, argv0: Str, first: Str): Result {
+        let root: Root = find_root(argv0, first)
+        let source: Arr(byt) = files.bytes.values()
+        let needed: Vec(Selection) = Vec(Selection).with_capacity(count())
+        for i: ulng in 0..count() {
+            needed.add(Selection[already_defined(program, source, entry(i)), false])
         }
-        let next: ulng = 0
-        let error: Str = ""
-        for error.is_empty() {
-            let source: Arr(byt) = files.bytes.values()
-            next = scan(needed, program, source, next)
-            let progress: bln = false
-            for i: ulng in 0..count() {
-                if !needed.(i) || loaded.(i) { cont }
-                if already_defined(program, files.bytes.values(), entry(i)) {
-                    loaded.(i) = true
-                    progress = true
-                    cont
-                }
-                let path: Str = join(root.value, entry(i).file)
-                let failure: Str = Source.read(files, path)
-                if !failure.is_empty() && entry(i).file == "sys/errno_linux.brf" {
-                    memory.free(path.data)
-                    path = join(root.value, "sys/errno_bsd.brf")
-                    failure = Source.read(files, path)
-                }
-                if !failure.is_empty() {
-                    error = concat("could not read standard library source ", path)
-                } else {
-                    let input: Source.Input = files.inputs.(files.inputs.len() - 1)
-                    let parsed: Diag.Error = Syntax.Parser.append(program, files.bytes.values(), input, files.inputs.len() - 1)
-                    if !parsed.message.is_empty() {
-                        error = concat("invalid standard library source ", path)
-                    } else {
-                        loaded.(i) = true
-                        progress = true
-                    }
-                }
+        for i: ulng in 0..program.imports.len() {
+            let path: Diag.Span = program.imports.(i).path
+            let lexer: Lexer = Lexer.start(source.slice(0, path.end), path.start)
+            let first_token: Lexer.Token = lexer.next()
+            if lexer.matches(first_token, "std") { scan_path(needed, lexer, true) }
+        }
+        for i: ulng in 0..files.inputs.len() {
+            scan(needed, source, files.inputs.(i))
+        }
+        let result: Result = Result[Diag.none(), false]
+        for i: ulng in 0..count() {
+            // Earlier entries may have loaded this module from a shared file.
+            if !needed.(i).selected || already_defined(program, files.bytes.values(), entry(i)) { cont }
+            let path: Str = join(root.value, entry(i).file)
+            let failure: Str = Source.read_owned(files, path)
+            if !failure.is_empty() && entry(i).file == "sys/errno_linux.brf" {
+                memory.free(failure.data)
                 memory.free(path.data)
-                if !error.is_empty() { break }
+                path = join(root.value, "sys/errno_bsd.brf")
+                failure = Source.read_owned(files, path)
             }
-            if !error.is_empty() || (!progress && next == program.imports.len()) { break }
+            if !failure.is_empty() {
+                memory.free(path.data)
+                result = Result[Diag.error(0, failure), true]
+                break
+            }
+            let index: ulng = files.inputs.len() - 1
+            let parsed: Diag.Error = Syntax.Parser.append(program, files.bytes.values(), files.inputs.(index), index)
+            if !parsed.message.is_empty() {
+                result = Result[parsed, false]
+                break
+            }
         }
         if root.owned { memory.free(root.value.data) }
         needed.free()
-        loaded.free()
-        error
+        result
     }
 
     // Entries follow stage 0's embedded table. A path matches when either the
@@ -102,48 +100,69 @@ mod StdSources {
         Entry["std", "Dbl", "", "num.brf"]
     }
 
-    fn scan(ref needed: Vec(bln), program: Ast.Program, source: Arr(byt), from: ulng): ulng {
-        for i: ulng in from..program.imports.len() {
-            let span: Diag.Span = program.imports.(i).path
-            let lexer: Lexer = Lexer.start(source.slice(0, span.end), span.start)
+    fn scan(ref needed: Vec(Selection), source: Arr(byt), input: Source.Input) {
+        let lexer: Lexer = Lexer.start(source.slice(0, input.end), input.start)
+        let after_dot: bln = false
+        for {
             let first: Lexer.Token = lexer.next()
-            if !lexer.is_ident(first) { cont }
-            let s0: Str = lexer.text(first)
-            if s0 != "std" { cont }
-            let s1: Str = ""
-            let s2: Str = ""
-            let segments: ulng = 1
-            let look: Lexer.Token = lexer.next()
-            for segments < 3 && lexer.matches(look, ".") {
-                let segment: Lexer.Token = lexer.next()
-                if !lexer.is_ident(segment) { break }
-                if segments == 1 { s1 = lexer.text(segment) }
-                else { s2 = lexer.text(segment) }
-                segments += 1
-                look = lexer.next()
-            }
-            for e: ulng in 0..count() {
-                if matches(needed, e, segments, s0, s1, s2) { needed.(e) = true }
-            }
+            if first.span.start == input.end { break }
+            if !after_dot && lexer.matches(first, "std") { scan_path(needed, lexer, false) }
+            after_dot = lexer.matches(first, ".")
         }
-        program.imports.len()
     }
 
-    fn matches(needed: Vec(bln), e: ulng, segments: ulng, s0: Str, s1: Str, s2: Str): bln {
-        let data: Entry = entry(e)
-        let entry_len: ulng = if data.c.is_empty() { 2 } else { 3 }
-        // The entry path is a prefix of the scanned path.
-        if entry_len <= segments {
-            if data.a != s0 { ret false }
-            if data.b != s1 { ret false }
-            if entry_len == 3 && data.c != s2 { ret false }
-            ret true
+    // Only parsed imports and module aliases can request the entire std root.
+    fn scan_path(ref needed: Vec(Selection), probe: Lexer, allow_root: bln) {
+        let name: Str = ""
+        let child: Str = ""
+        for i: ulng in 0..2 {
+            let dot: Lexer.Token = probe.next()
+            if !probe.matches(dot, ".") { break }
+            let segment: Lexer.Token = probe.next()
+            if !probe.is_ident(segment) { break }
+            if i == 0 { name = probe.text(segment) }
+            else { child = probe.text(segment) }
         }
-        // The scanned path is a prefix of the entry path.
-        if segments >= 1 && data.a != s0 { ret false }
-        if segments >= 2 && data.b != s1 { ret false }
-        if segments >= 3 && data.c != s2 { ret false }
-        true
+        if name.is_empty() && !allow_root { ret }
+        for i: ulng in 0..count() {
+            let data: Entry = entry(i)
+            if !name.is_empty() && data.b != name { cont }
+            if !child.is_empty() && !data.c.is_empty() && data.c != child { cont }
+            require(needed, i)
+        }
+    }
+
+    // Mark before descending: hash and numeric modules share source files.
+    fn require(ref needed: Vec(Selection), i: ulng) {
+        if needed.(i).defined || needed.(i).selected { ret }
+        needed.(i).selected = true
+        let data: Entry = entry(i)
+        if data.b == "Vec" || data.b == "Arena" {
+            require(needed, 1) // Arr
+            require(needed, 0) // memory
+        } else if data.file == "collections/hash.brf" {
+            require(needed, 2) // Vec
+            require(needed, 3) // HashTable
+        } else if data.c == "CString" {
+            require(needed, 7) // Str
+            require(needed, 0)
+        } else if data.b == "IO" {
+            require(needed, 7)
+            require(needed, 8) // LibC
+            require(needed, 10) // Errno
+        } else if data.b == "File" || data.b == "Process" {
+            require(needed, 1)
+            require(needed, 8)
+            require(needed, 9) // CString
+            if data.b == "File" { require(needed, 2) }
+            else { require(needed, 10) }
+        } else if data.file == "num.brf" {
+            require(needed, 14) // num
+            require(needed, 1)
+            require(needed, 7)
+            require(needed, 0)
+            require(needed, 8)
+        }
     }
 
     // A user-supplied std file defines the module; don't read it again.
@@ -152,34 +171,36 @@ mod StdSources {
     fn already_defined(program: Ast.Program, source: Arr(byt), data: Entry): bln {
         for i: ulng in 0..program.modules.len() {
             let node: Ast.Module = program.modules.(i)
-            if node.parent == Ast.absent() { cont }
-            let parent: Ast.Module = program.modules.(node.parent)
-            if parent.parent == Ast.absent() { cont }
-            let grand: Ast.Module = program.modules.(parent.parent)
-            if grand.parent == Ast.absent() {
-                // grand is the file root, so parent is `std` and node is `std.X`.
-                if data.c.is_empty() && data.a == spelling(source, parent.name) && data.b == spelling(source, node.name) { ret true }
-            } else {
-                let root: Ast.Module = program.modules.(grand.parent)
-                if root.parent == Ast.absent() && !data.c.is_empty()
-                    && data.a == spelling(source, grand.name) && data.b == spelling(source, parent.name)
-                    && data.c == spelling(source, node.name) {
-                    ret true
-                }
-            }
+            if defines(program, source, data, node.parent, node.name) { ret true }
+        }
+        for i: ulng in 0..program.imports.len() {
+            let binding: Ast.Import = program.imports.(i)
+            if binding.is_alias && defines(program, source, data, binding.scope, binding.name) { ret true }
         }
         false
+    }
+
+    fn defines(program: Ast.Program, source: Arr(byt), data: Entry, scope: ulng, name: Diag.Span): bln {
+        if scope == Ast.absent() { ret false }
+        let parent: Ast.Module = program.modules.(scope)
+        if !data.c.is_empty() {
+            if parent.parent == Ast.absent() || spelling(source, name) != data.c { ret false }
+            name = parent.name
+            parent = program.modules.(parent.parent)
+        }
+        parent.parent != Ast.absent() && program.modules.(parent.parent).parent == Ast.absent()
+            && spelling(source, parent.name) == data.a && spelling(source, name) == data.b
     }
 
     fn spelling(source: Arr(byt), span: Diag.Span): Str {
         Str.from(source.data.adr + span.start, span.end - span.start)
     }
 
-    fn find_root(ref files: Source.Files, argv0: Str, first: Str): Root {
+    fn find_root(argv0: Str, first: Str): Root {
         let from_env: Str = env_root()
         if !from_env.is_empty() { ret Root[from_env, false] }
         let candidates: Vec(Str) = Vec(Str).new()
-        candidates.add(directory_root(argv0))
+        candidates.add(executable_root(argv0))
         candidates.add(directory_root(first))
         candidates.add(alloc_string("std"))
         for i: ulng in 0..candidates.len() {
@@ -190,15 +211,28 @@ mod StdSources {
             memory.free(probe.data)
             if present {
                 for j: ulng in 0..candidates.len() {
-                    if j != i { memory.free(candidates.(j).data) }
+                    if j != i && !candidates.(j).is_empty() { memory.free(candidates.(j).data) }
                 }
                 candidates.free()
                 ret Root[candidate, true]
             }
         }
-        for i: ulng in 0..candidates.len() { memory.free(candidates.(i).data) }
+        for i: ulng in 0..candidates.len() {
+            if !candidates.(i).is_empty() { memory.free(candidates.(i).data) }
+        }
         candidates.free()
         Root[alloc_string("std"), true]
+    }
+
+    fn executable_root(argv0: Str): Str {
+        ref path: byt = CString.alloc("/proc/self/exe")
+        if path.adr == null { ret directory_root(argv0) }
+        ref buf: byt = @stack(byt, 4096)
+        let length: lng = readlink(path, buf, 4096)
+        memory.free(path)
+        // readlink does not terminate the result and may truncate it.
+        if length <= 0 || length == 4096 { ret directory_root(argv0) }
+        directory_root(Str.from(buf, @convert(ulng, length)))
     }
 
     fn env_root(): Str {
@@ -259,17 +293,4 @@ mod StdSources {
         Str.from(data, value.len())
     }
 
-    fn concat(a: Str, b: Str): Str {
-        let total: ulng = a.len() + b.len()
-        ref data: byt = memory.alloc(total)
-        for i: ulng in 0..a.len() {
-            ref byte: byt = data.adr + i
-            byte = a.byte_at(i)
-        }
-        for i: ulng in 0..b.len() {
-            ref byte: byt = data.adr + a.len() + i
-            byte = b.byte_at(i)
-        }
-        Str.from(data, total)
-    }
 }
