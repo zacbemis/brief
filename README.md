@@ -1,20 +1,17 @@
 # Brief
 
-Brief is a compiled programming language. Its stage-0 compiler is written in Rust with no crate dependencies. The `brief` binary bundles [QBE](https://c9x.me/compile/) and the standard library, so compiling programs only requires a system C compiler (`cc`). The stage-1 compiler also has an LLVM backend used by `--release`, `--small`, and `--emit-llvm`; linked `--release`/`--small` builds require Clang (`$CLANG` or `clang` from `PATH`).
+Brief is a compiled programming language. Its self-hosted compiler emits LLVM IR and uses Clang to build executables.
 
 ## Setup
 
-Install `brief` into your `PATH` (requires Rust and `cc`):
+`bootstrap/brief.ll.gz` is currently a Linux LLVM IR seed. Building requires Make, gzip, and Clang. Set `CLANG` to a single executable name or path, not a command with arguments.
 
 ```sh
-cargo install --locked --path bootstrap
+make
+export PATH="$PWD/build:$PATH"
 ```
 
-Or build a standalone binary to copy/share (`build/release/brief`):
-
-```sh
-make release
-```
+`make release` builds an optimized `build/brief`. If you move the compiler, set `BRIEF_STD` to the absolute path of the `std/` directory.
 
 ## Usage
 
@@ -25,17 +22,17 @@ brief examples/tic_tac_toe.brf -o tic_tac_toe
 ./tic_tac_toe
 ```
 
-Emit QBE IL instead of linking an executable:
+Emit LLVM IR instead of linking an executable:
 
 ```sh
-brief examples/base.brf --emit-qbe
+brief examples/base.brf --emit-llvm
 ```
 
 ```text
-usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std] [--release]
+usage: brief [build] <input.brf>... [-o <output>] [--emit-llvm] [--no-std] [--small] [--release]
 ```
 
-Stage 0 `brief` is QBE-only: by default it builds an unstripped executable with QBE (`$QBE` or `qbe` from `PATH`) and the C compiler (`$CC` or `cc`), and `--release` keeps QBE while stripping and passing compact-layout linker flags to `cc`. Stage 1 (`build/brief-stage1`) adds LLVM output and `--small`; see [Bootstrap](#bootstrap) below.
+Clang (`$CLANG` or `clang`) defaults to `-O0`. Use `--release` for `-O2` or `--small` for `-Oz`; both strip the executable and use compact ELF linker flags. `--emit-llvm` writes to stdout or `-o` without linking. It supports `--small` to add `minsize optsize` function attributes. `--release` conflicts with both `--small` and `--emit-llvm`.
 
 ## Example
 
@@ -129,16 +126,15 @@ negative and most positive finite values.
 
 ### Bitwise operators
 
-Both compiler stages support `~`, `&`, `^`, `|`, `<<`, `>>`, and their binary
+Brief supports `~`, `&`, `^`, `|`, `<<`, `>>`, and their binary
 compound assignments. They follow C precedence, but do not promote narrow
 integers. `&`, `^`, and `|` require matching integer types. A shift accepts any
 integer count and keeps the left operand's type. Left shifts discard high bits;
 right shifts sign-extend signed integers and zero-fill unsigned integers.
 Negative counts and counts at least the left operand's bit width trap.
 
-In stage 0, `&` still joins contract bounds in declarations such as `@Eq & @Hash`.
-[`examples/bitwise.brf`](examples/bitwise.brf) exits with status `42` under both
-compilers.
+`&` also joins contract bounds in declarations such as `@Eq & @Hash`.
+[`examples/bitwise.brf`](examples/bitwise.brf) exits with status `42`.
 
 ### Hashing
 
@@ -201,7 +197,7 @@ Generic function bodies are type-checked when specialized.
 
 ## Standard library
 
-`std` modules are embedded in `brief` and loaded automatically when referenced (`--no-std` disables auto-loading):
+`std` modules are loaded from disk automatically when referenced (`--no-std` disables auto-loading):
 
 - `std.Str` — borrowed UTF-8 string view
 - `std.Arr(T)` / `std.Vec(T)` — fixed-length views and heap-allocated growable arrays
@@ -215,10 +211,13 @@ Generic function bodies are type-checked when specialized.
 
 ## Bootstrap
 
-The [Rust bootstrap compiler](bootstrap/) is stage 0. It builds the
-[compiler written in Brief](compiler/), which is stage 1. Stage 1 rebuilds
-itself with `make stage2`, and `make bootstrap-test` checks that the resulting
-stage-2 compiler produces the same results on the shared examples. Stage 1 currently
+`make seed` compiles [the compressed LLVM IR seed](bootstrap/brief.ll.gz)
+into `build/brief-seed`. `make` uses it to compile the [Brief sources](compiler/)
+into `build/brief` (stage 1). `make stage2` rebuilds the compiler using stage 1
+and checks that both stages emit byte-identical LLVM IR for the compiler.
+`make update-seed` runs that check before regenerating the seed with `gzip -n -9`.
+
+Stage 1
 compiles multiple `.brf` inputs as one program. `main` either takes no
 parameters or a single `args: Arr(Str)` parameter; in the latter case the
 compiler emits the C entry wrapper that builds the argument array. Functions can be called before their definition, including
@@ -286,8 +285,8 @@ function's stack frame and returns `null` for a zero count.
 
 Stage 1 also supports `@min` and `@max` for numeric types, `@size` and `@align`
 for scalar, record, unit, and `ref` types and unevaluated expressions, `@hash`
-for integers, `bln`, and `chr`, and `@trap()` to halt execution. It emits QBE
-IL with `--emit-qbe` or LLVM IR with `--emit-llvm`. `extern fn` calls a C symbol by its unmangled name; parameters
+for integers, `bln`, and `chr`, and `@trap()` to halt execution.
+`extern fn` calls a C symbol by its unmangled name; parameters
 and returns can be scalars or references, and a return may be `[]` (C `void`).
 Pass records by reference at the C boundary. Declarations in different modules
 that link to the same C symbol must have matching signatures.
@@ -301,50 +300,10 @@ assigned through, or borrowed. Modules can also declare `@StrLiteral` and
 Identical string literals share one static buffer.
 
 Stage 1 loads the standard library from `$BRIEF_STD` when set, otherwise from
-`std` next to the executable or the first input, and finally from `std` in the
-working directory; `--no-std` disables that. Stage 1 supports both backends:
-its default dev build uses the QBE backend and `$QBE`/`qbe` plus `$CC`/`cc`
-(unstripped, like stage 0), while `--release`, `--small`, and `--emit-llvm` use
-the LLVM backend. Stage 0 (`bootstrap/src/`) remains QBE-only.
+`../std` relative to the executable directory or the first input directory,
+and finally from `std` in the working directory.
 
-Stage 1 (`build/brief-stage1`) command line:
-
-```text
-usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--emit-llvm] [--no-std] [--small] [--release]
-```
-
-- Default dev builds emit QBE IL, assemble/link with `$QBE`/`qbe` and `$CC`/`cc`, and stay unstripped.
-- `--emit-qbe` writes QBE IL to stdout (or the `-o` path) without linking. It cannot be combined with `--emit-llvm`, `--release`, or `--small`.
-- `--emit-llvm` writes LLVM IR to stdout (or the `-o` path) without linking. `--emit-llvm --small` adds `minsize optsize` to every defined function; `--emit-llvm --release` emits the same IR without `minsize optsize` (`--release` only affects linked builds). `--emit-llvm` cannot be combined with `--emit-qbe`.
-- `--release` and `--small` are mutually exclusive. Both emit LLVM IR and invoke Clang (`$CLANG` or `clang`) exactly once with `-O2` or `-Oz`, `-Wno-override-module`, `-s`, and (on Linux/ELF) compact-layout linker flags (`-z noseparate-code`, `--build-id=none`, `--gc-sections`). `--small` also adds `minsize optsize` function attributes to the LLVM IR.
-
-```sh
-make stage1
-build/brief-stage1 --emit-qbe examples/bootstrap.brf
-build/brief-stage1 --emit-llvm examples/bootstrap.brf
-build/brief-stage1 --emit-llvm --small examples/bootstrap.brf
-build/brief-stage1 --emit-llvm --release examples/bootstrap.brf
-build/brief-stage1 examples/bootstrap.brf
-build/brief-stage1 --release examples/bootstrap.brf -o bootstrap-release
-build/brief-stage1 --small examples/bootstrap.brf -o bootstrap-small
-```
-
-[`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
-must return `42` under both compilers. To compare their generated QBE IL:
-
-```sh
-make stage1
-build/debug/brief examples/bootstrap.brf --emit-qbe
-build/brief-stage1 --emit-qbe examples/bootstrap.brf
-# With multiple inputs: build/brief-stage1 --emit-qbe main.brf helpers.brf
-```
-
-The IL need not be identical. `make bootstrap-test` assembles and runs both
-outputs and compares their results (requires `clang` and `size` for the stage-1
-LLVM tests; no separate QBE install is needed). It also keeps `examples/add.brf`
-as the original smoke test (exit status `2`).
-
-Stage 1 follows the same pipeline as `bootstrap/src/`:
+## Development
 
 ```text
 compiler/
@@ -355,26 +314,10 @@ compiler/
 ├── syntax/           lexer, AST, and parser
 ├── sema/             validation and typed program
 ├── ir/               lowering to a backend-independent program
-├── backend/qbe/      QBE IL emission
 ├── backend/llvm/     LLVM IR emission
-└── sources.txt       ordered source list shared by the build and tests
+└── sources.txt       ordered compiler source list
 ```
 
-Add new stage-1 source files to `compiler/sources.txt` as the compiler grows.
-
-## Development
-
-- [`bootstrap/`](bootstrap/) — Rust compiler, Cargo manifest, and benchmarks
-- [`compiler/`](compiler/) — compiler written in Brief
-- [`std/`](std/) and [`vendor/qbe/`](vendor/qbe/) — shared standard library and backend
-- [`tests/`](tests/) and [`examples/`](examples/) — compiler tests and example programs
-- `build/` — gitignored build artifacts
-
-```sh
-make stage0  # build/debug/brief
-make check   # fmt, check, and clippy
-make test    # frontend, codegen, and end-to-end tests (requires clang and size)
-make bench   # compiler pipeline benchmarks
-```
-
-For Cargo options directly, pass `--manifest-path bootstrap/Cargo.toml`.
+Add new compiler sources to `compiler/sources.txt`. Run `make stage2` to
+check self-hosting. For a smoke test, compile and run
+[`examples/bootstrap.brf`](examples/bootstrap.brf); it should exit with status `42`.

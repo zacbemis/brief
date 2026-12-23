@@ -1,5 +1,7 @@
 # Compiler Architecture (C-Like Bootstrap Subset)
 
+> Historical note: this describes the Rust bootstrap architecture preserved on `brief-v0.04`, not the current self-hosted LLVM compiler.
+
 Research notes for the initial Brief compiler: a small, zero-dependency Rust frontend targeting QBE for a C-like subset, designed to grow cleanly toward the full language and eventual bootstrapping.
 
 ## High-Level Pipeline

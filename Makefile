@@ -1,44 +1,46 @@
-CARGO ?= cargo
-MANIFEST := bootstrap/Cargo.toml
-STAGE1_SOURCES := $(addprefix compiler/,$(shell tr '\n' ' ' < compiler/sources.txt))
-STAGE1 := build/brief-stage1
+CLANG ?= clang
+GZIP ?= gzip
+SOURCES := $(addprefix compiler/,$(shell tr '\n' ' ' < compiler/sources.txt))
+SEED_IR := bootstrap/brief.ll.gz
+SEED := build/brief-seed
+BRIEF := build/brief
 STAGE2 := build/brief-stage2
-# The vendored QBE is built by Cargo; stage 1 can also use `qbe` from PATH.
-QBE := $(shell ls build/debug/build/brief/*/out/qbe 2>/dev/null | head -1)
+INPUTS := compiler/sources.txt $(SOURCES) $(wildcard std/*.brf std/*/*.brf)
+ENV := BRIEF_STD="$(abspath std)" CLANG="$(CLANG)"
 
-.PHONY: all stage0 stage1 stage2 release bootstrap-test test check bench clean
+.PHONY: all seed build stage1 release stage2 update-seed clean
+.DELETE_ON_ERROR:
 
-all: stage1
+all: build
 
-stage0:
-	$(CARGO) build --locked --manifest-path $(MANIFEST)
+seed: $(SEED)
 
-stage1:
+$(SEED): $(SEED_IR)
 	mkdir -p build
-	$(CARGO) run --locked --manifest-path $(MANIFEST) -- $(STAGE1_SOURCES) -o $(STAGE1)
+	$(GZIP) -dc $< | $(CLANG) -x ir -O0 -Wno-override-module - -o $@
 
-# Stage 1 rebuilds itself with auto-loaded std sources and its own driver.
-stage2: stage1
-	BRIEF_STD="$(abspath std)" QBE="$(QBE)" \
-		build/brief-stage1 $(STAGE1_SOURCES) -o $(STAGE2)
+build stage1: $(BRIEF)
 
-release:
-	$(CARGO) build --release --locked --manifest-path $(MANIFEST)
+$(BRIEF): $(SEED) $(INPUTS)
+	$(ENV) $(SEED) $(SOURCES) -o $@
 
-bootstrap-test:
-	$(CARGO) test --locked --manifest-path $(MANIFEST) --test e2e bootstrap
+release: $(SEED)
+	$(ENV) $(SEED) $(SOURCES) --release -o $(BRIEF)
 
-test:
-	$(CARGO) test --locked --manifest-path $(MANIFEST)
+$(STAGE2): $(BRIEF) $(INPUTS)
+	$(ENV) $(BRIEF) $(SOURCES) -o $@
 
-check:
-	$(CARGO) fmt --manifest-path $(MANIFEST) -- --check
-	$(CARGO) check --locked --manifest-path $(MANIFEST) --all-targets
-	$(CARGO) clippy --locked --manifest-path $(MANIFEST) --all-targets -- -D warnings
+stage2: $(STAGE2)
+	$(ENV) $(BRIEF) $(SOURCES) --emit-llvm -o build/stage1.ll
+	$(ENV) $(STAGE2) $(SOURCES) --emit-llvm -o build/stage2.ll
+	cmp -s build/stage1.ll build/stage2.ll
+	rm build/stage1.ll build/stage2.ll
 
-bench:
-	$(CARGO) bench --locked --manifest-path $(MANIFEST)
+update-seed: stage2
+	$(ENV) $(STAGE2) $(SOURCES) --emit-llvm -o build/brief.ll
+	$(GZIP) -n -9 -c build/brief.ll > $(SEED_IR).tmp
+	mv $(SEED_IR).tmp $(SEED_IR)
+	rm build/brief.ll
 
 clean:
-	$(CARGO) clean --manifest-path $(MANIFEST)
-	rm -f $(STAGE1) $(STAGE2)
+	rm -rf build
