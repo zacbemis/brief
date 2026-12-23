@@ -25,25 +25,25 @@ fn parameterized_modules_match_stage_zero() {
     fs::write(
         &library,
         r#"
-mod LibSecret { fn offset(): int { 2 } }
+mod LibSecret { pub fn offset(): int { 2 } }
 use LibSecret as S
 mod Containers {
-    mod Box(T: Any) {
-        type Box[value: T]
-        fn wrap(v: T): Box { Box[v] }
-        fn unwrap_plus(b: Box): int { @convert(int, b.value) + S.offset() }
-        fn same(U: type)(b: Box)(u: U): U { u }
+    pub mod Box(T: Any) {
+        pub type Box[pub value: T]
+        pub fn wrap(v: T): Box { Box[v] }
+        pub fn unwrap_plus(b: Box): int { @convert(int, b.value) + S.offset() }
+        pub fn same(U: type)(b: Box)(u: U): U { u }
     }
-    mod IntBox = Box(int)
-    mod Outer(T: Any) {
-        mod Inner(U: Any) {
-            type Inner[left: T, right: U]
-            fn build(a: T, b: U): Inner { Inner[a, b] }
+    pub mod IntBox = Box(int)
+    pub mod Outer(T: Any) {
+        pub mod Inner(U: Any) {
+            pub type Inner[pub left: T, pub right: U]
+            pub fn build(a: T, b: U): Inner { Inner[a, b] }
         }
     }
-    mod Node(T: Any) {
-        type Node[value: T, ref next: Node(T)]
-        fn sum(ref node: Node): int {
+    pub mod Node(T: Any) {
+        pub type Node[pub value: T, pub ref next: Node(T)]
+        pub fn sum(ref node: Node): int {
             ref p: Node = node
             let n: int = 0
             for p.adr != null {
@@ -60,7 +60,7 @@ mod Containers {
     fs::write(
         &source,
         r#"
-mod MainSecret { fn offset(): int { 99 } }
+mod MainSecret { pub fn offset(): int { 99 } }
 use MainSecret as S
 use Containers.IntBox
 use Containers.Box as GenericBox
@@ -98,26 +98,26 @@ fn main(): int {
         &source,
         r#"
 mod Heap(T: Any) {
-    extern fn malloc(n: ulng): ref byt
-    extern fn free(ref p: byt)
-    fn alloc(init: T): ref T {
+    pub extern fn malloc(n: ulng): ref byt
+    pub extern fn free(ref p: byt)
+    pub fn alloc(init: T): ref T {
         ref raw: byt = malloc(@size(T))
         if raw.adr == null { ret null }
         ref slot: T = @cast(T, raw.adr)
         slot = init
         slot
     }
-    fn release(ref slot: T) { free(@cast(byt, slot.adr)) }
+    pub fn release(ref slot: T) { free(@cast(byt, slot.adr)) }
 }
 mod A(T: Any) {
-    type A[data: T]
-    mod Other = B(T)
+    pub type A[pub data: T]
+    pub mod Other = B(T)
     use Other as Hidden
-    fn read(ref v: Hidden): T { v.data }
+    pub fn read(ref v: Hidden): T { v.data }
 }
 mod B(T: Any) {
-    type B[data: T]
-    mod Other = A(T)
+    pub type B[pub data: T]
+    pub mod Other = A(T)
 }
 use A(int).Other.Other as SameA
 fn main(): int {
@@ -139,10 +139,10 @@ fn main(): int {
 
     let cache = r#"
 mod Box(T: Any) {
-    type Box[priv value: T]
-    fn make(v: T): Box { Box[v] }
-    priv fn get(b: Box): T { b.value }
-    fn sum(a: Box, b: Box(lng)): int {
+    pub type Box[value: T]
+    pub fn make(v: T): Box { Box[v] }
+    fn get(b: Box): T { b.value }
+    pub fn sum(a: Box, b: Box(lng)): int {
         @convert(int, a.value) + @convert(int, Box(lng).get(b))
     }
 }
@@ -168,11 +168,11 @@ fn main(): int {
 
     for (input, expected) in [
         (
-            "mod Box(T: Any) { type Box[value: T] }\nfn main(): int { @convert(int, @size(Box(int, lng))) }",
+            "mod Box(T: Any) { pub type Box[pub value: T] }\nfn main(): int { @convert(int, @size(Box(int, lng))) }",
             "wrong number of type arguments for module `Box`",
         ),
         (
-            "mod Box(T: Any) { type Box[value: T] }\nfn main(): int { @convert(int, @size(Box)) }",
+            "mod Box(T: Any) { pub type Box[pub value: T] }\nfn main(): int { @convert(int, @size(Box)) }",
             "module requires type arguments",
         ),
         (
@@ -180,23 +180,23 @@ fn main(): int {
             "duplicate type parameter `T`",
         ),
         (
-            "mod Box(T: Any) { type T[int] }\nfn main(): int { 0 }",
+            "mod Box(T: Any) { pub type T[pub int] }\nfn main(): int { 0 }",
             "declaration conflicts with type parameter `T`",
         ),
         (
-            "mod Box(T: Any) { type Box[priv value: T] }\nfn main(): int { Box(int)[0].value }",
+            "mod Box(T: Any) { pub type Box[value: T] }\nfn main(): int { Box(int)[0].value }",
             "cannot construct type with private field",
         ),
         (
-            "mod Cycle(T: Any) { type Cycle[Cycle(T)] }\nfn main(): int { @convert(int, @size(Cycle(int))) }",
+            "mod Cycle(T: Any) { pub type Cycle[pub Cycle(T)] }\nfn main(): int { @convert(int, @size(Cycle(int))) }",
             "has infinite size",
         ),
         (
-            "mod Node(T: Any) { type Node[ref leaf: T] }\nfn main(): int { @convert(int, @size(Node([]))) }",
+            "mod Node(T: Any) { pub type Node[pub ref leaf: T] }\nfn main(): int { @convert(int, @size(Node([]))) }",
             "cannot create reference to zero-sized type `[]`",
         ),
         (
-            "mod W(T: Any) { type W[T] }\nmod N(T: Any) { type N[ref next: N(W(T))] }\nfn main(): int { @convert(int, @size(N(int))) }",
+            "mod W(T: Any) { pub type W[pub T] }\nmod N(T: Any) { pub type N[pub ref next: N(W(T))] }\nfn main(): int { @convert(int, @size(N(int))) }",
             "module instantiation depth limit",
         ),
     ] {

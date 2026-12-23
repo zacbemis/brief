@@ -513,16 +513,16 @@ use std.Vec
 use std.Str
 
 mod Geo {
-    type Geo [ x: int, y: int ]
-    fn new(x: int, y: int): Geo { Geo[x, y] }
-    fn sum(p: Geo): int { p.x + p.y }
-    fn scale(ref p: Geo, factor: int) {
+    pub type Geo [ pub x: int, pub y: int ]
+    pub fn new(x: int, y: int): Geo { Geo[x, y] }
+    pub fn sum(p: Geo): int { p.x + p.y }
+    pub fn scale(ref p: Geo, factor: int) {
         p.x *= factor
         p.y *= factor
     }
-    fn pick(ref v: Vec(Geo)): ref Geo { v.0 }
+    pub fn pick(ref v: Vec(Geo)): ref Geo { v.0 }
 }
-mod Shadow { fn double(): int { 3 } }
+mod Shadow { pub fn double(): int { 3 } }
 fn double(n: int): int { n * 2 }
 fn dot(p: Geo, q: Geo): int { p.x * q.x + p.y * q.y }
 

@@ -41,7 +41,7 @@ Traverse by index with `for i: ulng in 0..c.len()`. `Set` and `Map` keep element
 - `fn take(ref self: t): T` — remove and return the next element (`Vec`: back, `Heap`: top, `Queue`: front; traps when empty)
 
 ### Indexed (`Arr`, `Vec`)
-- `@Index(ulng, T)` (`fn @index(self: t, index: ulng): ref T`) — bounds-checked element reference via `v.(i)` / `v.0` (traps when out of bounds)
+- `@Index(ulng, T)` (`pub fn @index(self: t, index: ulng): ref T`) — bounds-checked element reference via `v.(i)` / `v.0` (traps when out of bounds)
 - `fn first(self: t): ref T` — first element reference (traps when empty)
 - `fn last(self: t): ref T` — last element reference (traps when empty)
 - `fn swap(self: t, a: ulng, b: ulng)` — swap two elements in place (traps when out of bounds)
@@ -55,7 +55,7 @@ Traverse by index with `for i: ulng in 0..c.len()`. `Set` and `Map` keep element
 
 ### Keyed / Membership (`Set`, `Map`)
 - `fn has(self: t, key: K): bln` — membership check
-- `@Index(K, V)` (`fn @index(self: t, key: K): ref V`) — `Map` only: value reference via `m.(key)`, assignable for existing keys (traps if missing)
+- `@Index(K, V)` (`pub fn @index(self: t, key: K): ref V`) — `Map` only: value reference via `m.(key)`, assignable for existing keys (traps if missing)
 - `fn remove(ref self: t, key: K): V` — remove the entry and return its value (`Set`: the stored element); traps if missing, like `Vec.remove` out of bounds
 
 > `get(...)` is reserved for non-trapping lookups once Brief adds sum types / error returns (`#!notFound` / `#none`). Until then, check `has` before `@index` or `remove`.
@@ -73,17 +73,17 @@ Traverse by index with `for i: ulng in 0..c.len()`. `Set` and `Map` keep element
 ## Compiler Contracts
 
 Modules opt into syntax on their same-named type with a contract list (`: @Sequence(T) & @Index(ulng, T)`)
-and dedicated `@`-prefixed contract functions (`fn @sequence`, `fn @str_literal`, `fn @index`,
-`fn @eq`, `fn @ord`, `fn @hash`), keeping ordinary method names separate from compiler hooks.
+and dedicated `@`-prefixed contract functions (`pub fn @sequence`, `pub fn @str_literal`, `pub fn @index`,
+`pub fn @eq`, `pub fn @ord`, `pub fn @hash`), keeping ordinary method names separate from compiler hooks.
 
 `Arr`, `Vec`, and `Set` implement `@Sequence(T)` for list literals (`[1, 2]` and contextual `[]`)
-via `fn @sequence`. `Arr` and `Vec` implement `@Index(ulng, T)` and `Map` implements
-`@Index(K, V)` for `value.(key)` via `fn @index` (numeric shorthand `value.0` first checks
+via `pub fn @sequence`. `Arr` and `Vec` implement `@Index(ulng, T)` and `Map` implements
+`@Index(K, V)` for `value.(key)` via `pub fn @index` (numeric shorthand `value.0` first checks
 positional record fields; returning `ref T` makes the index assignable).
 
-`@Hash` (`fn @hash(self: t): ulng`) makes a type usable with the `@hash(value)` builtin and
+`@Hash` (`pub fn @hash(self: t): ulng`) makes a type usable with the `@hash(value)` builtin and
 requires `@Eq`: values that compare equal must hash equally. `@hash` is built in for `byt`,
-`bln`, `chr`, and the integer types, and always mixes its result, so `fn @hash` can combine
+`bln`, `chr`, and the integer types, and always mixes its result, so `pub fn @hash` can combine
 fields with plain arithmetic (`@hash(self.x) * 31 + @hash(self.y)`). Floating-point types are not
 hashable because `==` on them is not an equivalence.
 
@@ -91,9 +91,9 @@ Passing these collections by value copies the header, not the elements. This let
 field be queried or indexed (including element writes), while operations that change the header
 or release its allocation still require a mutable `ref` to the collection.
 
-`Str` implements `@StrLiteral` via `fn @str_literal`, `@Index(ulng, chr)` via `fn @index`
-(read-only character indexing), `@Eq` via `fn @eq`, `@Ord` via `fn @ord`, and `@Hash` via
-`fn @hash`.
+`Str` implements `@StrLiteral` via `pub fn @str_literal`, `@Index(ulng, chr)` via `pub fn @index`
+(read-only character indexing), `@Eq` via `pub fn @eq`, `@Ord` via `pub fn @ord`, and `@Hash` via
+`pub fn @hash`.
 
 ## Type Parameter Bounds
 

@@ -5,7 +5,7 @@ use Syntax.Ast
 use Syntax.Lexer
 
 mod Sema {
-    priv fn validate_module_params(ref declarations: Catalog, fragment: ulng): Diag.Error {
+    fn validate_module_params(ref declarations: Catalog, fragment: ulng): Diag.Error {
         let ast: Ast.Module = declarations.program.modules.(fragment)
         let source: std.Arr(byt) = declarations.resolver.source
         let names: Map(Str, bln) = Map(Str, bln).new()
@@ -52,13 +52,13 @@ mod Sema {
         error
     }
 
-    priv fn parameter_collision(source: std.Arr(byt), names: Map(Str, bln), span: Diag.Span): Diag.Error {
+    fn parameter_collision(source: std.Arr(byt), names: Map(Str, bln), span: Diag.Span): Diag.Error {
         let name: Str = spelling(source, span)
         if names.has(name) { ret Diag.named(span.start, "declaration conflicts with type parameter", name, "") }
         Diag.none()
     }
 
-    priv fn resolve_module_application(ref declarations: Catalog, context: Context, item: Item, name: Str,
+    fn resolve_module_application(ref declarations: Catalog, context: Context, item: Item, name: Str,
         span: Diag.Span, ref lexer: Lexer, ref look: Lexer.Token): Lookup {
         let template: ulng = if item.kind == 'g' { item.id } else if item.kind == 'm' {
             declarations.resolver.modules.(item.id).template
@@ -100,7 +100,7 @@ mod Sema {
         result
     }
 
-    priv fn instantiate_module(ref declarations: Catalog, caller: Context, template: ulng, args: Vec(chr), span: Diag.Span): Lookup {
+    fn instantiate_module(ref declarations: Catalog, caller: Context, template: ulng, args: Vec(chr), span: Diag.Span): Lookup {
         ref resolver: Resolver = declarations.resolver
         let entry: ModuleTemplate = resolver.templates.(template)
         let decl: Ast.Module = declarations.program.modules.(entry.fragment)
@@ -133,7 +133,7 @@ mod Sema {
         Lookup[Item['m', id, entry.parent, false], error]
     }
 
-    priv fn instance_name(ref declarations: Catalog, parent: ulng, name: Str, args: Vec(chr)): Str {
+    fn instance_name(ref declarations: Catalog, parent: ulng, name: Str, args: Vec(chr)): Str {
         let bytes: Vec(byt) = Vec(byt).new()
         let prefix: Str = declarations.resolver.modules.(parent).qualified
         if !prefix.is_empty() {
@@ -152,7 +152,7 @@ mod Sema {
         Str.from(bytes.data, bytes.len())
     }
 
-    priv fn append_name(ref bytes: Vec(byt), value: Str) {
+    fn append_name(ref bytes: Vec(byt), value: Str) {
         for i: ulng in 0..value.len() { bytes.add(value.byte_at(i)) }
     }
 }

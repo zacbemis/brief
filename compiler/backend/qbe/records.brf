@@ -1,10 +1,10 @@
 mod Backend {
-    mod Qbe {
-        priv fn record_symbol(ty: chr): bln {
+    pub mod Qbe {
+        fn record_symbol(ty: chr): bln {
             write(":__brief_ty_") && emit_number(Types.record_index(ty))
         }
 
-        priv fn emit_records(types: Types.Table): bln {
+        fn emit_records(types: Types.Table): bln {
             for i: ulng in 0..types.order.len() {
                 let ty: chr = types.order.(i)
                 let record: Types.Record = types.record(ty)
@@ -24,7 +24,7 @@ mod Backend {
             true
         }
 
-        priv fn emit_blit(src: Ir.Value, dst: Ir.Value, size: ulng): bln {
+        fn emit_blit(src: Ir.Value, dst: Ir.Value, size: ulng): bln {
             write("    blit ") && emit_value(src) && write(", ") && emit_value(dst) && write(", ") && emit_number(size) && write("\n")
         }
     }

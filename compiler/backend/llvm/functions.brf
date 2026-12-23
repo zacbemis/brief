@@ -2,15 +2,15 @@ use std.Str
 use std.Vec
 
 mod Backend {
-    mod Llvm {
-        priv fn write_function_attributes(small: bln): bln {
+    pub mod Llvm {
+        fn write_function_attributes(small: bln): bln {
             if small {
                 if !write(" minsize optsize") { ret false }
             }
             write(" nounwind null_pointer_is_valid")
         }
 
-        priv fn emit_function(program: Ir.Program, id: ulng, small: bln): bln {
+        fn emit_function(program: Ir.Program, id: ulng, small: bln): bln {
             let function: Ir.Function = program.functions.(id)
             if !function.extern_name.is_empty() { ret true }
             if !emit_function_header(program, id, function, small) { ret false }
@@ -35,7 +35,7 @@ mod Backend {
             write("}\n")
         }
 
-        priv fn emit_function_header(program: Ir.Program, id: ulng, function: Ir.Function,
+        fn emit_function_header(program: Ir.Program, id: ulng, function: Ir.Function,
             small: bln): bln {
             let types: Types.Table = program.types
             let exported: bln = id == program.main && program.main_args.str_ty == '\0'
@@ -80,19 +80,19 @@ mod Backend {
             write(" {\n")
         }
 
-        priv fn emit_internal_symbol(program: Ir.Program, id: ulng): bln {
+        fn emit_internal_symbol(program: Ir.Program, id: ulng): bln {
             if id == program.main && program.main_args.str_ty == '\0' { ret write("main") }
             write("__brief_f") && emit_number(id)
         }
 
-        priv fn emit_symbol_ref(program: Ir.Program, id: ulng): bln {
+        fn emit_symbol_ref(program: Ir.Program, id: ulng): bln {
             let function: Ir.Function = program.functions.(id)
             if !write("@") { ret false }
             if !function.extern_name.is_empty() { ret write(function.extern_name) }
             emit_internal_symbol(program, id)
         }
 
-        priv fn emit_allocas(program: Ir.Program, function: Ir.Function): bln {
+        fn emit_allocas(program: Ir.Program, function: Ir.Function): bln {
             let types: Types.Table = program.types
             for i: ulng in 0..function.locals.len() {
                 let ty: chr = function.locals.(i)
@@ -125,7 +125,7 @@ mod Backend {
             true
         }
 
-        priv fn emit_param_initialization(program: Ir.Program, function: Ir.Function): bln {
+        fn emit_param_initialization(program: Ir.Program, function: Ir.Function): bln {
             let types: Types.Table = program.types
             for i: ulng in 0..function.param_count {
                 if i >= function.locals.len() { break }
@@ -147,7 +147,7 @@ mod Backend {
             true
         }
 
-        priv fn emit_extern_decl(program: Ir.Program, function: Ir.Function): bln {
+        fn emit_extern_decl(program: Ir.Program, function: Ir.Function): bln {
             let types: Types.Table = program.types
             if !write("declare ") { ret false }
             let ret_ty: chr = function.return_ty
@@ -170,7 +170,7 @@ mod Backend {
             write(")\n")
         }
 
-        priv fn prepare_call_args(program: Ir.Program, function: Ir.Function, call: Ir.Call,
+        fn prepare_call_args(program: Ir.Program, function: Ir.Function, call: Ir.Call,
             ref state: EmitState, arg_scratch: Vec(ulng)): bln {
             let types: Types.Table = program.types
             for k: ulng in 0..call.count {
@@ -196,7 +196,7 @@ mod Backend {
             true
         }
 
-        priv fn emit_call_instruction(program: Ir.Program, function: Ir.Function, call: Ir.Call,
+        fn emit_call_instruction(program: Ir.Program, function: Ir.Function, call: Ir.Call,
             inst: Ir.Inst, index: ulng, ref state: EmitState, arg_scratch: Vec(ulng)): bln {
             let types: Types.Table = program.types
             let ret_ty: chr = inst.ty
@@ -257,7 +257,7 @@ mod Backend {
             true
         }
 
-        priv fn emit_call(program: Ir.Program, function: Ir.Function, inst: Ir.Inst, index: ulng,
+        fn emit_call(program: Ir.Program, function: Ir.Function, inst: Ir.Inst, index: ulng,
             ref state: EmitState): bln {
             let call: Ir.Call = function.calls.(inst.target)
             let arg_scratch: Vec(ulng) = Vec(ulng).with_capacity(call.count)

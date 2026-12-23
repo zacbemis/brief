@@ -1,5 +1,5 @@
 mod Ir {
-    priv fn lower_conversion(ref state: Lowerer, src: chr, dst: chr, value: Value): Value {
+    fn lower_conversion(ref state: Lowerer, src: chr, dst: chr, value: Value): Value {
         if src == 'c' { ret value } // chr -> uint preserves its bits.
         if dst == 'c' {
             // A Unicode scalar is at most U+10FFFF and not a surrogate.
@@ -15,7 +15,7 @@ mod Ir {
         normalize(state, dst, convert_scalar(state, src, dst, value))
     }
 
-    priv fn lower_integer_conversion(ref state: Lowerer, src: chr, dst: chr, value: Value): Value {
+    fn lower_integer_conversion(ref state: Lowerer, src: chr, dst: chr, value: Value): Value {
         // Compare in the source type. Bounds are emitted only when the source
         // can be outside them, so each bound fits in its comparison class.
         let src_neg: ulng = if Types.is_signed(src) { Types.int_limit(src, true) } else { 0 }
@@ -35,11 +35,11 @@ mod Ir {
         value
     }
 
-    priv fn convert_scalar(ref state: Lowerer, src: chr, dst: chr, value: Value): Value {
+    fn convert_scalar(ref state: Lowerer, src: chr, dst: chr, value: Value): Value {
         emit_temp(state, Inst['v', dst, value, constant(0), @convert(ulng, @convert(uint, src)), 0])
     }
 
-    priv fn guard_float_to_int(ref state: Lowerer, src: chr, dst: chr, value: Value) {
+    fn guard_float_to_int(ref state: Lowerer, src: chr, dst: chr, value: Value) {
         let bounds: FloatBounds = float_to_int_bounds(src, dst)
         let above_low: Value = binary(state, bounds.low_op, src, value, float_constant(src, bounds.low))
         guard_trap(state, above_low, false)
@@ -47,12 +47,12 @@ mod Ir {
         guard_trap(state, below_high, false)
     }
 
-    priv type FloatBounds [low_op: chr, low: dbl, high: dbl]
+    type FloatBounds [low_op: chr, low: dbl, high: dbl]
 
     // Compare before truncating toward zero. The lower bound is exclusive
     // min - 1 except when that rounds to min in the source float format.
     // Ordered comparisons also reject NaNs and infinities.
-    priv fn float_to_int_bounds(src: chr, dst: chr): FloatBounds {
+    fn float_to_int_bounds(src: chr, dst: chr): FloatBounds {
         if dst == 'y' { ret FloatBounds['>', -1.0, 256.0] }
         if dst == 's' { ret FloatBounds['>', -32769.0, 32768.0] }
         if dst == 'h' { ret FloatBounds['>', -1.0, 65536.0] }
@@ -65,7 +65,7 @@ mod Ir {
         FloatBounds['>', -1.0, 18446744073709551616.0]
     }
 
-    priv fn float_constant(ty: chr, value: dbl): Value {
+    fn float_constant(ty: chr, value: dbl): Value {
         constant(if ty == 'f' { Types.float_bits(@convert(flt, value)) } else { Types.double_bits(value) })
     }
 }

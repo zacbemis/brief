@@ -10,25 +10,25 @@ type Pair [
 ]
 
 mod Point: @Eq {
-    type Point [
-        x: int
-        y: int
+    pub type Point [
+        pub x: int
+        pub y: int
     ]
 
-    fn new(x: int, y: int): Point {
+    pub fn new(x: int, y: int): Point {
         Point[x, y]
     }
 
-    fn shift(ref self: Point, dx: int, dy: int) {
+    pub fn shift(ref self: Point, dx: int, dy: int) {
         self.x += dx
         self.y += dy
     }
 
-    fn sum(self: Point): int {
+    pub fn sum(self: Point): int {
         self.x + self.y
     }
 
-    fn @eq(self: Point, other: Point): bln {
+    pub fn @eq(self: Point, other: Point): bln {
         self.x == other.x && self.y == other.y
     }
 }

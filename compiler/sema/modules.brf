@@ -7,31 +7,31 @@ use Syntax.Ast
 use Syntax.Lexer
 
 mod Sema {
-    priv type Item [kind: chr, id: ulng, owner: ulng, is_private: bln]
-    priv type Lookup [item: Item, error: Diag.Error]
-    priv type Context [module: ulng, file: ulng, type_params: Arr(Diag.Span), type_args: Arr(chr), depth: ulng]
-    priv type Module [parent: ulng, name: Str, qualified: Str, owns_name: bln, template: ulng, depth: ulng,
+    type Item [kind: chr, id: ulng, owner: ulng, is_private: bln]
+    type Lookup [item: Item, error: Diag.Error]
+    type Context [module: ulng, file: ulng, type_params: Arr(Diag.Span), type_args: Arr(chr), depth: ulng]
+    type Module [parent: ulng, name: Str, qualified: Str, owns_name: bln, template: ulng, depth: ulng,
         associated: Item, items: Map(Str, Item), fragments: Map(ulng, ulng),
         contracts: Map(chr, bln), contract_functions: Map(chr, ulng)]
-    priv type ModuleTemplate [fragment: ulng, parent: ulng]
-    priv type ImportEntry [syntax: Ast.Import, context: Context, slot: ulng]
-    priv type Resolver [source: Arr(byt), modules: Vec(Module), templates: Vec(ModuleTemplate),
+    type ModuleTemplate [fragment: ulng, parent: ulng]
+    type ImportEntry [syntax: Ast.Import, context: Context, slot: ulng]
+    type Resolver [source: Arr(byt), modules: Vec(Module), templates: Vec(ModuleTemplate),
         instances: Map(SpecializationKey, ulng), instance_args: Vec(Vec(chr)), imports: Vec(Map(Str, Item)),
         entries: Vec(ImportEntry), reserved: ulng, next_import: ulng, resolving_imports: bln]
 
-    priv fn missing_item(): Item { Item['\0', 0, 0, false] }
+    fn missing_item(): Item { Item['\0', 0, 0, false] }
 
-    priv fn namespace(parent: ulng, name: Str, qualified: Str, owns_name: bln, template: ulng, depth: ulng): Module {
+    fn namespace(parent: ulng, name: Str, qualified: Str, owns_name: bln, template: ulng, depth: ulng): Module {
         Module[parent, name, qualified, owns_name, template, depth, missing_item(), Map(Str, Item).new(), Map(ulng, ulng).new(),
             Map(chr, bln).new(), Map(chr, ulng).new()]
     }
 
-    priv fn new_resolver(source: Arr(byt)): Resolver {
+    fn new_resolver(source: Arr(byt)): Resolver {
         Resolver[source, Vec(Module).new(), Vec(ModuleTemplate).new(), Map(SpecializationKey, ulng).new(),
             Vec(Vec(chr)).new(), Vec(Map(Str, Item)).new(), Vec(ImportEntry).new(), 0, 0, false]
     }
 
-    priv fn collect_program(ref declarations: Catalog): Diag.Error {
+    fn collect_program(ref declarations: Catalog): Diag.Error {
         for i: ulng in 0..declarations.program.modules.len() {
             if declarations.program.modules.(i).parent != Ast.absent() { cont }
             let error: Diag.Error = populate_fragment(declarations, i, 0)
@@ -40,7 +40,7 @@ mod Sema {
         flush_imports(declarations)
     }
 
-    priv fn free_resolver(ref resolver: Resolver) {
+    fn free_resolver(ref resolver: Resolver) {
         for i: ulng in 0..resolver.modules.len() {
             ref module: Module = resolver.modules.(i)
             if module.owns_name { memory.free(module.qualified.data) }
@@ -59,7 +59,7 @@ mod Sema {
         resolver.imports.free()
     }
 
-    priv fn populate_fragment(ref declarations: Catalog, fragment: ulng, module: ulng): Diag.Error {
+    fn populate_fragment(ref declarations: Catalog, fragment: ulng, module: ulng): Diag.Error {
         ref resolver: Resolver = declarations.resolver
         let ast: Ast.Module = declarations.program.modules.(fragment)
         let slot: ulng = resolver.imports.len()
@@ -87,7 +87,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn register_module(ref declarations: Catalog, fragment: ulng, parent: ulng): Diag.Error {
+    fn register_module(ref declarations: Catalog, fragment: ulng, parent: ulng): Diag.Error {
         ref resolver: Resolver = declarations.resolver
         let ast: Ast.Module = declarations.program.modules.(fragment)
         let name: Str = spelling(resolver.source, ast.name)
@@ -119,7 +119,7 @@ mod Sema {
         populate_fragment(declarations, fragment, id)
     }
 
-    priv fn declare_item(ref resolver: Resolver, span: Diag.Span, item: Item): Diag.Error {
+    fn declare_item(ref resolver: Resolver, span: Diag.Span, item: Item): Diag.Error {
         let name: Str = spelling(resolver.source, span)
         if Types.from_name(name) != '\0' {
             let message: Str = if item.kind == 'f' { "cannot define function with primitive type name" }
@@ -138,7 +138,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn reserve_imports(ref resolver: Resolver): Diag.Error {
+    fn reserve_imports(ref resolver: Resolver): Diag.Error {
         // A pending alias shadows outer scopes just like its resolved binding.
         for i: ulng in resolver.reserved..resolver.entries.len() {
             let entry: ImportEntry = resolver.entries.(i)
@@ -162,7 +162,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn flush_imports(ref declarations: Catalog): Diag.Error {
+    fn flush_imports(ref declarations: Catalog): Diag.Error {
         ref resolver: Resolver = declarations.resolver
         let error: Diag.Error = reserve_imports(resolver)
         if !error.message.is_empty() || resolver.resolving_imports { ret error }
@@ -172,7 +172,7 @@ mod Sema {
         error
     }
 
-    priv fn resolve_imports(ref declarations: Catalog): Diag.Error {
+    fn resolve_imports(ref declarations: Catalog): Diag.Error {
         ref resolver: Resolver = declarations.resolver
         for resolver.next_import < resolver.entries.len() {
             let progress: bln = false
@@ -213,13 +213,13 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn member(resolver: Resolver, id: ulng, name: Str): Item {
+    fn member(resolver: Resolver, id: ulng, name: Str): Item {
         let items: Map(Str, Item) = resolver.modules.(id).items
         if items.has(name) { ret items.(name) }
         missing_item()
     }
 
-    priv fn lookup_name(resolver: Resolver, context: Context, name: Str): Item {
+    fn lookup_name(resolver: Resolver, context: Context, name: Str): Item {
         for i: ulng in 0..context.type_params.len() {
             if spelling(resolver.source, context.type_params.(i)) == name {
                 ret Item['y', @convert(ulng, @convert(uint, context.type_args.(i))), context.module, false]
@@ -240,7 +240,7 @@ mod Sema {
         missing_item()
     }
 
-    priv fn inside(resolver: Resolver, from: ulng, owner: ulng): bln {
+    fn inside(resolver: Resolver, from: ulng, owner: ulng): bln {
         let template: ulng = resolver.modules.(owner).template
         let id: ulng = from
         for id != Ast.absent() {
@@ -251,18 +251,18 @@ mod Sema {
         false
     }
 
-    priv fn first_name(resolver: Resolver, span: Diag.Span): Str {
+    fn first_name(resolver: Resolver, span: Diag.Span): Str {
         let lexer: Lexer = Lexer.start(resolver.source.slice(0, span.end), span.start)
         lexer.text(lexer.next())
     }
 
-    priv fn resolve_path(ref declarations: Catalog, context: Context, span: Diag.Span): Lookup {
+    fn resolve_path(ref declarations: Catalog, context: Context, span: Diag.Span): Lookup {
         resolve_path_prefix(declarations, context, span, false)
     }
 
     // A layout query can contain a qualified runtime call. In that case stop
     // before interpreting the call's arguments as module type arguments.
-    priv fn resolve_path_prefix(ref declarations: Catalog, context: Context, span: Diag.Span, stop_at_function: bln): Lookup {
+    fn resolve_path_prefix(ref declarations: Catalog, context: Context, span: Diag.Span, stop_at_function: bln): Lookup {
         ref resolver: Resolver = declarations.resolver
         let lexer: Lexer = Lexer.start(resolver.source.slice(0, span.end), span.start)
         let segment: Lexer.Token = lexer.next()
@@ -293,7 +293,7 @@ mod Sema {
         }
     }
 
-    priv fn join_name(prefix: Str, suffix: Str): Str {
+    fn join_name(prefix: Str, suffix: Str): Str {
         let count: ulng = prefix.len() + (if prefix.is_empty() || suffix.is_empty() { 0 } else { 1 }) + suffix.len()
         ref data: byt = memory.alloc(count)
         for i: ulng in 0..prefix.len() {

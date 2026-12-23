@@ -7,21 +7,21 @@ use std.memory
 mod Ir {
     // Constants store bits, including IEEE float bits, in the operand's QBE class.
     // A string operand identifies static bytes instead of a numeric constant.
-    type Value [is_temp: bln, index: ulng, constant: ulng, string: ulng]
+    pub type Value [pub is_temp: bln, pub index: ulng, pub constant: ulng, pub string: ulng]
     // Ordered labeled blocks. For arithmetic and comparisons ty is the operand
     // type; for memory instructions it describes the slot's storage type.
     // Record values are addresses of value copies; blits carry byte size in
     // target. Scalar conversions encode the source type in target instead.
     // An op of '\0' marks an instruction removed by a lowering pass.
-    type Inst [op: chr, ty: chr, left: Value, right: Value, target: ulng, otherwise: ulng]
-    type Argument [ty: chr, value: Value]
-    type Call [callee: ulng, first: ulng, count: ulng]
-    type Function [instructions: Vec(Inst), locals: Vec(chr), calls: Vec(Call), arguments: Vec(Argument),
-        param_count: ulng, return_ty: chr, extern_name: Str]
-    type Program [functions: Vec(Function), main: ulng, types: Types.Table, strings: Vec(Str), main_args: Sema.MainArgsSpec]
+    pub type Inst [pub op: chr, pub ty: chr, pub left: Value, pub right: Value, pub target: ulng, pub otherwise: ulng]
+    pub type Argument [pub ty: chr, pub value: Value]
+    pub type Call [pub callee: ulng, pub first: ulng, pub count: ulng]
+    pub type Function [pub instructions: Vec(Inst), pub locals: Vec(chr), pub calls: Vec(Call), pub arguments: Vec(Argument),
+        pub param_count: ulng, pub return_ty: chr, pub extern_name: Str]
+    pub type Program [pub functions: Vec(Function), pub main: ulng, pub types: Types.Table, pub strings: Vec(Str), pub main_args: Sema.MainArgsSpec]
 
-    priv type LogicalFrame [entered: bln, slot: ulng, join: ulng]
-    priv type Lowerer [
+    type LogicalFrame [entered: bln, slot: ulng, join: ulng]
+    type Lowerer [
         values: Vec(Value)
         places: Map(ulng, Value)
         types: Types.Table
@@ -38,7 +38,7 @@ mod Ir {
         open: bln
     ]
 
-    fn lower(program: Sema.TypedProgram): Program {
+    pub fn lower(program: Sema.TypedProgram): Program {
         let functions: Vec(Function) = Vec(Function).with_capacity(program.functions.len())
         for i: ulng in 0..program.functions.len() {
             functions.add(lower_function(program.functions.(i), program.types))
@@ -47,7 +47,7 @@ mod Ir {
         Program[functions, program.main, program.types, copy_strings(program.strings), program.main_args]
     }
 
-    fn free(ref program: Program) {
+    pub fn free(ref program: Program) {
         for i: ulng in 0..program.functions.len() {
             program.functions.(i).instructions.free()
             program.functions.(i).locals.free()
@@ -59,7 +59,7 @@ mod Ir {
         program.strings.free()
     }
 
-    priv fn copy_strings(strings: Vec(Vec(byt))): Vec(Str) {
+    fn copy_strings(strings: Vec(Vec(byt))): Vec(Str) {
         let result: Vec(Str) = Vec(Str).with_capacity(strings.len())
         for i: ulng in 0..strings.len() {
             let bytes: Arr(byt) = strings.(i).values()
@@ -73,7 +73,7 @@ mod Ir {
         result
     }
 
-    priv fn lower_function(function: Sema.TypedFunction, types: Types.Table): Function {
+    fn lower_function(function: Sema.TypedFunction, types: Types.Table): Function {
         if !function.extern_name.is_empty() {
             ret Function[Vec(Inst).new(), function.locals.clone(), Vec(Call).new(), Vec(Argument).new(),
                 function.param_count, function.return_ty, function.extern_name]
@@ -104,7 +104,7 @@ mod Ir {
         Function[state.instructions, state.locals, state.calls, state.arguments, function.param_count, function.return_ty, ""]
     }
 
-    priv fn lower_node(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node): Value {
+    fn lower_node(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node): Value {
         if node.kind == '?' {
             begin_rhs(state, node)
             ret constant(0)
@@ -192,7 +192,7 @@ mod Ir {
         constant(0)
     }
 
-    priv fn begin_rhs(ref state: Lowerer, node: Sema.Node) {
+    fn begin_rhs(ref state: Lowerer, node: Sema.Node) {
         if !state.open {
             state.logical.add(LogicalFrame[false, 0, 0])
             ret
@@ -212,7 +212,7 @@ mod Ir {
         start_block(state, rhs)
     }
 
-    priv fn end_rhs(ref state: Lowerer, node: Sema.Node): Value {
+    fn end_rhs(ref state: Lowerer, node: Sema.Node): Value {
         let frame: LogicalFrame = state.logical.take()
         if !frame.entered { ret constant(0) }
         if state.open {
@@ -223,64 +223,64 @@ mod Ir {
         load(state, frame.slot)
     }
 
-    priv fn branch(ref state: Lowerer, cond: Value, yes: ulng, no: ulng) {
+    fn branch(ref state: Lowerer, cond: Value, yes: ulng, no: ulng) {
         state.instructions.add(Inst['?', 'b', cond, constant(0), yes, no])
         state.open = false
     }
 
-    priv fn jump(ref state: Lowerer, target: ulng) {
+    fn jump(ref state: Lowerer, target: ulng) {
         state.instructions.add(Inst['j', 'u', constant(0), constant(0), target, 0])
         state.open = false
     }
 
-    priv fn new_label(ref state: Lowerer): ulng {
+    fn new_label(ref state: Lowerer): ulng {
         let id: ulng = state.next_label
         state.next_label += 1
         id
     }
 
-    priv fn start_block(ref state: Lowerer, id: ulng) {
+    fn start_block(ref state: Lowerer, id: ulng) {
         state.instructions.add(Inst[':', 'u', constant(0), constant(0), id, 0])
         state.open = true
     }
 
-    priv fn emit_return(ref state: Lowerer, value: Value) {
+    fn emit_return(ref state: Lowerer, value: Value) {
         state.instructions.add(Inst['r', state.return_ty, value, constant(0), 0, 0])
         state.open = false
     }
 
-    priv fn constant(value: ulng): Value { Value[false, 0, value, @max(ulng)] }
+    fn constant(value: ulng): Value { Value[false, 0, value, @max(ulng)] }
 
-    priv fn string_value(id: ulng): Value { Value[false, 0, 0, id] }
+    fn string_value(id: ulng): Value { Value[false, 0, 0, id] }
 
-    priv fn emit_temp(ref state: Lowerer, inst: Inst): Value {
+    fn emit_temp(ref state: Lowerer, inst: Inst): Value {
         let result: Value = Value[true, state.instructions.len(), 0, @max(ulng)]
         state.instructions.add(inst)
         result
     }
 
-    priv fn load(ref state: Lowerer, local: ulng): Value {
+    fn load(ref state: Lowerer, local: ulng): Value {
         let ty: chr = state.locals.(local)
         if state.types.size(ty) == 0 { ret constant(0) }
         if Types.is_record(ty) { ret copy_record(state, ty, local_address(state, local)) }
         emit_temp(state, Inst['l', ty, constant(0), constant(0), local, 0])
     }
 
-    priv fn store(ref state: Lowerer, local: ulng, value: Value) {
+    fn store(ref state: Lowerer, local: ulng, value: Value) {
         let ty: chr = state.locals.(local)
         if state.types.size(ty) == 0 { ret }
         if Types.is_record(ty) { store_address(state, ty, local_address(state, local), value) }
         else { state.instructions.add(Inst['s', ty, value, constant(0), local, 0]) }
     }
 
-    priv fn normalize(ref state: Lowerer, ty: chr, value: Value): Value {
+    fn normalize(ref state: Lowerer, ty: chr, value: Value): Value {
         if ty == 'y' || ty == 's' || ty == 'h' {
             ret emit_temp(state, Inst['e', ty, value, constant(0), 0, 0])
         }
         value
     }
 
-    priv fn lower_binary(ref state: Lowerer, op: chr, ty: chr, rhs_ty: chr, left: Value, right: Value): Value {
+    fn lower_binary(ref state: Lowerer, op: chr, ty: chr, rhs_ty: chr, left: Value, right: Value): Value {
         if Types.is_address(ty) && (op == '+' || op == '-') { ret offset_address(state, op, ty, rhs_ty, left, right) }
         if !Ops.is_shift(op) { ret binary(state, op, ty, left, right) }
         let width: ulng = Types.size(ty) * 8
@@ -299,14 +299,14 @@ mod Ir {
         binary(state, op, ty, left, count)
     }
 
-    priv fn binary(ref state: Lowerer, op: chr, ty: chr, left: Value, right: Value): Value {
+    fn binary(ref state: Lowerer, op: chr, ty: chr, left: Value, right: Value): Value {
         if Types.is_int(ty) && (op == '/' || op == '%') { guard_division(state, ty, left, right) }
         let value: Value = emit_temp(state, Inst[op, ty, left, right, 0, 0])
         if Ops.is_equality(op) || Ops.is_ordering(op) { ret value }
         normalize(state, ty, value)
     }
 
-    priv fn guard_division(ref state: Lowerer, ty: chr, left: Value, right: Value) {
+    fn guard_division(ref state: Lowerer, ty: chr, left: Value, right: Value) {
         let bad: Value = emit_temp(state, Inst[Ops.eq(), ty, right, constant(0), 0, 0])
         if Types.is_signed(ty) {
             let min: Value = constant(0 - Types.int_limit(ty, true))
@@ -318,7 +318,7 @@ mod Ir {
         guard_trap(state, bad, true)
     }
 
-    priv fn guard_trap(ref state: Lowerer, condition: Value, when_true: bln) {
+    fn guard_trap(ref state: Lowerer, condition: Value, when_true: bln) {
         let trap: ulng = new_label(state)
         let ok: ulng = new_label(state)
         branch(state, condition, if when_true { trap } else { ok }, if when_true { ok } else { trap })
@@ -327,7 +327,7 @@ mod Ir {
         start_block(state, ok)
     }
 
-    priv fn emit_halt(ref state: Lowerer) {
+    fn emit_halt(ref state: Lowerer) {
         state.instructions.add(Inst['h', 'u', constant(0), constant(0), 0, 0])
         state.open = false
     }

@@ -15,8 +15,8 @@ use std.Uint
 use std.Dbl
 
 mod std {
-    mod Int {
-        fn parse(s: Str): int { 17 }
+    pub mod Int {
+        pub fn parse(s: Str): int { 17 }
     }
 }
 use std.Str

@@ -31,9 +31,9 @@ fn main(): int {
 }
 
 mod Totals(T: Any) {
-    type Totals [count: T, bonus: T]
+    pub type Totals [pub count: T, pub bonus: T]
 
-    fn add_into(ref target: Totals, value: T) {
+    pub fn add_into(ref target: Totals, value: T) {
         target.count += value
     }
 }

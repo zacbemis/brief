@@ -12,12 +12,12 @@ mod Driver {
     extern fn mkstemps(ref template: byt, suffixlen: int): int
     extern fn close(fd: int): int
 
-    type TempResult [path: Str, error: Str]
+    pub type TempResult [pub path: Str, pub error: Str]
 
     // Create an empty unique temp file in `output`'s directory atomically.
     // A short fixed prefix avoids exceeding filename limits on long outputs,
     // and keeping the suffix outside the random part lets tools detect type.
-    fn temp_file(output: Str, suffix: Str): TempResult {
+    pub fn temp_file(output: Str, suffix: Str): TempResult {
         let prefix: Str = concat(dir_prefix(output), ".brief-XXXXXX")
         let template: Str = concat(prefix, suffix)
         memory.free(prefix.data)
@@ -50,7 +50,7 @@ mod Driver {
 
     // Emitted IL goes through stdout, so a file target only needs a redirect.
     // Returns "" on success and stage 0's `failed to write` message on failure.
-    fn redirect(path: Str): Str {
+    pub fn redirect(path: Str): Str {
         ref c_path: byt = CString.alloc(path)
         if c_path.adr == null { ret Source.write_failure(path, Errno.value()) }
         ref mode: byt = CString.alloc("wb")
@@ -77,7 +77,7 @@ mod Driver {
 
     // Assemble and link the emitted QBE IL the same way stage 0's driver does,
     // with temp files instead of pipes. Returns "" on success.
-    fn link(output: Str, il: Str, assembly: Str): Str {
+    pub fn link(output: Str, il: Str, assembly: Str): Str {
         let qbe: Str = env("QBE")
         if qbe.is_empty() { qbe = "qbe" }
         if Process.run([qbe, il, "-o", assembly]) != 0 {
@@ -94,7 +94,7 @@ mod Driver {
 
     // Compile LLVM IR directly with Clang. Release optimizes for speed;
     // small optimizes for code size; both strip and use compact ELF layout.
-    fn link_llvm(output: Str, il: Str, small: bln): Str {
+    pub fn link_llvm(output: Str, il: Str, small: bln): Str {
         let clang: Str = env("CLANG")
         if clang.is_empty() { clang = "clang" }
         let opt: Str = if small { "-Oz" } else { "-O2" }
@@ -106,7 +106,7 @@ mod Driver {
         ""
     }
 
-    fn remove(path: Str) {
+    pub fn remove(path: Str) {
         ref c_path: byt = CString.alloc(path)
         if c_path.adr == null { ret }
         C.unlink(c_path)
@@ -130,7 +130,7 @@ mod Driver {
     // The first input's file stem, with `.out` appended when that collides
     // with an input path. Mirrors stage 0's `same_path_in_cwd`, which also
     // compares canonicalized paths so `dir/../name.brf` cannot overwrite itself.
-    fn default_output(args: Arr(Str), inputs: Vec(ulng)): Str {
+    pub fn default_output(args: Arr(Str), inputs: Vec(ulng)): Str {
         let path: Str = args.(inputs.(0))
         let stem: Str = file_stem(path)
         for i: ulng in 0..inputs.len() {
@@ -141,7 +141,7 @@ mod Driver {
         stem
     }
 
-    priv fn dir_prefix(path: Str): Str {
+    fn dir_prefix(path: Str): Str {
         let i: ulng = path.len()
         for i > 0 {
             i -= 1
@@ -153,7 +153,7 @@ mod Driver {
     // Matches Rust's `Path::file_stem`: the last path component without its
     // extension, or `a.out` when there is no file name (empty, `.`, `..`).
     // A leading dot is not an extension, so `.hidden` stays `.hidden`.
-    priv fn file_stem(path: Str): Str {
+    fn file_stem(path: Str): Str {
         let name_end: ulng = path.len()
         for name_end > 0 && path.byte_at(name_end - 1) == 47 { name_end -= 1 }
         let name_start: ulng = name_end
@@ -174,7 +174,7 @@ mod Driver {
         path.slice(name_start, end)
     }
 
-    priv fn same_file(candidate: Str, input: Str): bln {
+    fn same_file(candidate: Str, input: Str): bln {
         ref a: byt = CString.alloc(candidate)
         if a.adr == null { ret false }
         ref b: byt = CString.alloc(input)

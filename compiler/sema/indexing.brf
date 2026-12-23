@@ -1,7 +1,7 @@
 use Syntax.Ast
 
 mod Sema {
-    priv fn check_index_start(ref state: Checker, id: ulng, node: Ast.Node): Node {
+    fn check_index_start(ref state: Checker, id: ulng, node: Ast.Node): Node {
         let base: ulng = ungroup(state.syntax.nodes, node.left)
         let operand: Node = state.typed.(base)
         let ty: chr = operand.ty
@@ -38,7 +38,7 @@ mod Sema {
         capture
     }
 
-    priv fn check_index_end(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
+    fn check_index_end(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
         let capture: Node = state.typed.(node.left)
         if capture.ty == 'n' { ret no_value('n') }
         let key: chr = @convert(chr, @convert(uint, capture.right))
@@ -49,7 +49,7 @@ mod Sema {
         Node['x', ty, mode, node.left, node.right, @convert(ulng, @convert(uint, abi))]
     }
 
-    priv fn check_positional_index(ref state: Checker, node: Ast.Node, mode: chr): Node {
+    fn check_positional_index(ref state: Checker, node: Ast.Node, mode: chr): Node {
         let capture: Node = state.typed.(node.left)
         let key: chr = @convert(chr, @convert(uint, capture.right))
         if !Types.is_int(key) { state.error = Diag.type_mismatch(node.span.start, key, 'i') }

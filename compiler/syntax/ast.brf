@@ -1,53 +1,53 @@
 use std.Vec
 
 mod Syntax {
-    mod Ast {
-        mod Kind {
-            fn literal(): chr { '0' }
-            fn string(): chr { 'S' }
-            fn list_start(): chr { 'M' }
-            fn list_arg(): chr { '*' }
-            fn list(): chr { 'R' }
-            fn boolean(): chr { 't' }
-            fn character(): chr { 'c' }
-            fn unit(): chr { '[' }
-            fn logical_rhs(): chr { '?' }
-            fn logical(): chr { '&' }
-            fn if_then(): chr { 'T' }
-            fn if_else(): chr { 'E' }
-            fn conditional(): chr { 'I' }
-            fn loop_header(): chr { 'H' }
-            fn range_header(): chr { 'G' }
-            fn loop_body(): chr { 'F' }
-            fn loop_end(): chr { 'K' }
-            fn loop_jump(): chr { 'J' }
-            fn pipe_receiver(): chr { 'O' }
-            fn call_start(): chr { 'Q' }
-            fn call_group(): chr { 'B' }
-            fn call_arg(): chr { 'P' }
-            fn call(): chr { 'C' }
-            fn builtin(): chr { '@' }
-            fn type_operand(): chr { 'Y' }
-            fn ignored(): chr { 'z' }
-            fn layout_name(): chr { 'A' }
-            fn unevaluated(): chr { 'U' }
-            fn name(): chr { 'n' }
-            fn address(): chr { '.' }
-            fn field(): chr { 'D' }
-            fn index_start(): chr { 'N' }
-            fn index(): chr { 'x' }
-            fn record_start(): chr { 'V' }
-            fn record_arg(): chr { 'W' }
-            fn record(): chr { 'X' }
-            fn null_value(): chr { 'Z' }
-            fn unary(): chr { 'u' }
-            fn binary(): chr { 'b' }
-            fn enter_block(): chr { '{' }
-            fn end_block(): chr { '}' }
-            fn binding_start(): chr { 'L' }
-            fn binding(): chr { 'l' }
-            fn assign(): chr { '=' }
-            fn return_stmt(): chr { 'r' }
+    pub mod Ast {
+        pub mod Kind {
+            pub fn literal(): chr { '0' }
+            pub fn string(): chr { 'S' }
+            pub fn list_start(): chr { 'M' }
+            pub fn list_arg(): chr { '*' }
+            pub fn list(): chr { 'R' }
+            pub fn boolean(): chr { 't' }
+            pub fn character(): chr { 'c' }
+            pub fn unit(): chr { '[' }
+            pub fn logical_rhs(): chr { '?' }
+            pub fn logical(): chr { '&' }
+            pub fn if_then(): chr { 'T' }
+            pub fn if_else(): chr { 'E' }
+            pub fn conditional(): chr { 'I' }
+            pub fn loop_header(): chr { 'H' }
+            pub fn range_header(): chr { 'G' }
+            pub fn loop_body(): chr { 'F' }
+            pub fn loop_end(): chr { 'K' }
+            pub fn loop_jump(): chr { 'J' }
+            pub fn pipe_receiver(): chr { 'O' }
+            pub fn call_start(): chr { 'Q' }
+            pub fn call_group(): chr { 'B' }
+            pub fn call_arg(): chr { 'P' }
+            pub fn call(): chr { 'C' }
+            pub fn builtin(): chr { '@' }
+            pub fn type_operand(): chr { 'Y' }
+            pub fn ignored(): chr { 'z' }
+            pub fn layout_name(): chr { 'A' }
+            pub fn unevaluated(): chr { 'U' }
+            pub fn name(): chr { 'n' }
+            pub fn address(): chr { '.' }
+            pub fn field(): chr { 'D' }
+            pub fn index_start(): chr { 'N' }
+            pub fn index(): chr { 'x' }
+            pub fn record_start(): chr { 'V' }
+            pub fn record_arg(): chr { 'W' }
+            pub fn record(): chr { 'X' }
+            pub fn null_value(): chr { 'Z' }
+            pub fn unary(): chr { 'u' }
+            pub fn binary(): chr { 'b' }
+            pub fn enter_block(): chr { '{' }
+            pub fn end_block(): chr { '}' }
+            pub fn binding_start(): chr { 'L' }
+            pub fn binding(): chr { 'l' }
+            pub fn assign(): chr { '=' }
+            pub fn return_stmt(): chr { 'r' }
         }
 
         // Nodes are in source evaluation order, with enter/end markers for each block.
@@ -71,27 +71,27 @@ mod Syntax {
         // preserves evaluation and ABI order across all runtime groups.
         // Layout queries bracket their operand with an unevaluated marker and
         // the builtin node. The marker points forward to that builtin.
-        type Node [span: Diag.Span, kind: chr, op: chr, left: ulng, right: ulng]
-        type TypeName [span: Diag.Span, unit: bln, reference: bln]
-        type Field [name: Diag.Span, ty: TypeName, is_const: bln, is_private: bln]
-        type Record [name: Diag.Span, fields: Vec(Field), scope: ulng, is_private: bln]
-        type Param [name: Diag.Span, ty: TypeName]
-        type ParamGroup [count: ulng, is_type: bln]
+        pub type Node [pub span: Diag.Span, pub kind: chr, pub op: chr, pub left: ulng, pub right: ulng]
+        pub type TypeName [pub span: Diag.Span, pub unit: bln, pub reference: bln]
+        pub type Field [pub name: Diag.Span, pub ty: TypeName, pub is_const: bln, pub is_private: bln]
+        pub type Record [pub name: Diag.Span, pub fields: Vec(Field), pub scope: ulng, pub is_private: bln]
+        pub type Param [pub name: Diag.Span, pub ty: TypeName]
+        pub type ParamGroup [pub count: ulng, pub is_type: bln]
         // An extern declaration shares the signature grammar but has no body.
-        type Function [name: Diag.Span, return_ty: TypeName, params: Vec(Param), type_params: Vec(Diag.Span),
-            groups: Vec(ParamGroup), nodes: Vec(Node), body: ulng, scope: ulng, is_private: bln, is_contract: bln]
+        pub type Function [pub name: Diag.Span, pub return_ty: TypeName, pub params: Vec(Param), pub type_params: Vec(Diag.Span),
+            pub groups: Vec(ParamGroup), pub nodes: Vec(Node), pub body: ulng, pub scope: ulng, pub is_private: bln, pub is_contract: bln]
         // Roots are per file. Non-root entries are module fragments, which
         // semantic analysis merges by path before resolving declarations.
         // A list begins with its elements in source order, linked through
         // list_arg markers. The final node carries the count and last marker.
-        type Contract [name: Diag.Span, args: Vec(TypeName)]
-        type ModuleParam [name: Diag.Span, bounds: Vec(Contract)]
-        type Module [name: Diag.Span, parent: ulng, file: ulng, is_private: bln, params: Vec(ModuleParam), contracts: Vec(Contract)]
-        type Import [name: Diag.Span, path: Diag.Span, scope: ulng, is_alias: bln, is_private: bln]
-        type Program [functions: Vec(Function), records: Vec(Record), annotations: Vec(TypeName),
-            modules: Vec(Module), imports: Vec(Import)]
+        pub type Contract [pub name: Diag.Span, pub args: Vec(TypeName)]
+        pub type ModuleParam [pub name: Diag.Span, pub bounds: Vec(Contract)]
+        pub type Module [pub name: Diag.Span, pub parent: ulng, pub file: ulng, pub is_private: bln, pub params: Vec(ModuleParam), pub contracts: Vec(Contract)]
+        pub type Import [pub name: Diag.Span, pub path: Diag.Span, pub scope: ulng, pub is_alias: bln, pub is_private: bln]
+        pub type Program [pub functions: Vec(Function), pub records: Vec(Record), pub annotations: Vec(TypeName),
+            pub modules: Vec(Module), pub imports: Vec(Import)]
 
-        fn free(ref program: Program) {
+        pub fn free(ref program: Program) {
             for i: ulng in 0..program.functions.len() {
                 program.functions.(i).params.free()
                 program.functions.(i).type_params.free()
@@ -112,14 +112,14 @@ mod Syntax {
             program.imports.free()
         }
 
-        priv fn free_contracts(ref contracts: Vec(Contract)) {
+        fn free_contracts(ref contracts: Vec(Contract)) {
             for i: ulng in 0..contracts.len() { contracts.(i).args.free() }
             contracts.free()
         }
 
         // The lexer has already established that this expression's spelling
         // is a type path. Find the first node so the path can be erased.
-        fn path_start(nodes: Vec(Node), root: ulng): ulng {
+        pub fn path_start(nodes: Vec(Node), root: ulng): ulng {
             let id: ulng = root
             for {
                 let node: Node = nodes.(id)
@@ -134,6 +134,6 @@ mod Syntax {
             }
         }
 
-        fn absent(): ulng { @max(ulng) }
+        pub fn absent(): ulng { @max(ulng) }
     }
 }

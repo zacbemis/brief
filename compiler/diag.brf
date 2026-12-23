@@ -5,34 +5,34 @@ use std.Ulng
 use std.memory
 
 mod Diag {
-    type Span [start: ulng, end: ulng]
-    type Error [offset: ulng, message: Str, subject: Str, suffix: Str, subject_ty: chr, expected: chr, converted_to: chr]
+    pub type Span [pub start: ulng, pub end: ulng]
+    pub type Error [offset: ulng, pub message: Str, subject: Str, suffix: Str, subject_ty: chr, expected: chr, converted_to: chr]
 
-    fn none(): Error {
+    pub fn none(): Error {
         error(0, "")
     }
 
-    fn error(offset: ulng, message: Str): Error {
+    pub fn error(offset: ulng, message: Str): Error {
         Error[offset, message, "", "", '\0', '\0', '\0']
     }
 
-    fn named(offset: ulng, message: Str, subject: Str, suffix: Str): Error {
+    pub fn named(offset: ulng, message: Str, subject: Str, suffix: Str): Error {
         Error[offset, message, subject, suffix, '\0', '\0', '\0']
     }
 
-    fn typed(offset: ulng, message: Str, subject: chr, suffix: Str): Error {
+    pub fn typed(offset: ulng, message: Str, subject: chr, suffix: Str): Error {
         Error[offset, message, "", suffix, subject, '\0', '\0']
     }
 
-    fn type_mismatch(offset: ulng, expected: chr, actual: chr): Error {
+    pub fn type_mismatch(offset: ulng, expected: chr, actual: chr): Error {
         Error[offset, "expected", "", "", actual, expected, '\0']
     }
 
-    fn conversion(offset: ulng, src: chr, dst: chr): Error {
+    pub fn conversion(offset: ulng, src: chr, dst: chr): Error {
         Error[offset, "cannot convert", "", "", src, '\0', dst]
     }
 
-    fn report(files: Source.Files, types: Types.Table, error: Error) {
+    pub fn report(files: Source.Files, types: Types.Table, error: Error) {
         let input: Source.Input = Source.at(files, error.offset)
         let source: Arr(byt) = files.bytes.values()
         let line: ulng = 1
@@ -74,7 +74,7 @@ mod Diag {
         IO.eprintln(error.suffix)
     }
 
-    priv fn print_type(types: Types.Table, ty: chr) {
+    fn print_type(types: Types.Table, ty: chr) {
         if Types.is_ref(ty) { IO.eprint("ref ") }
         if Types.is_address(ty) { IO.eprint("adr(") }
         let base: chr = if Types.is_pointer(ty) { Types.pointee(ty) } else { ty }
@@ -82,7 +82,7 @@ mod Diag {
         if Types.is_address(ty) { IO.eprint(")") }
     }
 
-    priv fn print_number(value: ulng) {
+    fn print_number(value: ulng) {
         let text: Str = Ulng.to_str(value)
         IO.eprint(text)
         memory.free(text.data)

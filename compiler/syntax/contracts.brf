@@ -2,8 +2,8 @@ use std.Vec
 use Syntax.Ast
 
 mod Syntax {
-    mod Parser {
-        priv fn contract_list(ref cursor: Cursor, ref contracts: Vec(Ast.Contract)) {
+    pub mod Parser {
+        fn contract_list(ref cursor: Cursor, ref contracts: Vec(Ast.Contract)) {
             for cursor.error.message.is_empty() {
                 expect(cursor, "@", "expected a contract name beginning with `@`")
                 let name: Diag.Span = identifier(cursor, "expected contract name")

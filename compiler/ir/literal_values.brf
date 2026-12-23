@@ -5,14 +5,14 @@ mod Ir {
     // Both literals call their contract constructor with static or stack data.
     // The contract's parameters fix the ABI, so the callee is called directly
     // instead of walking argument markers.
-    priv fn lower_string(ref state: Lowerer, node: Sema.Node): Value {
+    fn lower_string(ref state: Lowerer, node: Sema.Node): Value {
         let first: ulng = state.arguments.len()
         state.arguments.add(Argument[Types.reference('y'), string_value(node.right)])
         state.arguments.add(Argument['L', constant(node.left)])
         emit_call(state, node.value, node.ty, first, 2)
     }
 
-    priv fn lower_list(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
+    fn lower_list(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
         let element: chr = node.op
         let count: ulng = node.left
         let base: Value = stack_buffer(state, Types.reference(element), constant(count))

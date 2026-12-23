@@ -146,20 +146,20 @@ use std.Set
 
 // Case-insensitive ASCII letters: equal keys must hash equally.
 mod Letter: @Eq & @Hash {
-    type Letter [code: byt]
+    pub type Letter [pub code: byt]
 
-    fn lower(self: Letter): byt {
+    pub fn lower(self: Letter): byt {
         if self.code >= 65 && self.code <= 90 { self.code + 32 } else { self.code }
     }
-    fn @eq(self: Letter, other: Letter): bln { lower(self) == lower(other) }
-    fn @hash(self: Letter): ulng { @hash(lower(self)) }
+    pub fn @eq(self: Letter, other: Letter): bln { lower(self) == lower(other) }
+    pub fn @hash(self: Letter): ulng { @hash(lower(self)) }
 }
 
 mod Point: @Eq & @Hash {
-    type Point [x: int, y: int]
+    pub type Point [pub x: int, pub y: int]
 
-    fn @eq(self: Point, other: Point): bln { self.x == other.x && self.y == other.y }
-    fn @hash(self: Point): ulng { @hash(self.x) * 31 + @hash(self.y) }
+    pub fn @eq(self: Point, other: Point): bln { self.x == other.x && self.y == other.y }
+    pub fn @hash(self: Point): ulng { @hash(self.x) * 31 + @hash(self.y) }
 }
 
 fn main(): int {
@@ -210,9 +210,9 @@ use std.Set
 use std.Vec
 
 mod Bucketed: @Eq & @Hash {{
-    type Bucketed [v: int]
-    fn @eq(self: Bucketed, other: Bucketed): bln {{ self.v == other.v }}
-    fn @hash(self: Bucketed): ulng {{ @convert(ulng, self.v % 7) }}
+    pub type Bucketed [pub v: int]
+    pub fn @eq(self: Bucketed, other: Bucketed): bln {{ self.v == other.v }}
+    pub fn @hash(self: Bucketed): ulng {{ @convert(ulng, self.v % 7) }}
 }}
 
 fn main(): int {{

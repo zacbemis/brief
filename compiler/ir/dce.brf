@@ -1,7 +1,7 @@
 use std.Vec
 
 mod Ir {
-    fn reachable_functions(program: Ir.Program): Vec(bln) {
+    pub fn reachable_functions(program: Ir.Program): Vec(bln) {
         let reachable: Vec(bln) = Vec(bln).with_capacity(program.functions.len())
         for 0..program.functions.len() { reachable.add(false) }
         let work: Vec(ulng) = Vec(ulng).new()
@@ -39,13 +39,13 @@ mod Ir {
         reachable
     }
 
-    priv fn mark_string_value(value: Ir.Value, used: Vec(bln)) {
+    fn mark_string_value(value: Ir.Value, used: Vec(bln)) {
         if value.string != @max(ulng) {
             used.(value.string) = true
         }
     }
 
-    fn used_strings(program: Ir.Program, reachable: Vec(bln)): Vec(bln) {
+    pub fn used_strings(program: Ir.Program, reachable: Vec(bln)): Vec(bln) {
         let used: Vec(bln) = Vec(bln).with_capacity(program.strings.len())
         for 0..program.strings.len() { used.add(false) }
         for i: ulng in 0..program.functions.len() {

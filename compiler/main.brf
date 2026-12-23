@@ -6,13 +6,13 @@ use std.Vec
 use std.memory
 
 mod Cli {
-    type Options [inputs: Vec(ulng), output: Str, emit_qbe: bln, emit_llvm: bln, no_std: bln, small: bln, release: bln]
+    type Options [pub inputs: Vec(ulng), pub output: Str, pub emit_qbe: bln, pub emit_llvm: bln, pub no_std: bln, pub small: bln, pub release: bln]
     // `error` is '\0' when parsing succeeds: 'o' unknown option with
     // `argument`, 'm' missing `-o` path, 'u' missing inputs, 'c' conflicting
     // options with a diagnostic in `argument`.
-    type Result [options: Options, error: chr, argument: Str, help: bln]
+    pub type Result [pub options: Options, pub error: chr, pub argument: Str, pub help: bln]
 
-    fn parse(args: Arr(Str)): Result {
+    pub fn parse(args: Arr(Str)): Result {
         let inputs: Vec(ulng) = Vec(ulng).new()
         let output: Str = ""
         let emit_qbe: bln = false

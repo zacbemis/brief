@@ -1,9 +1,9 @@
 mod Backend {
-    mod Qbe {
+    pub mod Qbe {
         // The C entry point builds the argument vector before user code runs,
         // mirroring stage 0's emitted wrapper. Arguments keep their pointers
         // into the original argv strings, and the buffer is freed afterwards.
-        priv fn emit_main_args(program: Ir.Program): bln {
+        fn emit_main_args(program: Ir.Program): bln {
             let spec: Sema.MainArgsSpec = program.main_args
             let size: ulng = program.types.size(spec.str_ty)
             if !write("export function w $main(w %argc, l %argv) {\n@start\n    %buf_slot =l alloc8 8\n    %len_slot =l alloc8 8\n    %i_slot =l alloc8 8\n    storel 0, %buf_slot\n    storel 0, %len_slot\n    %argc_pos =w csgtw %argc, 0\n    jnz %argc_pos, @check_argv, @call_main\n@check_argv\n    %argv_nz =w cnel %argv, 0\n    jnz %argv_nz, @alloc_buf, @call_main\n@alloc_buf\n    %n =l extsw %argc\n    %bytes =l mul %n, ") { ret false }

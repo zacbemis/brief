@@ -4,20 +4,30 @@ use Syntax.Ast.Kind
 use Syntax.Lexer
 
 mod Syntax {
-    mod Parser {
-        priv type Path [span: Diag.Span, last: Diag.Span]
+    pub mod Parser {
+        type Path [span: Diag.Span, last: Diag.Span]
 
-        priv fn items(ref cursor: Cursor, ref program: Ast.Program) {
+        fn private_declaration(ref cursor: Cursor, field: bln): bln {
+            if !cursor.lexer.matches(cursor.lookahead, "pub") { ret cursor.module_depth != 0 }
+            if cursor.module_depth == 0 {
+                cursor.error = Diag.error(cursor.lookahead.span.start, "`pub` has no effect at the top level; declare the item inside a module")
+                ret false
+            }
+            advance(cursor)
+            if cursor.lexer.matches(cursor.lookahead, "pub") {
+                cursor.error = Diag.error(cursor.lookahead.span.start,
+                    if field { "duplicate `pub` modifier on field" } else { "duplicate `pub` modifier" })
+            } else if !field && cursor.lexer.matches(cursor.lookahead, "use") {
+                cursor.error = Diag.error(cursor.lookahead.span.start, "`use` bindings are already local to their file; remove `pub`")
+            }
+            false
+        }
+
+        fn items(ref cursor: Cursor, ref program: Ast.Program) {
             let any: bln = false
             for cursor.error.message.is_empty() && !at_eof(cursor) && (cursor.module_depth == 0 || cursor.lookahead.symbol != '}') {
-                let is_private: bln = cursor.lexer.matches(cursor.lookahead, "priv")
-                if is_private {
-                    if cursor.module_depth == 0 {
-                        cursor.error = Diag.error(cursor.lookahead.span.start, "`priv` is not allowed on top-level items")
-                        ret
-                    }
-                    advance(cursor)
-                }
+                let is_private: bln = private_declaration(cursor, false)
+                if !cursor.error.message.is_empty() { ret }
                 let external: bln = cursor.lexer.matches(cursor.lookahead, "extern")
                 if external || cursor.lexer.matches(cursor.lookahead, "fn") {
                     if external { advance(cursor) }
@@ -27,7 +37,7 @@ mod Syntax {
                     program.records.add(record_decl(cursor, is_private))
                 } else if cursor.lexer.matches(cursor.lookahead, "mod") {
                     module_decl(cursor, program, is_private)
-                } else if !is_private && cursor.lexer.matches(cursor.lookahead, "use") {
+                } else if cursor.lexer.matches(cursor.lookahead, "use") {
                     advance(cursor)
                     let target: Path = path(cursor)
                     let name: Diag.Span = target.last
@@ -36,6 +46,8 @@ mod Syntax {
                         name = identifier(cursor, "expected `use` alias")
                     }
                     program.imports.add(Ast.Import[name, target.span, cursor.scope, false, false])
+                } else if cursor.module_depth != 0 && !is_private {
+                    cursor.error = Diag.error(cursor.lookahead.span.start, "expected `fn`, `extern`, `type`, or `mod` after `pub`")
                 } else {
                     cursor.error = Diag.error(cursor.lookahead.span.start,
                         if cursor.module_depth != 0 { "expected module item" } else if any { "expected end of file" } else { "expected `fn`" })
@@ -44,7 +56,7 @@ mod Syntax {
             }
         }
 
-        priv fn module_decl(ref cursor: Cursor, ref program: Ast.Program, is_private: bln) {
+        fn module_decl(ref cursor: Cursor, ref program: Ast.Program, is_private: bln) {
             advance(cursor)
             let name: Diag.Span = identifier(cursor, "expected module name")
             if !cursor.error.message.is_empty() { ret }
@@ -76,7 +88,7 @@ mod Syntax {
             cursor.scope = parent
         }
 
-        priv fn module_params(ref cursor: Cursor, ref params: Vec(Ast.ModuleParam)) {
+        fn module_params(ref cursor: Cursor, ref params: Vec(Ast.ModuleParam)) {
             advance(cursor)
             for cursor.error.message.is_empty() {
                 let span: Diag.Span = identifier(cursor, "expected module type parameter")
@@ -91,7 +103,7 @@ mod Syntax {
             expect(cursor, ")", "expected `)` after module parameters")
         }
 
-        priv fn identifier(ref cursor: Cursor, message: std.Str): Diag.Span {
+        fn identifier(ref cursor: Cursor, message: std.Str): Diag.Span {
             let token: Lexer.Token = cursor.lookahead
             if cursor.error.message.is_empty() {
                 if cursor.lexer.is_ident(token) { advance(cursor) }
@@ -100,7 +112,7 @@ mod Syntax {
             token.span
         }
 
-        priv fn path(ref cursor: Cursor): Path {
+        fn path(ref cursor: Cursor): Path {
             let first: Lexer.Token = cursor.lookahead
             if !cursor.lexer.is_ident(first) {
                 if cursor.error.message.is_empty() { cursor.error = Diag.error(first.span.start, "expected a name") }
@@ -116,7 +128,7 @@ mod Syntax {
 
         // Record construction needs a type path. Other dotted expressions
         // pass through postfix parsing so the checker can see their receiver.
-        priv fn constructor_path(ref cursor: Cursor, grouped: bln): Diag.Span {
+        fn constructor_path(ref cursor: Cursor, grouped: bln): Diag.Span {
             let first: Lexer.Token = cursor.lookahead
             let lexer: Lexer = cursor.lexer
             let scanned: Lexer.TypeScan = lexer.scan_type(first, cursor.depth)
@@ -128,7 +140,7 @@ mod Syntax {
             Diag.Span[first.span.start, first.span.start]
         }
 
-        priv fn path_root(ref cursor: Cursor, id: ulng): ulng {
+        fn path_root(ref cursor: Cursor, id: ulng): ulng {
             if !cursor.lexer.is_type_syntax(cursor.nodes.(id).span) { ret Ast.absent() }
             Ast.path_start(cursor.nodes, id)
         }

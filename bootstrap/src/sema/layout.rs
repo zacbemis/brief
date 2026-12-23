@@ -75,7 +75,7 @@ impl Checker<'_> {
                     name: field_name,
                     ty: field_ty,
                     is_const: field.is_const,
-                    is_private: field.visibility.is_private(),
+                    is_private: field.visibility.private_in(scope.module)?,
                     ty_span: field.ty.span,
                 });
             }

@@ -6,9 +6,9 @@ use Syntax.Ast.Kind
 use Syntax.Lexer
 
 mod Syntax {
-    mod Parser {
-        type Result [program: Ast.Program, error: Diag.Error]
-        priv type Cursor [lexer: Lexer, lookahead: Lexer.Token, error: Diag.Error, nodes: Vec(Ast.Node),
+    pub mod Parser {
+        pub type Result [pub program: Ast.Program, pub error: Diag.Error]
+        type Cursor [lexer: Lexer, lookahead: Lexer.Token, error: Diag.Error, nodes: Vec(Ast.Node),
             annotations: Vec(Ast.TypeName), scope: ulng, depth: int, module_depth: int]
 
         fn empty_program(): Ast.Program {
@@ -16,7 +16,7 @@ mod Syntax {
                 Vec(Ast.Module).new(), Vec(Ast.Import).new()]
         }
 
-        fn parse(source: Arr(byt), inputs: Vec(Source.Input)): Result {
+        pub fn parse(source: Arr(byt), inputs: Vec(Source.Input)): Result {
             let program: Ast.Program = empty_program()
             for i: ulng in 0..inputs.len() {
                 let error: Diag.Error = append(program, source, inputs.(i), i)
@@ -30,11 +30,11 @@ mod Syntax {
         }
 
         // Stage 1 can append files after the first parse to load std modules.
-        fn append(ref program: Ast.Program, source: Arr(byt), input: Source.Input, file: ulng): Diag.Error {
+        pub fn append(ref program: Ast.Program, source: Arr(byt), input: Source.Input, file: ulng): Diag.Error {
             parse_file(program, source.slice(0, input.end), input.start, file)
         }
 
-        priv fn parse_file(ref program: Ast.Program, source: Arr(byt), start: ulng, file: ulng): Diag.Error {
+        fn parse_file(ref program: Ast.Program, source: Arr(byt), start: ulng, file: ulng): Diag.Error {
             let lexer: Lexer = Lexer.start(source, start)
             let first: Lexer.Token = lexer.next()
             let root: ulng = program.modules.len()
@@ -50,7 +50,7 @@ mod Syntax {
         // Stage 0 charges every block and every expression one level against
         // the same budget. `enter_depth` mirrors `Parser::enter_depth` there so
         // both compilers accept exactly the same programs.
-        priv fn enter_depth(ref cursor: Cursor, span: Diag.Span): bln {
+        fn enter_depth(ref cursor: Cursor, span: Diag.Span): bln {
             cursor.depth += 1
             if cursor.depth > Lexer.nesting_limit() {
                 cursor.error = Diag.error(span.start, Lexer.nesting_error())
@@ -59,11 +59,11 @@ mod Syntax {
             true
         }
 
-        priv fn leave_depth(ref cursor: Cursor) {
+        fn leave_depth(ref cursor: Cursor) {
             cursor.depth -= 1
         }
 
-        priv fn block(ref cursor: Cursor, opens_scope: bln): ulng {
+        fn block(ref cursor: Cursor, opens_scope: bln): ulng {
             let open: Diag.Span = cursor.lookahead.span
             expect(cursor, "{", "expected `{`")
             if !cursor.error.message.is_empty() { ret Ast.absent() }
@@ -73,12 +73,14 @@ mod Syntax {
             result
         }
 
-        priv fn block_body(ref cursor: Cursor, open: Diag.Span, opens_scope: bln): ulng {
+        fn block_body(ref cursor: Cursor, open: Diag.Span, opens_scope: bln): ulng {
             if opens_scope { push(cursor, Ast.Node[open, Kind.enter_block(), '\0', 0, 0]) }
             let tail: ulng = Ast.absent()
             for cursor.error.message.is_empty() && cursor.lookahead.symbol != '}' && !at_eof(cursor) {
                 let reference: bln = cursor.lexer.matches(cursor.lookahead, "ref")
-                if reference || cursor.lexer.matches(cursor.lookahead, "let") {
+                if cursor.lexer.matches(cursor.lookahead, "pub") {
+                    cursor.error = Diag.error(cursor.lookahead.span.start, "`pub` is only allowed on module items and type fields")
+                } else if reference || cursor.lexer.matches(cursor.lookahead, "let") {
                     binding(cursor, reference)
                 } else if cursor.lexer.matches(cursor.lookahead, "for") {
                     for_statement(cursor)
@@ -129,7 +131,7 @@ mod Syntax {
             push(cursor, Ast.Node[Diag.Span[open.start, end], Kind.end_block(), '\0', tail, 0])
         }
 
-        priv fn binding(ref cursor: Cursor, reference: bln) {
+        fn binding(ref cursor: Cursor, reference: bln) {
             advance(cursor)
             let name: Lexer.Token = cursor.lookahead
             if !cursor.lexer.is_ident(name) {
@@ -149,7 +151,7 @@ mod Syntax {
             push(cursor, Ast.Node[name.span, Kind.binding(), '\0', value, start])
         }
 
-        priv fn type_name(ref cursor: Cursor, reference: bln): Ast.TypeName {
+        fn type_name(ref cursor: Cursor, reference: bln): Ast.TypeName {
             let token: Lexer.Token = cursor.lookahead
             let span: Diag.Span = token.span
             let unit: bln = token.symbol == '['
@@ -164,13 +166,13 @@ mod Syntax {
             Ast.TypeName[span, unit, reference]
         }
 
-        priv fn annotation(ref cursor: Cursor, reference: bln): ulng {
+        fn annotation(ref cursor: Cursor, reference: bln): ulng {
             let id: ulng = cursor.annotations.len()
             cursor.annotations.add(type_name(cursor, reference))
             id
         }
 
-        priv fn place(ref cursor: Cursor, expression_id: ulng): ulng {
+        fn place(ref cursor: Cursor, expression_id: ulng): ulng {
             let id: ulng = expression_id
             for {
                 let node: Ast.Node = cursor.nodes.(id)
@@ -180,7 +182,7 @@ mod Syntax {
             }
         }
 
-        priv fn expression(ref cursor: Cursor, minimum: int, grouped: bln): ulng {
+        fn expression(ref cursor: Cursor, minimum: int, grouped: bln): ulng {
             if !cursor.error.message.is_empty() { ret Ast.absent() }
             if !enter_depth(cursor, cursor.lookahead.span) { ret Ast.absent() }
             let result: ulng = expression_inner(cursor, minimum, grouped)
@@ -188,7 +190,7 @@ mod Syntax {
             result
         }
 
-        priv fn expression_inner(ref cursor: Cursor, minimum: int, grouped: bln): ulng {
+        fn expression_inner(ref cursor: Cursor, minimum: int, grouped: bln): ulng {
             let left: ulng = postfix(cursor, prefix(cursor, grouped), grouped)
             for cursor.error.message.is_empty() {
                 let token: Lexer.Token = cursor.lookahead
@@ -209,7 +211,7 @@ mod Syntax {
             left
         }
 
-        priv fn postfix(ref cursor: Cursor, base: ulng, grouped: bln): ulng {
+        fn postfix(ref cursor: Cursor, base: ulng, grouped: bln): ulng {
             let id: ulng = base
             for cursor.error.message.is_empty() && cursor.lexer.matches(cursor.lookahead, ".") {
                 advance(cursor)
@@ -230,7 +232,7 @@ mod Syntax {
             id
         }
 
-        priv fn index_expression(ref cursor: Cursor, base: ulng): ulng {
+        fn index_expression(ref cursor: Cursor, base: ulng): ulng {
             let open: Lexer.Token = cursor.lookahead
             let start: ulng = push(cursor, Ast.Node[open.span, Kind.index_start(), 'e', base, 0])
             advance(cursor)
@@ -243,7 +245,7 @@ mod Syntax {
             index
         }
 
-        priv fn prefix(ref cursor: Cursor, grouped: bln): ulng {
+        fn prefix(ref cursor: Cursor, grouped: bln): ulng {
             let token: Lexer.Token = cursor.lookahead
             if !token.error.is_empty() {
                 cursor.error = Diag.error(token.span.start, token.error)
@@ -309,7 +311,7 @@ mod Syntax {
             Ast.absent()
         }
 
-        priv fn binding_power(op: chr): int {
+        fn binding_power(op: chr): int {
             if op == Ops.logical_or() { ret 1 }
             if op == Ops.logical_and() { ret 2 }
             if op == Ops.or() { ret 3 }
@@ -323,20 +325,20 @@ mod Syntax {
             0
         }
 
-        priv fn push(ref cursor: Cursor, node: Ast.Node): ulng {
+        fn push(ref cursor: Cursor, node: Ast.Node): ulng {
             let id: ulng = cursor.nodes.len()
             cursor.nodes.add(node)
             id
         }
 
-        priv fn boundary(ref cursor: Cursor) {
+        fn boundary(ref cursor: Cursor) {
             let next: Lexer.Token = cursor.lookahead
             if cursor.error.message.is_empty() && !next.newline_before && next.symbol != '}' && !at_eof(cursor) {
                 cursor.error = Diag.error(next.span.start, "expected newline or `}`")
             }
         }
 
-        priv fn expect(ref cursor: Cursor, spelling: Str, message: Str) {
+        fn expect(ref cursor: Cursor, spelling: Str, message: Str) {
             if !cursor.error.message.is_empty() { ret }
             if !cursor.lexer.matches(cursor.lookahead, spelling) {
                 cursor.error = Diag.error(cursor.lookahead.span.start, message)
@@ -345,11 +347,11 @@ mod Syntax {
             advance(cursor)
         }
 
-        priv fn at_eof(ref cursor: Cursor): bln {
+        fn at_eof(ref cursor: Cursor): bln {
             cursor.lookahead.span.start == cursor.lookahead.span.end
         }
 
-        priv fn advance(ref cursor: Cursor) {
+        fn advance(ref cursor: Cursor) {
             cursor.lookahead = cursor.lexer.next()
         }
     }

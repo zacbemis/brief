@@ -1,13 +1,13 @@
 mod std {
-    mod Sys {
-        mod Errno {
-            extern fn __error(): ref int
+    pub mod Sys {
+        pub mod Errno {
+            pub extern fn __error(): ref int
 
-            fn value(): int {
+            pub fn value(): int {
                 __error()
             }
 
-            fn is_interrupted(): bln {
+            pub fn is_interrupted(): bln {
                 let eintr: int = 4
                 __error() == eintr
             }

@@ -13,20 +13,20 @@ type Tag [
 fn level(): int { 1000 }
 
 mod Point {
-    type t [
-        x: int
-        y: int
+    pub type t [
+        pub x: int
+        pub y: int
     ]
 
-    fn new(x: int, y: int): t {
+    pub fn new(x: int, y: int): t {
         t[x, y]
     }
 
-    fn sum(ref p: t): int {
+    pub fn sum(ref p: t): int {
         p.x + p.y
     }
 
-    fn pick(ref a: t, ref b: t): ref t {
+    pub fn pick(ref a: t, ref b: t): ref t {
         if sum(a) >= sum(b) {
             a
         } else {
@@ -36,39 +36,39 @@ mod Point {
 }
 
 mod Size {
-    type t [
-        w: int
-        h: int
+    pub type t [
+        pub w: int
+        pub h: int
     ]
 
-    fn new(w: int, h: int): t {
+    pub fn new(w: int, h: int): t {
         t[w, h]
     }
 
-    fn area(s: t): int {
+    pub fn area(s: t): int {
         s.w * s.h
     }
 }
 
 // Forward declarations & mutual recursion across modules (functions and `ref` structs).
 mod Even {
-    type Node [
-        v: int
-        ref next: Odd.Node
+    pub type Node [
+        pub v: int
+        pub ref next: Odd.Node
     ]
 
-    fn is_even(n: int): bln {
+    pub fn is_even(n: int): bln {
         if n == 0 { true } else { Odd.is_odd(n - 1) }
     }
 }
 
 mod Odd {
-    type Node [
-        v: int
-        ref next: Even.Node
+    pub type Node [
+        pub v: int
+        pub ref next: Even.Node
     ]
 
-    fn is_odd(n: int): bln {
+    pub fn is_odd(n: int): bln {
         if n == 0 { false } else { Even.is_even(n - 1) }
     }
 }
@@ -76,24 +76,24 @@ mod Odd {
 // Nested modules and lexical lookup order:
 // 1. Local/param > 2. Current module > 3. Enclosing modules (inner -> outer) > 4. Top-level.
 mod Outer {
-    type Tag [
-        v: int
-        extra: int
+    pub type Tag [
+        pub v: int
+        pub extra: int
     ]
 
-    fn level(): int { 100 }
+    pub fn level(): int { 100 }
 
-    mod Sibling {
-        fn value(): int { 7 }
+    pub mod Sibling {
+        pub fn value(): int { 7 }
     }
 
-    mod Mid {
-        fn level(): int { 10 }
+    pub mod Mid {
+        pub fn level(): int { 10 }
 
-        mod Inner {
-            fn own(): int { 1 }
+        pub mod Inner {
+            pub fn own(): int { 1 }
 
-            fn resolve_order(param_val: int): int {
+            pub fn resolve_order(param_val: int): int {
                 // `own()` -> Inner (1); `level()` -> Mid (10); `Tag` -> Outer.Tag;
                 // `Sibling.value()` -> walks up to Outer.Sibling (7); `Size.area` -> top-level.
                 let t: Tag = Tag[2, 3]
@@ -101,12 +101,12 @@ mod Outer {
                 param_val + own() + level() + t.v + t.extra + Sibling.value() + Size.area(s)
             }
 
-            fn main(x: int): int {
+            pub fn main(x: int): int {
                 x * 2
             }
         }
 
-        fn from_mid(): int {
+        pub fn from_mid(): int {
             level() + Outer.level() + Inner.own()
         }
     }
@@ -176,54 +176,54 @@ type A_B_t [ v: int ]
 fn A_B_c(): int { 1 }
 
 mod A_B {
-    type t [ v: int ]
-    fn c(): int { 2 }
+    pub type t [ pub v: int ]
+    pub fn c(): int { 2 }
 }
 
 mod A {
-    type B_t [ v: int ]
-    fn B_c(): int { 4 }
+    pub type B_t [ pub v: int ]
+    pub fn B_c(): int { 4 }
 
-    mod B {
-        type t [ v: int ]
-        fn c(): int { 8 }
+    pub mod B {
+        pub type t [ pub v: int ]
+        pub fn c(): int { 8 }
     }
 }
 
 // Nested module shadowing its own enclosing module name.
 mod Same {
-    fn outer_only(): int { 10 }
-    mod Same {
-        fn inner(): int { 20 }
-        fn check(): int { outer_only() + inner() + Same.inner() }
+    pub fn outer_only(): int { 10 }
+    pub mod Same {
+        pub fn inner(): int { 20 }
+        pub fn check(): int { outer_only() + inner() + Same.inner() }
     }
 }
 
 // `extern fn` inside modules links directly to unmangled C symbols;
 // duplicate raw C externs in separate modules and Brief functions with the same name coexist.
 mod LibC {
-    extern fn malloc(size: ulng): ref byt
-    extern fn free(ref memory: byt)
-    extern fn memset(ref dst: byt, c: int, n: ulng): ref byt
-    extern fn memchr(ref s: byt, c: int, n: ulng): ref byt
-    extern fn memcpy(ref dst: Vec2.t, ref src: Vec2.t, n: ulng): ref Vec2.t
-    extern fn abs(n: int): int
-    extern fn htons(hostshort: usht): usht
-    extern fn ntohs(netshort: usht): usht
+    pub extern fn malloc(size: ulng): ref byt
+    pub extern fn free(ref memory: byt)
+    pub extern fn memset(ref dst: byt, c: int, n: ulng): ref byt
+    pub extern fn memchr(ref s: byt, c: int, n: ulng): ref byt
+    pub extern fn memcpy(ref dst: Vec2.t, ref src: Vec2.t, n: ulng): ref Vec2.t
+    pub extern fn abs(n: int): int
+    pub extern fn htons(hostshort: usht): usht
+    pub extern fn ntohs(netshort: usht): usht
 }
 
 mod AltC {
-    extern fn abs(n: int): int
+    pub extern fn abs(n: int): int
 }
 
 mod BriefMath {
-    fn abs(n: int): int { n * 3 }
+    pub fn abs(n: int): int { n * 3 }
 }
 
 mod Vec2 {
-    type t [
-        x: int
-        y: int
+    pub type t [
+        pub x: int
+        pub y: int
     ]
 }
 
@@ -276,30 +276,30 @@ fn module_mangling_collision_resistance_and_nested_main() {
             "\
 // Verify length-prefixed mangling distinguishes underscore boundaries and nested `main`.
 mod a_b {
-    type c [ v: int ]
-    fn c_fn(): int { 1 }
-    fn main(): int { 10 }
+    pub type c [ pub v: int ]
+    pub fn c_fn(): int { 1 }
+    pub fn main(): int { 10 }
 }
 
 mod a {
-    mod b {
-        type c [ v: int ]
-        fn c_fn(): int { 2 }
+    pub mod b {
+        pub type c [ pub v: int ]
+        pub fn c_fn(): int { 2 }
     }
 
-    fn b_1c(): int { 4 }
+    pub fn b_1c(): int { 4 }
 }
 
 mod sub {
-    mod deep {
-        fn val(): int { 999 }
+    pub mod deep {
+        pub fn val(): int { 999 }
     }
 }
 
 mod outer {
-    mod sub {
-        mod deep {
-            fn val(): int { 20 }
+    pub mod sub {
+        pub mod deep {
+            pub fn val(): int { 20 }
         }
     }
 }
@@ -310,7 +310,7 @@ mod inner {
     use sub.deep as d
     use outer.sub as sub
 
-    fn run(): int { d.val() }
+    pub fn run(): int { d.val() }
 }
 
 fn main(): int {
@@ -332,14 +332,14 @@ fn private_state_is_encapsulated_behind_public_functions() {
             "private_encapsulation",
             "\
 mod Counter {
-    type t [priv count: int, priv step: int]
-    priv mod Rules {
-        fn clamp(value: int): int { if value > 100 { 100 } else { value } }
+    pub type t [count: int, step: int]
+    mod Rules {
+        pub fn clamp(value: int): int { if value > 100 { 100 } else { value } }
     }
 
-    fn new(step: int): t { t[0, step] }
-    fn tick(ref self: t) { self.count = Rules.clamp(self.count + self.step) }
-    fn get(self: t): int { self.count }
+    pub fn new(step: int): t { t[0, step] }
+    pub fn tick(ref self: t) { self.count = Rules.clamp(self.count + self.step) }
+    pub fn get(self: t): int { self.count }
 }
 
 fn main(): int {

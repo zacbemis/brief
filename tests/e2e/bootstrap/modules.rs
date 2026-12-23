@@ -19,6 +19,11 @@ fn modules_and_multiple_inputs_match_stage_zero() {
 
     for (first, second, third) in [
         (
+            "type Root[answer: int]\nfn read(r: Root): int { r.answer }\nmod Api { pub type Pair[pub const ref first: int, pub int] }",
+            "mod Lib { pub mod Export = Api\npub fn sum(p: Export.Pair): int { read(Root[p.first + p.1]) } }",
+            "fn main(): int { let x: int = 20\nLib.sum(Lib.Export.Pair[x, 22]) }",
+        ),
+        (
             "fn helper(p: Pair): int { p.x + p.y } // last line without a newline",
             "fn main(): int { helper(Pair[21, 21]) }\ntype Pair[x: int, y: int]",
             "",
@@ -26,30 +31,30 @@ fn modules_and_multiple_inputs_match_stage_zero() {
         (
             r#"
 mod Lib {
-    mod Left {
-        type Left[priv value: int]
-        type Link[ref target: Right]
-        fn make(value: int): Left { Left[value] }
-        priv fn value(p: Left): int { p.value }
-        mod Inner {
-            fn read(p: Left): int { Left.value(p) }
+    pub mod Left {
+        pub type Left[value: int]
+        pub type Link[pub ref target: Right]
+        pub fn make(value: int): Left { Left[value] }
+        fn value(p: Left): int { p.value }
+        pub mod Inner {
+            pub fn read(p: Left): int { Left.value(p) }
         }
-        fn odd(n: int): bln { if n == 0 { false } else { Right.even(n - 1) } }
+        pub fn odd(n: int): bln { if n == 0 { false } else { Right.even(n - 1) } }
     }
-    mod Bias { fn amount(): int { 2 } }
+    pub mod Bias { pub fn amount(): int { 2 } }
 }
 "#,
             r#"
 use Lib.Left as Chosen
 mod Lib {
     use Bias as Offset
-    mod Left {
-        fn sum(p: Chosen): int { Inner.read(p) + Offset.amount() }
+    pub mod Left {
+        pub fn sum(p: Chosen): int { Inner.read(p) + Offset.amount() }
     }
-    mod Right {
-        type Right[value: int]
-        fn even(n: int): bln { if n == 0 { true } else { Left.odd(n - 1) } }
-        fn main(n: int): int { n }
+    pub mod Right {
+        pub type Right[pub value: int]
+        pub fn even(n: int): bln { if n == 0 { true } else { Left.odd(n - 1) } }
+        pub fn main(n: int): int { n }
     }
 }
 "#,
@@ -76,17 +81,17 @@ fn main(): int {
         ),
         (
             r#"
-mod A { fn value(): int { 20 } }
+mod A { pub fn value(): int { 20 } }
 mod Shared {
     use A as Local
-    fn first(): int { Local.value() }
+    pub fn first(): int { Local.value() }
 }
 "#,
             r#"
-mod B { fn value(): int { 22 } }
+mod B { pub fn value(): int { 22 } }
 mod Shared {
     use B as Local
-    fn second(): int { Local.value() }
+    pub fn second(): int { Local.value() }
 }
 "#,
             "fn main(): int { Shared.first() + Shared.second() }",
@@ -107,44 +112,113 @@ mod Shared {
         }
     }
 
+    let root = "`pub` has no effect at the top level";
+    let misplaced = "`pub` is only allowed on module items and type fields";
+    for (decl, diagnostic) in [
+        ("pub fn f() {}", root),
+        ("pub extern fn abs(x: int): int", root),
+        ("pub mod M {}", root),
+        ("pub type T[int]", root),
+        ("type T[pub int]", root),
+        ("mod M { pub use M }", "remove `pub`"),
+        ("mod M { pub pub fn f() {} }", "duplicate `pub` modifier"),
+        ("mod M { pub }", "after `pub`"),
+        (
+            "mod M { type T[pub pub int] }",
+            "duplicate `pub` modifier on field",
+        ),
+        ("mod M { type T[const pub int] }", "write `pub const`"),
+        ("mod M { type T[ref pub int] }", "write `pub ref`"),
+        ("fn f(pub x: int) {}", misplaced),
+        ("fn f() { pub let x: int = 1 }", misplaced),
+        (
+            "mod Box(T: Any): @Eq { pub type Box[T]\nfn @eq(a: Box, b: Box): bln { true } }",
+            "contract functions must be `pub`",
+        ),
+    ] {
+        fs::write(&a, format!("{decl}\nfn main(): int {{ 0 }}")).unwrap();
+        for compiler in [Path::new(env!("CARGO_BIN_EXE_brief")), &stage1] {
+            assert_failure(
+                Command::new(compiler).arg("--emit-qbe").arg(&a),
+                None,
+                diagnostic,
+            );
+        }
+    }
+
     for (first, second, diagnostic) in [
         (
-            "mod M { priv fn secret(): int { 42 } }",
+            "fn priv() {}",
+            "fn main(): int { 0 }",
+            "expected function name",
+        ),
+        (
+            "mod M { priv fn f() {} }",
+            "fn main(): int { 0 }",
+            "expected module item",
+        ),
+        (
+            "mod M { type T[priv x: int] }",
+            "fn main(): int { 0 }",
+            "expected a type",
+        ),
+        (
+            "",
+            "fn main(): int { let priv: int = 42\npriv }",
+            "expected variable name",
+        ),
+        (
+            "mod M { extern fn abs(x: int): int }",
+            "fn main(): int { M.abs(-42) }",
+            "private item `abs`",
+        ),
+        (
+            "mod A {}\nmod M { mod Hidden = A }",
+            "use M.Hidden\nfn main(): int { 0 }",
+            "private item `Hidden`",
+        ),
+        (
+            "mod M { pub type M[int]\npub fn new(): M { M[42] } }",
+            "fn main(): int { M.new().0 }",
+            "private field",
+        ),
+        (
+            "mod M { fn secret(): int { 42 } }",
             "fn main(): int { M.secret() }",
             "private item `secret`",
         ),
         (
-            "mod M { priv mod Inner { fn value(): int { 42 } } }",
+            "mod M { mod Inner { pub fn value(): int { 42 } } }",
             "fn main(): int { M.Inner.value() }",
             "private item `Inner`",
         ),
         (
-            "mod M { type M[priv v: int]\nfn new(): M { M[42] } }",
+            "mod M { pub type M[v: int]\npub fn new(): M { M[42] } }",
             "fn main(): int { M.new().v }",
             "private field `v`",
         ),
         (
-            "mod M { type M[priv v: int] }",
+            "mod M { pub type M[v: int] }",
             "fn main(): int { M[42]\n0 }",
             "cannot construct type with private field",
         ),
         (
-            "mod M { priv type M[int] }",
+            "mod M { type M[pub int] }",
             "fn main(): int { M[42]\n0 }",
             "private type `M`",
         ),
         (
-            "mod M { fn a(): int { 42 } }\nuse M as Alias",
+            "mod M { pub fn a(): int { 42 } }\nuse M as Alias",
             "fn main(): int { Alias.a() }",
             "unknown module `Alias`",
         ),
         (
-            "mod A { mod B { fn a(): int { 42 } } }\nmod M { use A.B }",
+            "mod A { pub mod B { pub fn a(): int { 42 } } }\nmod M { use A.B }",
             "fn main(): int { M.B.a() }",
             "no item `B` in module",
         ),
         (
-            "mod A { fn f(): int { 42 } }",
+            "mod A { pub fn f(): int { 42 } }",
             "use A.f\nfn main(): int { 0 }",
             "`use` and module aliases only bind modules",
         ),
@@ -159,17 +233,17 @@ mod Shared {
             "duplicate module `A`",
         ),
         (
-            "mod A { priv mod M {} }",
-            "mod A { mod M {} }\nfn main(): int { 0 }",
+            "mod A { mod M {} }",
+            "mod A { pub mod M {} }\nfn main(): int { 0 }",
             "conflicting visibility for module `M`",
         ),
         (
-            "mod M { fn f(): int { 1 } }",
-            "mod M { fn f(): int { 2 } }\nfn main(): int { 0 }",
+            "mod M { pub fn f(): int { 1 } }",
+            "mod M { pub fn f(): int { 2 } }\nfn main(): int { 0 }",
             "duplicate function `f`",
         ),
         (
-            "mod A { type T[int] }\nmod B { type T[int] }",
+            "mod A { pub type T[pub int] }\nmod B { pub type T[pub int] }",
             "fn main(): int { let a: A.T = B.T[1]\n0 }",
             "expected `A.T`, found `B.T`",
         ),

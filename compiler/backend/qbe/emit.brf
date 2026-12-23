@@ -5,8 +5,8 @@ use std.Sys.LibC as C
 use std.memory
 
 mod Backend {
-    mod Qbe {
-        priv fn emit_program(program: Ir.Program, reachable: Vec(bln), used: Vec(bln)): bln {
+    pub mod Qbe {
+        fn emit_program(program: Ir.Program, reachable: Vec(bln), used: Vec(bln)): bln {
             if !emit_records(program.types) { ret false }
             let any_strings: bln = false
             for i: ulng in 0..program.strings.len() {
@@ -24,7 +24,7 @@ mod Backend {
             emitted && C.fflush(null) == 0
         }
 
-        fn emit(program: Ir.Program): bln {
+        pub fn emit(program: Ir.Program): bln {
             let reachable: Vec(bln) = Ir.reachable_functions(program)
             let used: Vec(bln) = Ir.used_strings(program, reachable)
             let emitted: bln = emit_program(program, reachable, used)
@@ -33,7 +33,7 @@ mod Backend {
             emitted
         }
 
-        priv fn emit_inst(program: Ir.Program, function: Ir.Function, index: ulng): bln {
+        fn emit_inst(program: Ir.Program, function: Ir.Function, index: ulng): bln {
             let types: Types.Table = program.types
             let inst: Ir.Inst = function.instructions.(index)
             if inst.op == '\0' { ret true }
@@ -84,21 +84,21 @@ mod Backend {
             named && write(" ") && emit_value(inst.left) && write(", ") && emit_value(inst.right) && write("\n")
         }
 
-        priv fn base(ty: chr): Str {
+        fn base(ty: chr): Str {
             if ty == 'f' { ret "s" }
             if ty == 'd' { ret "d" }
             if Types.size(ty) == 8 { ret "l" }
             "w"
         }
 
-        priv fn storage(ty: chr): Str {
+        fn storage(ty: chr): Str {
             let size: ulng = Types.size(ty)
             if size == 1 { ret "b" }
             if size == 2 { ret "h" }
             base(ty)
         }
 
-        priv fn load_mnemonic(ty: chr): Str {
+        fn load_mnemonic(ty: chr): Str {
             if ty == 'y' || ty == 'b' { ret "loadub" }
             if ty == 's' { ret "loadsh" }
             if ty == 'h' { ret "loaduh" }
@@ -108,7 +108,7 @@ mod Backend {
             "loadw"
         }
 
-        priv fn comparison(op: chr, ty: chr): bln {
+        fn comparison(op: chr, ty: chr): bln {
             if op == Ops.eq() { ret write("ceq") && write(base(ty)) }
             if op == Ops.ne() { ret write("cne") && write(base(ty)) }
             let prefix: Str = if Types.is_float(ty) { "c" } else { if Types.is_signed(ty) { "cs" } else { "cu" } }
@@ -118,7 +118,7 @@ mod Backend {
             write(prefix) && write(relation) && write(base(ty))
         }
 
-        priv fn arithmetic(op: chr, ty: chr): Str {
+        fn arithmetic(op: chr, ty: chr): Str {
             if op == '+' { ret "add" }
             if op == '-' { ret "sub" }
             if op == '*' { ret "mul" }
@@ -132,13 +132,13 @@ mod Backend {
             @trap()
         }
 
-        priv fn emit_value(value: Ir.Value): bln {
+        fn emit_value(value: Ir.Value): bln {
             if value.string != @max(ulng) { ret write("$__brief_str_") && emit_number(value.string) }
             if value.is_temp { ret write("%t") && emit_number(value.index) }
             emit_number(value.constant)
         }
 
-        priv fn emit_string(value: Str, id: ulng): bln {
+        fn emit_string(value: Str, id: ulng): bln {
             if !(write("data $__brief_str_") && emit_number(id) && write(" = align 1 { ")) { ret false }
             let i: ulng = 0
             for i < value.len() {
@@ -160,16 +160,16 @@ mod Backend {
             write("b 0 }\n")
         }
 
-        priv fn printable(byte: byt): bln { byte == 32 || (byte >= 33 && byte <= 126) }
+        fn printable(byte: byt): bln { byte == 32 || (byte >= 33 && byte <= 126) }
 
-        priv fn emit_number(value: ulng): bln {
+        fn emit_number(value: ulng): bln {
             let text: Str = Ulng.to_str(value)
             let written: bln = write(text)
             memory.free(text.data)
             written
         }
 
-        priv fn write(text: Str): bln {
+        fn write(text: Str): bln {
             for i: ulng in 0..text.len() {
                 if C.putchar(@convert(int, text.byte_at(i))) < 0 { ret false }
             }

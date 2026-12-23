@@ -5,7 +5,7 @@ use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    priv fn check_extern(source: Arr(byt), types: Types.Table, decl: Ast.Function, entries: Vec(FunctionEntry),
+    fn check_extern(source: Arr(byt), types: Types.Table, decl: Ast.Function, entries: Vec(FunctionEntry),
         id: ulng, ref bindings: Map(Str, ulng)): Diag.Error {
         let signature: Signature = entries.(id).signature
         for i: ulng in 0..signature.params.len() {
@@ -46,7 +46,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn same_signature(a: Signature, b: Signature): bln {
+    fn same_signature(a: Signature, b: Signature): bln {
         if a.return_ty != b.return_ty || a.params.len() != b.params.len() { ret false }
         for i: ulng in 0..a.params.len() {
             if a.params.(i) != b.params.(i) { ret false }
@@ -54,7 +54,7 @@ mod Sema {
         true
     }
 
-    priv fn extern_function(source: Arr(byt), decl: Ast.Function, signature: Signature): TypedFunction {
+    fn extern_function(source: Arr(byt), decl: Ast.Function, signature: Signature): TypedFunction {
         TypedFunction[Vec(Node).new(), Ast.absent(), signature.params.clone(), signature.params.len(), signature.return_ty,
             spelling(source, decl.name)]
     }

@@ -1,5 +1,5 @@
 mod Ir {
-    priv type LoopFrame [
+    type LoopFrame [
         entered: bln
         mode: chr
         body: ulng
@@ -11,7 +11,7 @@ mod Ir {
         continued: bln
     ]
 
-    priv fn begin_loop_header(ref state: Lowerer, mode: chr) {
+    fn begin_loop_header(ref state: Lowerer, mode: chr) {
         let head: ulng = 0
         if mode == 'c' && state.open {
             head = new_label(state)
@@ -23,7 +23,7 @@ mod Ir {
         state.loop_headers.add(head)
     }
 
-    priv fn begin_loop_body(ref state: Lowerer, node: Sema.Node) {
+    fn begin_loop_body(ref state: Lowerer, node: Sema.Node) {
         let head: ulng = state.loop_headers.take()
         if !state.open {
             state.loops.add(LoopFrame[false, node.op, 0, 0, 0, 0, 0, false, false])
@@ -53,7 +53,7 @@ mod Ir {
         start_block(state, body)
     }
 
-    priv fn end_loop(ref state: Lowerer) {
+    fn end_loop(ref state: Lowerer) {
         let frame: LoopFrame = state.loops.take()
         if !frame.entered { ret }
         let falls_through: bln = state.open
@@ -64,7 +64,7 @@ mod Ir {
         if frame.mode != 'i' || frame.broke { start_block(state, frame.exit_label) }
     }
 
-    priv fn emit_range_step(ref state: Lowerer, frame: LoopFrame) {
+    fn emit_range_step(ref state: Lowerer, frame: LoopFrame) {
         start_block(state, frame.next)
         let current: Value = load(state, frame.slot)
         let bound: Value = load(state, frame.bound)
@@ -80,7 +80,7 @@ mod Ir {
         else { branch(state, binary(state, '<', ty, next, bound), frame.body, frame.exit_label) }
     }
 
-    priv fn loop_jump(ref state: Lowerer, op: chr) {
+    fn loop_jump(ref state: Lowerer, op: chr) {
         let frame: LoopFrame = state.loops.last()
         if op == 'b' {
             state.loops.last().broke = true

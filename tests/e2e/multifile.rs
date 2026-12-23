@@ -56,12 +56,12 @@ fn builds_and_runs_multifile_program_with_std_layout() {
         "std/memory.brf",
         "\
 mod Std {
-    mod Memory {
-        extern fn malloc(size: ulng): ref byt
-        extern fn free(ref ptr: byt)
-        extern fn memset(ref dst: byt, c: int, n: ulng): ref byt
+    pub mod Memory {
+        pub extern fn malloc(size: ulng): ref byt
+        pub extern fn free(ref ptr: byt)
+        pub extern fn memset(ref dst: byt, c: int, n: ulng): ref byt
 
-        fn alloc(bytes: ulng): ref byt {
+        pub fn alloc(bytes: ulng): ref byt {
             ref p: byt = malloc(bytes)
             if p.adr == null {
                 @trap()
@@ -69,12 +69,12 @@ mod Std {
             p
         }
 
-        fn zero(ref ptr: byt, bytes: ulng) {
+        pub fn zero(ref ptr: byt, bytes: ulng) {
             memset(ptr, 0, bytes)
             []
         }
 
-        fn release(ref ptr: byt) {
+        pub fn release(ref ptr: byt) {
             free(ptr)
         }
     }
@@ -86,28 +86,28 @@ mod Std {
         "std/io.brf",
         "\
 mod Std {
-    mod Io {
-        type Buffer [
-            ref data: byt
-            len: ulng
+    pub mod Io {
+        pub type Buffer [
+            pub ref data: byt
+            pub len: ulng
         ]
 
-        fn make_buffer(len: ulng): Buffer {
+        pub fn make_buffer(len: ulng): Buffer {
             ref mem: byt = Memory.alloc(len)
             Memory.zero(mem, len)
             Buffer[mem, len]
         }
 
-        fn free_buffer(ref b: Buffer) {
+        pub fn free_buffer(ref b: Buffer) {
             Memory.release(b.data)
         }
 
-        fn set_byte(ref b: Buffer, idx: ulng, value: byt) {
+        pub fn set_byte(ref b: Buffer, idx: ulng, value: byt) {
             ref slot: byt = b.data.adr + idx
             slot = value
         }
 
-        fn get_byte(ref b: Buffer, idx: ulng): byt {
+        pub fn get_byte(ref b: Buffer, idx: ulng): byt {
             ref slot: byt = b.data.adr + idx
             slot
         }
@@ -340,16 +340,16 @@ fn builds_and_runs_multifile_program_with_use_aliases() {
         "std/memory.brf",
         "\
 mod std {
-    mod memory {
-        extern fn malloc(size: ulng): ref byt
-        extern fn free(ref ptr: byt)
+    pub mod memory {
+        pub extern fn malloc(size: ulng): ref byt
+        pub extern fn free(ref ptr: byt)
 
-        type Block [
-            ref ptr: byt
-            size: ulng
+        pub type Block [
+            pub ref ptr: byt
+            pub size: ulng
         ]
 
-        fn alloc(size: ulng): Block {
+        pub fn alloc(size: ulng): Block {
             ref p: byt = malloc(size)
             if p.adr == null {
                 @trap()
@@ -357,7 +357,7 @@ mod std {
             Block[p, size]
         }
 
-        fn release(ref b: Block) {
+        pub fn release(ref b: Block) {
             free(b.ptr)
         }
     }
@@ -371,16 +371,16 @@ mod std {
 use std.memory as mem
 
 mod std {
-    mod io {
-        mod helpers {
-            fn write_pair(ref b: mem.Block, a: byt, c: byt) {
+    pub mod io {
+        pub mod helpers {
+            pub fn write_pair(ref b: mem.Block, a: byt, c: byt) {
                 ref p0: byt = b.ptr.adr
                 ref p1: byt = b.ptr.adr + 1
                 p0 = a
                 p1 = c
             }
 
-            fn sum_pair(ref b: mem.Block): int {
+            pub fn sum_pair(ref b: mem.Block): int {
                 ref p0: byt = b.ptr.adr
                 ref p1: byt = b.ptr.adr + 1
                 @convert(int, p0) + @convert(int, p1)
@@ -440,15 +440,15 @@ fn builds_and_runs_cross_file_mutual_ref_and_matching_externs_via_use() {
 use NodeB as NB
 
 mod NodeA {
-    extern fn malloc(size: ulng): ref byt
-    extern fn free(ref ptr: byt)
+    pub extern fn malloc(size: ulng): ref byt
+    pub extern fn free(ref ptr: byt)
 
-    type t [
-        val: int
-        ref next: NB.t
+    pub type t [
+        pub val: int
+        pub ref next: NB.t
     ]
 
-    fn sum(ref head: t): int {
+    pub fn sum(ref head: t): int {
         if head.next.adr == null {
             head.val
         } else {
@@ -466,15 +466,15 @@ use NodeA as NA
 
 mod NodeB {
     // Identical `extern fn` signature in another module/file is permitted.
-    extern fn malloc(size: ulng): ref byt
-    extern fn free(ref ptr: byt)
+    pub extern fn malloc(size: ulng): ref byt
+    pub extern fn free(ref ptr: byt)
 
-    type t [
-        val: int
-        ref next: NA.t
+    pub type t [
+        pub val: int
+        pub ref next: NA.t
     ]
 
-    fn sum(ref head: t): int {
+    pub fn sum(ref head: t): int {
         if head.next.adr == null {
             head.val
         } else {

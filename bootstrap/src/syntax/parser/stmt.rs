@@ -42,9 +42,9 @@ impl Parser {
                         self.peek().span,
                     ));
                 }
-                TokenKind::Priv => {
+                TokenKind::Pub => {
                     return Err(CompileError::new(
-                        "`priv` is only allowed on module items and type fields",
+                        "`pub` is only allowed on module items and type fields",
                         self.peek().span,
                     ));
                 }

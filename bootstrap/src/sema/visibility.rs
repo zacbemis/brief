@@ -31,21 +31,17 @@ impl Checker<'_> {
         }
     }
 
-    /// Records the visibility of an item declared in `module`. Top-level items are visible
-    /// to the whole program, so `priv` there would be meaningless and is rejected.
     pub(super) fn declare_visibility(
         &mut self,
         module: ModuleId,
         name: &str,
         visibility: Visibility,
     ) -> Result<(), CompileError> {
-        let Visibility::Private(span) = visibility else {
-            return Ok(());
-        };
-        reject_top_level_priv(module, span)?;
-        self.modules[module.index()]
-            .private_items
-            .insert(name.to_string());
+        if visibility.private_in(module)? {
+            self.modules[module.index()]
+                .private_items
+                .insert(name.to_string());
+        }
         Ok(())
     }
 
@@ -58,26 +54,13 @@ impl Checker<'_> {
         span: Span,
     ) -> Result<(), CompileError> {
         let was_private = self.modules[parent.index()].private_items.contains(name);
-        if was_private == visibility.is_private() {
+        if was_private == visibility.private_in(parent)? {
             return Ok(());
         }
         Err(CompileError::new(
-            format!("module `{name}` must be declared `priv` in every file or in none"),
+            format!("module `{name}` must be declared `pub` in every file or in none"),
             span,
         ))
-    }
-
-    pub(super) fn check_private_fields_allowed(
-        &self,
-        module: ModuleId,
-        fields: impl IntoIterator<Item = Visibility>,
-    ) -> Result<(), CompileError> {
-        for visibility in fields {
-            if let Visibility::Private(span) = visibility {
-                reject_top_level_priv(module, span)?;
-            }
-        }
-        Ok(())
     }
 
     pub(super) fn check_item_access(
@@ -152,12 +135,15 @@ impl Checker<'_> {
     }
 }
 
-fn reject_top_level_priv(module: ModuleId, span: Span) -> Result<(), CompileError> {
-    if module == ModuleId::ROOT {
-        return Err(CompileError::new(
-            "`priv` has no effect at the top level; declare the item inside a module",
-            span,
-        ));
+impl Visibility {
+    pub(super) fn private_in(self, module: ModuleId) -> Result<bool, CompileError> {
+        match self {
+            Self::Public(span) if module == ModuleId::ROOT => Err(CompileError::new(
+                "`pub` has no effect at the top level; declare the item inside a module",
+                span,
+            )),
+            Self::Public(_) => Ok(false),
+            Self::Private => Ok(module != ModuleId::ROOT),
+        }
     }
-    Ok(())
 }

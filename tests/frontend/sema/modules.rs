@@ -14,72 +14,72 @@ type TopTag [
 fn top_val(): int { 100 }
 
 mod Point {
-    type t [
-        x: int
-        y: int
+    pub type t [
+        pub x: int
+        pub y: int
     ]
 
-    type Pair [
-        a: t
-        b: Size.t
+    pub type Pair [
+        pub a: t
+        pub b: Size.t
     ]
 
-    fn new(x: int, y: int): t {
+    pub fn new(x: int, y: int): t {
         t[x, y]
     }
 
-    fn sum(ref p: t): int {
+    pub fn sum(ref p: t): int {
         p.x + p.y
     }
 
-    fn ping(n: int): int {
+    pub fn ping(n: int): int {
         if n <= 0 { 0 } else { Size.pong(n - 1) }
     }
 }
 
 mod Size {
-    type t [
-        w: int
-        h: int
+    pub type t [
+        pub w: int
+        pub h: int
     ]
 
-    fn new(w: int, h: int): t {
+    pub fn new(w: int, h: int): t {
         t[w, h]
     }
 
-    fn pong(n: int): int {
+    pub fn pong(n: int): int {
         if n <= 0 { 1 } else { Point.ping(n - 1) }
     }
 }
 
 mod Outer {
-    type Box [
-        v: int
+    pub type Box [
+        pub v: int
     ]
 
-    fn helper(): int { 10 }
+    pub fn helper(): int { 10 }
 
-    mod Inner {
-        fn run(x: int): int {
+    pub mod Inner {
+        pub fn run(x: int): int {
             let b: Box = Box[x]
             let tag: TopTag = TopTag[top_val()]
             helper() + b.v + tag.v
         }
 
-        fn main(x: int): int {
+        pub fn main(x: int): int {
             x + 1
         }
     }
 
-    fn call_inner(): int {
+    pub fn call_inner(): int {
         Inner.run(1) + Inner.main(2)
     }
 }
 
 mod LibC {
-    extern fn malloc(size: ulng): ref byt
-    extern fn free(ref memory: byt)
-    extern fn memcpy(ref dst: Point.t, ref src: Point.t, n: ulng): ref Point.t
+    pub extern fn malloc(size: ulng): ref byt
+    pub extern fn free(ref memory: byt)
+    pub extern fn memcpy(ref dst: Point.t, ref src: Point.t, n: ulng): ref Point.t
 }
 
 fn main(): int {
@@ -143,53 +143,53 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         // Shared declaration namespace collisions inside a module.
         (
             "dup_nested_modules",
-            "mod A { mod B {}\n mod B {} }\nfn main(): int { 0 }",
+            "mod A { pub mod B {}\n pub mod B {} }\nfn main(): int { 0 }",
             "duplicate module `B`",
         ),
         (
             "mod_nested_mod_and_type",
-            "mod A { mod B {}\n type B [ x: int ] }\nfn main(): int { 0 }",
+            "mod A { pub mod B {}\n pub type B [ pub x: int ] }\nfn main(): int { 0 }",
             "cannot define type with module name `B`",
         ),
         (
             "mod_nested_mod_and_fn",
-            "mod A { mod B {}\n fn B(): int { 0 } }\nfn main(): int { 0 }",
+            "mod A { pub mod B {}\n pub fn B(): int { 0 } }\nfn main(): int { 0 }",
             "cannot define function with module name `B`",
         ),
         (
             "mod_type_and_fn",
-            "mod A { type t [ x: int ]\n fn t(): int { 0 } }\nfn main(): int { 0 }",
+            "mod A { pub type t [ pub x: int ]\n pub fn t(): int { 0 } }\nfn main(): int { 0 }",
             "cannot define function with type name `t`",
         ),
         (
             "mod_fn_and_extern",
-            "mod A { extern fn f(): int\n fn f(): int { 0 } }\nfn main(): int { 0 }",
+            "mod A { pub extern fn f(): int\n pub fn f(): int { 0 } }\nfn main(): int { 0 }",
             "duplicate function `f`",
         ),
         (
             "mod_dup_type",
-            "mod A { type t [ x: int ]\n type t [ y: int ] }\nfn main(): int { 0 }",
+            "mod A { pub type t [ pub x: int ]\n pub type t [ pub y: int ] }\nfn main(): int { 0 }",
             "duplicate type `t`",
         ),
         (
             "mod_prim_type_name",
-            "mod A { type byt [ x: int ] }\nfn main(): int { 0 }",
+            "mod A { pub type byt [ pub x: int ] }\nfn main(): int { 0 }",
             "cannot define type with primitive type name `byt`",
         ),
         (
             "mod_prim_fn_name",
-            "mod A { fn byt(): int { 0 } }\nfn main(): int { 0 }",
+            "mod A { pub fn byt(): int { 0 } }\nfn main(): int { 0 }",
             "cannot define function with primitive type name `byt`",
         ),
         (
             "mod_prim_submod_name",
-            "mod A { mod lng {} }\nfn main(): int { 0 }",
+            "mod A { pub mod lng {} }\nfn main(): int { 0 }",
             "cannot define module with primitive type name `lng`",
         ),
         // Entry point & extern rules inside modules.
         (
             "only_module_main",
-            "mod A { fn main(): int { 0 } }",
+            "mod A { pub fn main(): int { 0 } }",
             "missing `main` function",
         ),
         (
@@ -199,54 +199,54 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "module_extern_main",
-            "mod LibC { extern fn main(): int }\nfn main(): int { 0 }",
+            "mod LibC { pub extern fn main(): int }\nfn main(): int { 0 }",
             "cannot declare `main` as `extern`",
         ),
         (
             "module_extern_reserved_prefix",
-            "mod LibC { extern fn __brief_fn_foo(): int }\nfn main(): int { 0 }",
+            "mod LibC { pub extern fn __brief_fn_foo(): int }\nfn main(): int { 0 }",
             "cannot declare `extern` function with reserved `__brief_` prefix",
         ),
         (
             "module_extern_record_by_value",
-            "mod M { type t [ x: int ]\n extern fn bad(p: t): int }\nfn main(): int { 0 }",
+            "mod M { pub type t [ pub x: int ]\n pub extern fn bad(p: t): int }\nfn main(): int { 0 }",
             "record type `M.t` cannot be passed by value in `extern` function signatures; use `ref M.t` instead",
         ),
         // Sibling modules are NOT searched implicitly; enclosing items do NOT leak through child paths.
         (
             "sibling_fn_not_visible_unqualified",
-            "mod A { fn f(): int { 1 } }\nmod B { fn g(): int { f() } }\nfn main(): int { 0 }",
+            "mod A { pub fn f(): int { 1 } }\nmod B { pub fn g(): int { f() } }\nfn main(): int { 0 }",
             "undefined function `f`",
         ),
         (
             "sibling_type_not_visible_unqualified",
-            "mod A { type t [ x: int ] }\nmod B { fn g(p: t): int { 0 } }\nfn main(): int { 0 }",
+            "mod A { pub type t [ pub x: int ] }\nmod B { pub fn g(p: t): int { 0 } }\nfn main(): int { 0 }",
             "unknown type `t`",
         ),
         (
             "nested_sibling_not_visible_unqualified",
-            "mod Outer { mod A { fn f(): int { 1 } }\n mod B { fn g(): int { f() } } }\nfn main(): int { 0 }",
+            "mod Outer { pub mod A { pub fn f(): int { 1 } }\n pub mod B { pub fn g(): int { f() } } }\nfn main(): int { 0 }",
             "undefined function `f`",
         ),
         (
             "enclosing_item_not_member_of_child",
-            "mod A { fn outer(): int { 1 }\n mod B {} }\nfn main(): int { A.B.outer() }",
+            "mod A { pub fn outer(): int { 1 }\n pub mod B {} }\nfn main(): int { A.B.outer() }",
             "no item `outer` in module `A.B`",
         ),
         // Nominal type distinctness & cross-module layout errors.
         (
             "distinct_t_types_across_modules",
-            "mod Point { type t [ x: int ] }\nmod Size { type t [ x: int ] }\nfn main(): int { let p: Point.t = Size.t[1]\n 0 }",
+            "mod Point { pub type t [ pub x: int ] }\nmod Size { pub type t [ pub x: int ] }\nfn main(): int { let p: Point.t = Size.t[1]\n 0 }",
             "expected `Point.t`, found `Size.t`",
         ),
         (
             "cross_module_recursive_value_cycle",
-            "mod A { type t [ b: B.t ] }\nmod B { type t [ a: A.t ] }\nfn main(): int { 0 }",
+            "mod A { pub type t [ pub b: B.t ] }\nmod B { pub type t [ pub a: A.t ] }\nfn main(): int { 0 }",
             "recursive type `A.t` has infinite size",
         ),
         (
             "cross_module_ref_zero_sized",
-            "mod A { type Empty [] }\nmod B { type Bad [ ref e: A.Empty ] }\nfn main(): int { 0 }",
+            "mod A { pub type Empty [] }\nmod B { pub type Bad [ pub ref e: A.Empty ] }\nfn main(): int { 0 }",
             "cannot create reference to zero-sized type `A.Empty`",
         ),
         // Invalid path / kind usages.
@@ -267,7 +267,7 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "ordinary_t_does_not_make_a_module_a_type",
-            "mod A { type t [x: int] }\nfn main(): int { let v: A = A.t[1]\n 0 }",
+            "mod A { pub type t [pub x: int] }\nfn main(): int { let v: A = A.t[1]\n 0 }",
             "`A` is a module, not a type",
         ),
         (
@@ -277,12 +277,12 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "nested_module_as_type",
-            "mod A { mod B {} }\nfn main(): int { let x: A.B = 0\n 0 }",
+            "mod A { pub mod B {} }\nfn main(): int { let x: A.B = 0\n 0 }",
             "`A.B` is a module, not a type",
         ),
         (
             "fn_as_type",
-            "mod A { fn f(): int { 0 } }\nfn main(): int { let x: A.f = 0\n 0 }",
+            "mod A { pub fn f(): int { 0 } }\nfn main(): int { let x: A.f = 0\n 0 }",
             "`A.f` is a function, not a type",
         ),
         (
@@ -307,12 +307,12 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "call_nested_module",
-            "mod A { mod B {} }\nfn main(): int { A.B() }",
+            "mod A { pub mod B {} }\nfn main(): int { A.B() }",
             "cannot call module `A.B` as a function",
         ),
         (
             "call_qualified_type",
-            "mod Point { type t [ x: int ] }\nfn main(): int { Point.t(1)\n 0 }",
+            "mod Point { pub type t [ pub x: int ] }\nfn main(): int { Point.t(1)\n 0 }",
             "cannot call type `Point.t` as a function; use `Point.t[...]` to construct it",
         ),
         (
@@ -322,7 +322,7 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "construct_qualified_fn",
-            "mod A { fn f(): int { 0 } }\nfn main(): int { A.f[]\n 0 }",
+            "mod A { pub fn f(): int { 0 } }\nfn main(): int { A.f[]\n 0 }",
             "cannot construct function `A.f` with `[...]`",
         ),
         (
@@ -332,7 +332,7 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "module_item_bare_value",
-            "mod A { fn f(): int { 1 } }\nfn main(): int { let x: int = A.f\n 0 }",
+            "mod A { pub fn f(): int { 1 } }\nfn main(): int { let x: int = A.f\n 0 }",
             "cannot use module `A` as a value",
         ),
         (
@@ -342,17 +342,17 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "local_shadows_module_call",
-            "mod A { fn f(): int { 1 } }\nfn main(): int { let A: int = 1\n A.f() }",
+            "mod A { pub fn f(): int { 1 } }\nfn main(): int { let A: int = 1\n A.f() }",
             "no method `f` for type `int`",
         ),
         (
             "local_shadows_module_ctor",
-            "mod A { type t [ x: int ] }\nfn main(): int { let A: int = 1\n A.t[1]\n 0 }",
+            "mod A { pub type t [ pub x: int ] }\nfn main(): int { let A: int = 1\n A.t[1]\n 0 }",
             "`A` is a local variable, not a module",
         ),
         (
             "range_loop_var_qualified_non_int",
-            "mod Point { type t [ x: int ] }\nfn main(): int { for i: Point.t in 0..5 {}\n 0 }",
+            "mod Point { pub type t [ pub x: int ] }\nfn main(): int { for i: Point.t in 0..5 {}\n 0 }",
             "range loop variable must be an integer type, found `Point.t`",
         ),
     ] {
@@ -376,22 +376,22 @@ use rev_alias.NestedModule as RevChained
 use a.b as rev_alias
 
 mod a {
-    mod b {
-        type Pair [
-            x: int
-            y: int
+    pub mod b {
+        pub type Pair [
+            pub x: int
+            pub y: int
         ]
 
-        fn sum(p: Pair): int {
+        pub fn sum(p: Pair): int {
             p.x + p.y
         }
 
-        mod NestedModule {
-            type Tag [
-                v: int
+        pub mod NestedModule {
+            pub type Tag [
+                pub v: int
             ]
 
-            fn make(v: int): Tag {
+            pub fn make(v: int): Tag {
                 Tag[v]
             }
         }
@@ -399,8 +399,8 @@ mod a {
 }
 
 mod alt {
-    mod b {
-        fn val(): int { 99 }
+    pub mod b {
+        pub fn val(): int { 99 }
     }
 }
 
@@ -416,7 +416,7 @@ mod Inner {
     use alt.b as c
     use a as root_a
 
-    fn run(): int {
+    pub fn run(): int {
         let t: D.Tag = D.make(1)
         let p: root_a.b.Pair = root_a.b.Pair[2, 3]
         c.val() + t.v + root_a.b.sum(p)
@@ -467,12 +467,12 @@ fn rejects_invalid_use_declarations() {
         ),
         (
             "use_type_in_module",
-            "mod a { type T [ x: int ] }\nuse a.T\nfn main(): int { 0 }",
+            "mod a { pub type T [ pub x: int ] }\nuse a.T\nfn main(): int { 0 }",
             "cannot `use` type `a.T`; `use` only binds modules",
         ),
         (
             "use_type_with_alias",
-            "mod a { type T [ x: int ] }\nuse a.T as MyT\nfn main(): int { 0 }",
+            "mod a { pub type T [ pub x: int ] }\nuse a.T as MyT\nfn main(): int { 0 }",
             "cannot `use` type `a.T`; `use` only binds modules",
         ),
         (
@@ -482,12 +482,12 @@ fn rejects_invalid_use_declarations() {
         ),
         (
             "use_function_in_module",
-            "mod a { fn f(): int { 1 } }\nuse a.f\nfn main(): int { 0 }",
+            "mod a { pub fn f(): int { 1 } }\nuse a.f\nfn main(): int { 0 }",
             "cannot `use` function `a.f`; `use` only binds modules",
         ),
         (
             "use_extern_function_in_module",
-            "mod a { extern fn puts(ref s: byt): int }\nuse a.puts as p\nfn main(): int { 0 }",
+            "mod a { pub extern fn puts(ref s: byt): int }\nuse a.puts as p\nfn main(): int { 0 }",
             "cannot `use` function `a.puts`; `use` only binds modules",
         ),
         (
@@ -507,52 +507,52 @@ fn rejects_invalid_use_declarations() {
         ),
         (
             "use_type_as_path_prefix",
-            "mod a { type T [ x: int ] }\nuse a.T.sub\nfn main(): int { 0 }",
+            "mod a { pub type T [ pub x: int ] }\nuse a.T.sub\nfn main(): int { 0 }",
             "`a.T` is a type, not a module",
         ),
         (
             "use_func_as_path_prefix",
-            "mod a { fn f(): int { 1 } }\nuse a.f.sub\nfn main(): int { 0 }",
+            "mod a { pub fn f(): int { 1 } }\nuse a.f.sub\nfn main(): int { 0 }",
             "`a.f` is a function, not a module",
         ),
         (
             "use_alias_is_primitive",
-            "mod a { mod b {} }\nuse a.b as int\nfn main(): int { 0 }",
+            "mod a { pub mod b {} }\nuse a.b as int\nfn main(): int { 0 }",
             "cannot bind `use` alias with primitive type name `int`",
         ),
         (
             "duplicate_use_binding_default",
-            "mod a { mod b {} }\nmod c { mod b {} }\nuse a.b\nuse c.b\nfn main(): int { 0 }",
+            "mod a { pub mod b {} }\nmod c { pub mod b {} }\nuse a.b\nuse c.b\nfn main(): int { 0 }",
             "duplicate `use` binding `b`",
         ),
         (
             "duplicate_use_binding_alias",
-            "mod a { mod b {} }\nmod c { mod d {} }\nuse a.b as m\nuse c.d as m\nfn main(): int { 0 }",
+            "mod a { pub mod b {} }\nmod c { pub mod d {} }\nuse a.b as m\nuse c.d as m\nfn main(): int { 0 }",
             "duplicate `use` binding `m`",
         ),
         (
             "use_conflicts_with_module",
-            "mod a { mod b {} }\nmod b {}\nuse a.b\nfn main(): int { 0 }",
+            "mod a { pub mod b {} }\nmod b {}\nuse a.b\nfn main(): int { 0 }",
             "`use` binding `b` conflicts with module `b`",
         ),
         (
             "use_conflicts_with_type",
-            "mod a { mod b {} }\ntype m [ x: int ]\nuse a.b as m\nfn main(): int { 0 }",
+            "mod a { pub mod b {} }\ntype m [ x: int ]\nuse a.b as m\nfn main(): int { 0 }",
             "`use` binding `m` conflicts with type `m`",
         ),
         (
             "use_conflicts_with_function",
-            "mod a { mod b {} }\nfn m(): int { 0 }\nuse a.b as m\nfn main(): int { 0 }",
+            "mod a { pub mod b {} }\nfn m(): int { 0 }\nuse a.b as m\nfn main(): int { 0 }",
             "`use` binding `m` conflicts with function `m`",
         ),
         (
             "use_does_not_reexport_from_module",
-            "mod a { mod b { fn f(): int { 1 } } }\nmod app { use a.b as m }\nfn main(): int { app.m.f() }",
+            "mod a { pub mod b { pub fn f(): int { 1 } } }\nmod app { use a.b as m }\nfn main(): int { app.m.f() }",
             "no module `m` in module `app`",
         ),
         (
             "self_cyclic_use_in_nested_module",
-            "mod a { mod b {} }\nmod inner { use a.b as a }\nfn main(): int { 0 }",
+            "mod a { pub mod b {} }\nmod inner { use a.b as a }\nfn main(): int { 0 }",
             "cyclic `use` declaration involving `a`",
         ),
         (
@@ -562,42 +562,42 @@ fn rejects_invalid_use_declarations() {
         ),
         (
             "use_alias_used_as_value",
-            "mod a { mod b {} }\nuse a.b as m\nfn main(): int { let x: int = m\n 0 }",
+            "mod a { pub mod b {} }\nuse a.b as m\nfn main(): int { let x: int = m\n 0 }",
             "cannot use module `m` as a value",
         ),
         (
             "use_alias_called_as_fn",
-            "mod a { mod b {} }\nuse a.b as m\nfn main(): int { m() }",
+            "mod a { pub mod b {} }\nuse a.b as m\nfn main(): int { m() }",
             "cannot call module `m` as a function",
         ),
         (
             "use_alias_used_as_type",
-            "mod a { mod b {} }\nuse a.b as m\nfn main(): int { let x: m = 0\n 0 }",
+            "mod a { pub mod b {} }\nuse a.b as m\nfn main(): int { let x: m = 0\n 0 }",
             "`m` is a module, not a type",
         ),
         (
             "use_alias_constructed_as_struct",
-            "mod a { mod b {} }\nuse a.b as m\nfn main(): int { m[1]\n 0 }",
+            "mod a { pub mod b {} }\nuse a.b as m\nfn main(): int { m[1]\n 0 }",
             "cannot construct module `m` with `[...]`",
         ),
         (
             "use_alias_in_size",
-            "mod a { mod b {} }\nuse a.b as m\nfn main(): int { @size(m)\n 0 }",
+            "mod a { pub mod b {} }\nuse a.b as m\nfn main(): int { @size(m)\n 0 }",
             "`m` is a module, not a type or value",
         ),
         (
             "transitive_use_reexport_rejected",
-            "mod x { mod y { fn f(): int { 1 } } }\nmod a { use x.y as y }\nuse a.y as z\nfn main(): int { 0 }",
+            "mod x { pub mod y { pub fn f(): int { 1 } } }\nmod a { use x.y as y }\nuse a.y as z\nfn main(): int { 0 }",
             "no module `y` in module `a`",
         ),
         (
             "conflicting_extern_signature_across_modules",
-            "mod A { extern fn malloc(size: ulng): ref byt }\nmod B { extern fn malloc(size: int): int }\nfn main(): int { 0 }",
+            "mod A { pub extern fn malloc(size: ulng): ref byt }\nmod B { pub extern fn malloc(size: int): int }\nfn main(): int { 0 }",
             "conflicting `extern` declaration for `malloc`: signature does not match previous declaration",
         ),
         (
             "use_alias_in_for_loop_non_int_type",
-            "mod a { mod b { type T [ x: int ] } }\nuse a.b as m\nfn main(): int { for i: m.T in 0..5 {}\n 0 }",
+            "mod a { pub mod b { pub type T [ pub x: int ] } }\nuse a.b as m\nfn main(): int { for i: m.T in 0..5 {}\n 0 }",
             "range loop variable must be an integer type, found `a.b.T`",
         ),
     ] {
@@ -617,32 +617,32 @@ fn checks_order_independent_use_shadowing_and_matching_externs() {
     let typed = compile(
         "\
 mod sub {
-    mod deep {
-        fn val(): int { 999 }
+    pub mod deep {
+        pub fn val(): int { 999 }
     }
 }
 
 mod outer {
-    mod sub {
-        mod deep {
-            fn val(): int { 42 }
+    pub mod sub {
+        pub mod deep {
+            pub fn val(): int { 42 }
         }
     }
 }
 
 mod A {
-    extern fn malloc(size: ulng): ref byt
+    pub extern fn malloc(size: ulng): ref byt
 }
 
 mod B {
-    extern fn malloc(size: ulng): ref byt
+    pub extern fn malloc(size: ulng): ref byt
 }
 
 mod inner {
     use sub.deep as d
     use outer.sub as sub
 
-    fn run(): int {
+    pub fn run(): int {
         d.val()
     }
 }

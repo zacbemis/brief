@@ -17,7 +17,7 @@ use crate::sema::function::{GenericFuncId, GenericFunctions};
 use crate::sema::scope::FunctionScope;
 use crate::syntax::ast::{
     ExternFunction, Function, ModuleAliasDecl, ModuleDecl, Param, Path, PathSegment, Program,
-    ReturnType, TypeDecl, TypeName, TypeNameKind, UseDecl, Visibility,
+    ReturnType, TypeDecl, TypeName, TypeNameKind, UseDecl,
 };
 use crate::types::{Callee, ExternFuncId, FuncId, LocalId, Type, TypeId, TypeTable};
 
@@ -639,7 +639,6 @@ impl<'a> Checker<'a> {
         for decl in types {
             self.check_decl_name(module, &decl.name, decl.name_span, DeclKind::Type)?;
             self.declare_visibility(module, &decl.name, decl.visibility)?;
-            self.check_private_fields_allowed(module, decl.fields.iter().map(|f| f.visibility))?;
             let owner = &self.modules[module.index()];
             let is_associated = decl.name == owner.name;
             let qualified_name = if is_associated {
@@ -698,18 +697,13 @@ impl<'a> Checker<'a> {
             let scope = ScopeCtx::new(module, func.name_span.file);
             if func.is_contract {
                 if module == ModuleId::ROOT {
+                    func.visibility.private_in(module)?;
                     return Err(CompileError::new(
                         format!(
                             "contract function `@{}` must be defined inside a module",
                             func.name
                         ),
                         func.name_span,
-                    ));
-                }
-                if let Visibility::Private(span) = func.visibility {
-                    return Err(CompileError::new(
-                        "contract functions cannot be `priv`; the compiler calls them from any module",
-                        span,
                     ));
                 }
                 let Some(kind) = ContractKind::from_fn_name(&func.name) else {

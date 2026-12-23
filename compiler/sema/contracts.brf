@@ -5,23 +5,23 @@ use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    priv type ContractEntry [syntax: Ast.Contract, context: Context, kind: chr]
-    priv type ContractBody [module: ulng, span: Diag.Span, kind: chr]
-    priv type ContractImpl [callee: ulng, key: chr, element: chr]
-    priv type ContractTable [decls: Vec(ContractEntry), bodies: Vec(ContractBody), by_type: Map(ulng, ContractImpl),
+    type ContractEntry [syntax: Ast.Contract, context: Context, kind: chr]
+    type ContractBody [module: ulng, span: Diag.Span, kind: chr]
+    type ContractImpl [callee: ulng, key: chr, element: chr]
+    type ContractTable [decls: Vec(ContractEntry), bodies: Vec(ContractBody), by_type: Map(ulng, ContractImpl),
         next_decl: ulng, next_body: ulng]
 
-    priv fn contract_table(): ContractTable {
+    fn contract_table(): ContractTable {
         ContractTable[Vec(ContractEntry).new(), Vec(ContractBody).new(), Map(ulng, ContractImpl).new(), 0, 0]
     }
 
-    priv fn free_contract_table(ref table: ContractTable) {
+    fn free_contract_table(ref table: ContractTable) {
         table.decls.free()
         table.bodies.free()
         table.by_type.free()
     }
 
-    priv fn contract_kind(name: Str): chr {
+    fn contract_kind(name: Str): chr {
         if name == "Eq" { ret 'e' }
         if name == "Ord" { ret 'o' }
         if name == "Hash" { ret 'h' }
@@ -31,7 +31,7 @@ mod Sema {
         '\0'
     }
 
-    priv fn contract_function_kind(name: Str): chr {
+    fn contract_function_kind(name: Str): chr {
         if name == "eq" { ret 'e' }
         if name == "ord" { ret 'o' }
         if name == "hash" { ret 'h' }
@@ -41,7 +41,7 @@ mod Sema {
         '\0'
     }
 
-    priv fn contract_name(kind: chr): Str {
+    fn contract_name(kind: chr): Str {
         if kind == 'e' { ret "@Eq" }
         if kind == 'o' { ret "@Ord" }
         if kind == 'h' { ret "@Hash" }
@@ -50,7 +50,7 @@ mod Sema {
         "@StrLiteral"
     }
 
-    priv fn validate_contract_name(source: Arr(byt), decl: Ast.Contract): Diag.Error {
+    fn validate_contract_name(source: Arr(byt), decl: Ast.Contract): Diag.Error {
         let name: Str = spelling(source, decl.name)
         let kind: chr = contract_kind(name)
         if kind == '\0' { ret Diag.named(decl.name.start, "unknown contract", name, "") }
@@ -61,7 +61,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn validate_template_contracts(declarations: Catalog, fragment: ulng): Diag.Error {
+    fn validate_template_contracts(declarations: Catalog, fragment: ulng): Diag.Error {
         let ast: Ast.Module = declarations.program.modules.(fragment)
         let source: Arr(byt) = declarations.resolver.source
         let items: Fragment = declarations.fragments.(fragment)
@@ -109,7 +109,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn validate_bounds(source: Arr(byt), bounds: Vec(Ast.Contract)): Diag.Error {
+    fn validate_bounds(source: Arr(byt), bounds: Vec(Ast.Contract)): Diag.Error {
         for i: ulng in 0..bounds.len() {
             let bound: Ast.Contract = bounds.(i)
             let error: Diag.Error = validate_contract_name(source, bound)
@@ -128,7 +128,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn check_module_bounds(declarations: Catalog, decl: Ast.Module, args: Vec(chr), span: Diag.Span): Diag.Error {
+    fn check_module_bounds(declarations: Catalog, decl: Ast.Module, args: Vec(chr), span: Diag.Span): Diag.Error {
         for i: ulng in 0..args.len() {
             let bounds: Vec(Ast.Contract) = decl.params.(i).bounds
             for j: ulng in 0..bounds.len() {
@@ -143,7 +143,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn declare_contracts(ref declarations: Catalog, contracts: Vec(Ast.Contract), context: Context): Diag.Error {
+    fn declare_contracts(ref declarations: Catalog, contracts: Vec(Ast.Contract), context: Context): Diag.Error {
         for i: ulng in 0..contracts.len() {
             let decl: Ast.Contract = contracts.(i)
             let error: Diag.Error = validate_contract_name(declarations.resolver.source, decl)
@@ -157,9 +157,8 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn declare_contract_function(ref declarations: Catalog, func: Ast.Function, context: Context, id: ulng): Diag.Error {
+    fn declare_contract_function(ref declarations: Catalog, func: Ast.Function, context: Context, id: ulng): Diag.Error {
         if context.module == 0 { ret Diag.error(func.name.start, "contract functions must be defined in a module") }
-        if func.is_private { ret Diag.error(func.name.start, "contract functions cannot be `priv`") }
         if func.body == Ast.absent() { ret Diag.error(func.name.start, "contract functions cannot be `extern`") }
         if func.groups.len() != 1 || !func.type_params.is_empty() {
             ret Diag.error(func.name.start, "a contract function must have a single runtime parameter group")
@@ -174,7 +173,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn flush_contracts(ref declarations: Catalog): Diag.Error {
+    fn flush_contracts(ref declarations: Catalog): Diag.Error {
         let error: Diag.Error = flush_signatures(declarations, Ast.absent())
         if !error.message.is_empty() { ret error }
         // Resolving a contract's type arguments can discover new instances.
@@ -196,7 +195,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn validate_contract_signature(ref declarations: Catalog, entry: ContractEntry): Diag.Error {
+    fn validate_contract_signature(ref declarations: Catalog, entry: ContractEntry): Diag.Error {
         let module: Module = declarations.resolver.modules.(entry.context.module)
         let span: Diag.Span = entry.syntax.name
         let name: Str = contract_name(entry.kind)
@@ -233,7 +232,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn contract_signature_valid(signature: Signature, owner: chr, kind: chr, key: chr, element: chr): bln {
+    fn contract_signature_valid(signature: Signature, owner: chr, kind: chr, key: chr, element: chr): bln {
         let params: Vec(chr) = signature.params
         let result: chr = signature.return_ty
         if kind == 'h' { ret params.len() == 1 && params.(0) == owner && result == 'L' }
@@ -249,11 +248,11 @@ mod Sema {
         params.(0) == Types.reference(input) && params.(1) == 'L' && result == owner
     }
 
-    priv fn contract_key(ty: chr, kind: chr): ulng {
+    fn contract_key(ty: chr, kind: chr): ulng {
         @convert(ulng, @convert(uint, ty)) * 256 + @convert(ulng, @convert(uint, kind))
     }
 
-    priv fn lookup_contract(ref state: Checker, ty: chr, kind: chr): ContractImpl {
+    fn lookup_contract(ref state: Checker, ty: chr, kind: chr): ContractImpl {
         let missing: ContractImpl = ContractImpl[Ast.absent(), '\0', '\0']
         if !Types.is_record(ty) || !state.error.message.is_empty() { ret missing }
         state.error = flush_contracts(state.declarations)
@@ -264,7 +263,7 @@ mod Sema {
         missing
     }
 
-    priv fn check_comparison(ref state: Checker, node: Ast.Node, lhs: chr, rhs: chr, equality: bln): Node {
+    fn check_comparison(ref state: Checker, node: Ast.Node, lhs: chr, rhs: chr, equality: bln): Node {
         if is_text_pending(state, node.left) { resolve_text(state, node.left, rhs) }
         lhs = state.typed.(node.left).ty
         if is_text_pending(state, node.right) { resolve_text(state, node.right, lhs) }
@@ -293,9 +292,9 @@ mod Sema {
         Node['b', result, node.op, node.left, node.right, 0]
     }
 
-    priv fn hashable_primitive(ty: chr): bln { Types.is_int(ty) || ty == 'b' || ty == 'c' }
+    fn hashable_primitive(ty: chr): bln { Types.is_int(ty) || ty == 'b' || ty == 'c' }
 
-    priv fn satisfies_bound(declarations: Catalog, ty: chr, kind: chr): bln {
+    fn satisfies_bound(declarations: Catalog, ty: chr, kind: chr): bln {
         if Types.is_record(ty) {
             let record: Types.Record = declarations.types.record(ty)
             let module: Module = declarations.resolver.modules.(record.owner)

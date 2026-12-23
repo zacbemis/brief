@@ -1,20 +1,20 @@
 use std.Str
 
 mod Backend {
-    mod Qbe {
-        priv fn direct_record_param(types: Types.Table, function: Ir.Function, index: ulng): bln {
+    pub mod Qbe {
+        fn direct_record_param(types: Types.Table, function: Ir.Function, index: ulng): bln {
             index < function.param_count && Types.is_record(function.locals.(index))
                 && types.size(function.locals.(index)) > 0
         }
 
-        priv fn emit_local_ref(types: Types.Table, function: Ir.Function, index: ulng): bln {
+        fn emit_local_ref(types: Types.Table, function: Ir.Function, index: ulng): bln {
             if direct_record_param(types, function, index) {
                 ret write("%p") && emit_number(index)
             }
             write("%l") && emit_number(index)
         }
 
-        priv fn emit_function(program: Ir.Program, id: ulng): bln {
+        fn emit_function(program: Ir.Program, id: ulng): bln {
             let function: Ir.Function = program.functions.(id)
             if !function.extern_name.is_empty() { ret true }
             let types: Types.Table = program.types
@@ -56,7 +56,7 @@ mod Backend {
             write("}\n")
         }
 
-        priv fn emit_call(program: Ir.Program, function: Ir.Function, inst: Ir.Inst, index: ulng): bln {
+        fn emit_call(program: Ir.Program, function: Ir.Function, inst: Ir.Inst, index: ulng): bln {
             let types: Types.Table = program.types
             let call: Ir.Call = function.calls.(inst.target)
             if !write("    ") { ret false }
@@ -72,7 +72,7 @@ mod Backend {
             write(")\n")
         }
 
-        priv fn symbol(program: Ir.Program, id: ulng): bln {
+        fn symbol(program: Ir.Program, id: ulng): bln {
             let external: Str = program.functions.(id).extern_name
             if !external.is_empty() { ret write("$") && write(external) }
             // With `main(args)`, the exported `$main` is the C entry wrapper.
@@ -80,7 +80,7 @@ mod Backend {
             write("$__brief_f") && emit_number(id)
         }
 
-        priv fn emit_abi(ty: chr): bln {
+        fn emit_abi(ty: chr): bln {
             if Types.is_record(ty) { ret record_symbol(ty) }
             if ty == 'b' || ty == 'y' { ret write("ub") }
             if ty == 's' { ret write("sh") }

@@ -16,9 +16,9 @@ type Padded [ a: byt, b: int, c: byt ]
 type Aligned8 [ a: byt, b: lng ]
 
 mod Geo {
-    type Point [
-        x: int
-        y: int
+    pub type Point [
+        pub x: int
+        pub y: int
     ]
 }
 
@@ -297,7 +297,7 @@ fn stack_allocates_parameterized_module_types() {
             "stack_parameterized",
             r#"
 mod StackBuf(T: Any) {
-    fn second(first: T, second: T): T {
+    pub fn second(first: T, second: T): T {
         ref buf: T = @stack(T, 2)
         ref last: T = buf.adr + 1
         buf = first
@@ -413,8 +413,8 @@ fn min_and_max_builtins_match_exact_primitive_bounds() {
             "min_max_bounds",
             "\
 mod Bounds(T: Any) {
-    fn lo(): T { @min(T) }
-    fn hi(): T { @max(T) }
+    pub fn lo(): T { @min(T) }
+    pub fn hi(): T { @max(T) }
 }
 
 fn main(): int {

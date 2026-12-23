@@ -2,22 +2,22 @@ use std.Arr
 use std.Str
 
 mod Syntax {
-    mod Lexer {
-        type Lexer [priv source: Arr(byt), priv offset: ulng]
-        type Token [span: Diag.Span, literal: chr, scalar: ulng, is_word: bln, is_assign: bln, symbol: chr, infix: chr, newline_before: bln, error: Str]
+    pub mod Lexer {
+        pub type Lexer [source: Arr(byt), offset: ulng]
+        pub type Token [pub span: Diag.Span, pub literal: chr, pub scalar: ulng, is_word: bln, pub is_assign: bln, pub symbol: chr, pub infix: chr, pub newline_before: bln, pub error: Str]
 
-        fn start(source: Arr(byt), offset: ulng): Lexer {
+        pub fn start(source: Arr(byt), offset: ulng): Lexer {
             Lexer[source, offset]
         }
 
         // Stage 0's single nesting budget covers expressions and blocks. The
         // parser and the type-path scanner share these so both stages accept
         // exactly the same programs and report the same diagnostic.
-        fn nesting_limit(): int { 128 }
+        pub fn nesting_limit(): int { 128 }
 
-        fn nesting_error(): Str { "expression or block nesting exceeds maximum depth" }
+        pub fn nesting_error(): Str { "expression or block nesting exceeds maximum depth" }
 
-        fn next(ref self: Lexer): Token {
+        pub fn next(ref self: Lexer): Token {
             let newline: bln = skip_trivia(self)
             let start: ulng = self.offset
             let length: ulng = self.source.len()
@@ -96,11 +96,11 @@ mod Syntax {
             Token[Diag.Span[start, self.offset], '\0', 0, word, assign, symbol, infix, newline, ""]
         }
 
-        fn text(self: Lexer, token: Token): Str {
+        pub fn text(self: Lexer, token: Token): Str {
             Str.from(self.source.data.adr + token.span.start, token.span.end - token.span.start)
         }
 
-        priv fn number(ref self: Lexer, newline: bln): Token {
+        fn number(ref self: Lexer, newline: bln): Token {
             let start: ulng = self.offset
             let length: ulng = self.source.len()
             let ty: chr = 'N'
@@ -124,13 +124,13 @@ mod Syntax {
             Token[Diag.Span[start, self.offset], ty, 0, false, false, '\0', '\0', newline, error]
         }
 
-        priv fn skip_digits(ref self: Lexer) {
+        fn skip_digits(ref self: Lexer) {
             for self.offset < self.source.len() && is_digit(self.source.(self.offset)) {
                 self.offset += 1
             }
         }
 
-        fn matches(self: Lexer, token: Token, spelling: Str): bln {
+        pub fn matches(self: Lexer, token: Token, spelling: Str): bln {
             if token.span.end - token.span.start != spelling.len() { ret false }
             for i: ulng in 0..spelling.len() {
                 if self.source.(token.span.start + i) != spelling.byte_at(i) { ret false }
@@ -138,10 +138,10 @@ mod Syntax {
             true
         }
 
-        fn is_ident(self: Lexer, token: Token): bln {
+        pub fn is_ident(self: Lexer, token: Token): bln {
             if !token.is_word { ret false }
             let keywords: Arr(Str) = [
-                "mod", "use", "as", "extern", "fn", "type", "let", "const", "priv", "ref", "null",
+                "mod", "use", "as", "extern", "fn", "type", "let", "const", "pub", "priv", "ref", "null",
                 "if", "else", "for", "in", "break", "cont", "ret", "true", "false"
             ]
             for i: ulng in 0..keywords.len() {
@@ -150,7 +150,7 @@ mod Syntax {
             true
         }
 
-        priv fn skip_trivia(ref self: Lexer): bln {
+        fn skip_trivia(ref self: Lexer): bln {
             let length: ulng = self.source.len()
             let newline: bln = false
             for self.offset < length {
@@ -170,11 +170,11 @@ mod Syntax {
             newline
         }
 
-        priv fn is_digit(b: byt): bln {
+        fn is_digit(b: byt): bln {
             b >= 48 && b <= 57
         }
 
-        priv fn is_word_byte(b: byt): bln {
+        fn is_word_byte(b: byt): bln {
             is_digit(b) || b == 95 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
         }
     }

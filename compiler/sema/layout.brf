@@ -4,11 +4,11 @@ use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    priv type TypeRef [ty: chr, error: Diag.Error]
-    priv type RecordEntry [syntax: Ast.Record, context: Context]
-    priv type LayoutFrame [record: chr, next: ulng]
+    type TypeRef [ty: chr, error: Diag.Error]
+    type RecordEntry [syntax: Ast.Record, context: Context]
+    type LayoutFrame [record: chr, next: ulng]
 
-    priv fn resolve_type(ref declarations: Catalog, context: Context, name: Ast.TypeName): TypeRef {
+    fn resolve_type(ref declarations: Catalog, context: Context, name: Ast.TypeName): TypeRef {
         let inner: TypeRef = resolve_pointee(declarations, context, name)
         if !inner.error.message.is_empty() { ret inner }
         let error: Diag.Error = flush_layouts(declarations)
@@ -20,7 +20,7 @@ mod Sema {
         TypeRef[Types.reference(inner.ty), Diag.none()]
     }
 
-    priv fn resolve_pointee(ref declarations: Catalog, context: Context, name: Ast.TypeName): TypeRef {
+    fn resolve_pointee(ref declarations: Catalog, context: Context, name: Ast.TypeName): TypeRef {
         if name.unit { ret TypeRef['u', Diag.none()] }
         let text: Str = spelling(declarations.resolver.source, name.span)
         let primitive: chr = Types.from_name(text)
@@ -43,7 +43,7 @@ mod Sema {
         TypeRef['\0', Diag.named(name.span.start, message, text, "")]
     }
 
-    priv fn declare_record(ref declarations: Catalog, decl: Ast.Record, context: Context): Diag.Error {
+    fn declare_record(ref declarations: Catalog, decl: Ast.Record, context: Context): Diag.Error {
         let id: ulng = declarations.records.len()
         if id >= 196608 { ret Diag.error(decl.name.start, "too many type declarations") }
         let item: Item = Item['t', id, context.module, decl.is_private]
@@ -59,7 +59,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn flush_layouts(ref declarations: Catalog): Diag.Error {
+    fn flush_layouts(ref declarations: Catalog): Diag.Error {
         let start: ulng = declarations.next_record
         if start == declarations.records.len() { ret Diag.none() }
         let i: ulng = start
@@ -85,16 +85,12 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn resolve_fields(ref declarations: Catalog, index: ulng, entry: RecordEntry): Diag.Error {
+    fn resolve_fields(ref declarations: Catalog, index: ulng, entry: RecordEntry): Diag.Error {
         let seen: Map(Str, bln) = Map(Str, bln).new()
         let error: Diag.Error = Diag.none()
         for j: ulng in 0..entry.syntax.fields.len() {
             let field: Ast.Field = entry.syntax.fields.(j)
             let name: Str = spelling(declarations.resolver.source, field.name)
-            if field.is_private && entry.context.module == 0 {
-                error = Diag.error(field.ty.span.start, "`priv` fields are not allowed on top-level types")
-                break
-            }
             if !name.is_empty() {
                 if name == "adr" || seen.has(name) {
                     error = Diag.named(field.name.start, if name == "adr" { "reserved field name" } else { "duplicate field" }, name, "")
@@ -115,7 +111,7 @@ mod Sema {
         error
     }
 
-    priv fn layout_records(ref types: Types.Table, decls: Vec(RecordEntry), start: ulng): Diag.Error {
+    fn layout_records(ref types: Types.Table, decls: Vec(RecordEntry), start: ulng): Diag.Error {
         // Postorder traversal of value fields, without consuming the native
         // call stack. Ref fields don't add dependencies to the layout graph.
         let stack: Vec(LayoutFrame) = Vec(LayoutFrame).new()
@@ -173,5 +169,5 @@ mod Sema {
         error
     }
 
-    priv fn align_up(size: ulng, align: ulng): ulng { (size + align - 1) & ~(align - 1) }
+    fn align_up(size: ulng, align: ulng): ulng { (size + align - 1) & ~(align - 1) }
 }

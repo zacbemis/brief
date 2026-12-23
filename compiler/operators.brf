@@ -1,21 +1,21 @@
 mod Ops {
     // Internal codes for two-character operators. Single-character arithmetic
     // and ordering operators keep their source spelling.
-    fn and(): chr { '&' }
-    fn or(): chr { '|' }
-    fn xor(): chr { '^' }
-    fn shl(): chr { 'S' }
-    fn shr(): chr { 'R' }
-    fn logical_and(): chr { 'A' }
-    fn logical_or(): chr { 'O' }
-    fn eq(): chr { '=' }
-    fn ne(): chr { '!' }
-    fn le(): chr { 'L' }
-    fn ge(): chr { 'G' }
+    pub fn and(): chr { '&' }
+    pub fn or(): chr { '|' }
+    pub fn xor(): chr { '^' }
+    pub fn shl(): chr { 'S' }
+    pub fn shr(): chr { 'R' }
+    pub fn logical_and(): chr { 'A' }
+    pub fn logical_or(): chr { 'O' }
+    pub fn eq(): chr { '=' }
+    pub fn ne(): chr { '!' }
+    pub fn le(): chr { 'L' }
+    pub fn ge(): chr { 'G' }
 
-    fn is_logical(op: chr): bln { op == logical_and() || op == logical_or() }
-    fn is_shift(op: chr): bln { op == shl() || op == shr() }
-    fn is_bitwise(op: chr): bln { op == and() || op == or() || op == xor() || is_shift(op) }
-    fn is_equality(op: chr): bln { op == eq() || op == ne() }
-    fn is_ordering(op: chr): bln { op == '<' || op == '>' || op == le() || op == ge() }
+    pub fn is_logical(op: chr): bln { op == logical_and() || op == logical_or() }
+    pub fn is_shift(op: chr): bln { op == shl() || op == shr() }
+    pub fn is_bitwise(op: chr): bln { op == and() || op == or() || op == xor() || is_shift(op) }
+    pub fn is_equality(op: chr): bln { op == eq() || op == ne() }
+    pub fn is_ordering(op: chr): bln { op == '<' || op == '>' || op == le() || op == ge() }
 }

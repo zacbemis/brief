@@ -7,18 +7,18 @@ use Syntax.Ast
 mod Sema {
     // Concrete declarations retain their own contexts. The tables grow without
     // changing IDs already used by the IR; fragment lists borrow immutable AST.
-    priv type Fragment [children: Vec(ulng), records: Vec(ulng), functions: Vec(ulng), imports: Vec(ulng)]
-    priv type Catalog [program: Ast.Program, fragments: Vec(Fragment), resolver: Resolver, types: Types.Table,
+    type Fragment [children: Vec(ulng), records: Vec(ulng), functions: Vec(ulng), imports: Vec(ulng)]
+    type Catalog [program: Ast.Program, fragments: Vec(Fragment), resolver: Resolver, types: Types.Table,
         records: Vec(RecordEntry), next_record: ulng, functions: FunctionTable, contracts: ContractTable,
         strings: Vec(Vec(byt)), string_index: Map(Str, ulng)]
 
-    priv fn catalog(source: Arr(byt), program: Ast.Program): Catalog {
+    fn catalog(source: Arr(byt), program: Ast.Program): Catalog {
         let resolver: Resolver = new_resolver(source)
         resolver.modules.add(namespace(Ast.absent(), "", "", false, Ast.absent(), 0))
         Catalog[program, index_fragments(program), resolver, Types.Table.new(), Vec(RecordEntry).new(), 0, function_table(), contract_table(), Vec(Vec(byt)).new(), Map(Str, ulng).new()]
     }
 
-    priv fn index_fragments(program: Ast.Program): Vec(Fragment) {
+    fn index_fragments(program: Ast.Program): Vec(Fragment) {
         let out: Vec(Fragment) = Vec(Fragment).with_capacity(program.modules.len())
         for i: ulng in 0..program.modules.len() {
             out.add(Fragment[Vec(ulng).new(), Vec(ulng).new(), Vec(ulng).new(), Vec(ulng).new()])
@@ -36,7 +36,7 @@ mod Sema {
     fn instantiation_limit(): ulng { 64 }
 
     // The caller retains the type table through emission or diagnostic printing.
-    priv fn free_catalog(ref declarations: Catalog) {
+    fn free_catalog(ref declarations: Catalog) {
         free_resolver(declarations.resolver)
         for i: ulng in 0..declarations.fragments.len() {
             ref fragment: Fragment = declarations.fragments.(i)

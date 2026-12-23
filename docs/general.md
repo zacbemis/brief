@@ -46,7 +46,8 @@ const
 use
 as
 let
-priv
+pub
+priv (reserved)
 ret
 type
 fn

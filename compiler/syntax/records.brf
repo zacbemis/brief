@@ -5,8 +5,8 @@ use Syntax.Ast.Kind
 use Syntax.Lexer
 
 mod Syntax {
-    mod Parser {
-        priv fn record_decl(ref cursor: Cursor, is_private: bln): Ast.Record {
+    pub mod Parser {
+        fn record_decl(ref cursor: Cursor, is_private: bln): Ast.Record {
             advance(cursor)
             let name: Lexer.Token = cursor.lookahead
             let fields: Vec(Ast.Field) = Vec(Ast.Field).new()
@@ -17,12 +17,17 @@ mod Syntax {
             advance(cursor)
             expect(cursor, "[", "expected `[` after type name")
             for cursor.error.message.is_empty() && cursor.lookahead.symbol != ']' {
-                let field_private: bln = cursor.lexer.matches(cursor.lookahead, "priv")
-                if field_private { advance(cursor) }
+                let field_private: bln = private_declaration(cursor, true)
+                if !cursor.error.message.is_empty() { break }
                 let is_const: bln = cursor.lexer.matches(cursor.lookahead, "const")
                 if is_const { advance(cursor) }
                 let reference: bln = cursor.lexer.matches(cursor.lookahead, "ref")
                 if reference { advance(cursor) }
+                if cursor.lexer.matches(cursor.lookahead, "pub") {
+                    cursor.error = Diag.error(cursor.lookahead.span.start,
+                        if reference { "write `pub ref` instead of `ref pub`" } else { "write `pub const` instead of `const pub`" })
+                    break
+                }
                 let field: Diag.Span = Diag.Span[0, 0]
                 if cursor.lexer.is_ident(cursor.lookahead) {
                     let lexer: Lexer = cursor.lexer
@@ -43,7 +48,7 @@ mod Syntax {
             Ast.Record[name.span, fields, cursor.scope, is_private]
         }
 
-        priv fn record_literal(ref cursor: Cursor, name: Diag.Span): ulng {
+        fn record_literal(ref cursor: Cursor, name: Diag.Span): ulng {
             let open: Diag.Span = cursor.lookahead.span
             let start: ulng = push(cursor, Ast.Node[name, Kind.record_start(), '\0', 0, 0])
             advance(cursor)
@@ -53,7 +58,7 @@ mod Syntax {
             result
         }
 
-        priv fn record_body(ref cursor: Cursor, name: Diag.Span, start: ulng): ulng {
+        fn record_body(ref cursor: Cursor, name: Diag.Span, start: ulng): ulng {
             let last: ulng = Ast.absent()
             let count: ulng = 0
             for cursor.error.message.is_empty() && cursor.lookahead.symbol != ']' {
@@ -74,7 +79,7 @@ mod Syntax {
             record
         }
 
-        priv fn field_access(ref cursor: Cursor, base: ulng): ulng {
+        fn field_access(ref cursor: Cursor, base: ulng): ulng {
             let token: Lexer.Token = cursor.lookahead
             let span: Diag.Span = Diag.Span[cursor.nodes.(base).span.start, token.span.end]
             if cursor.lexer.is_ident(token) {
@@ -112,7 +117,7 @@ mod Syntax {
             positional_field(cursor, span, id, index)
         }
 
-        priv fn positional_field(ref cursor: Cursor, span: Diag.Span, base: ulng, index: ulng): ulng {
+        fn positional_field(ref cursor: Cursor, span: Diag.Span, base: ulng, index: ulng): ulng {
             let start: ulng = push(cursor, Ast.Node[span, Kind.index_start(), 'p', base, index])
             push(cursor, Ast.Node[span, Kind.field(), 'i', start, index])
         }

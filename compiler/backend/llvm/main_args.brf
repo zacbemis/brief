@@ -1,6 +1,6 @@
 mod Backend {
-    mod Llvm {
-        priv fn emit_main_args(program: Ir.Program, small: bln): bln {
+    pub mod Llvm {
+        fn emit_main_args(program: Ir.Program, small: bln): bln {
             let spec: Sema.MainArgsSpec = program.main_args
             let types: Types.Table = program.types
             let str_size: ulng = types.size(spec.str_ty)

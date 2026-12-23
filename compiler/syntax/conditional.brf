@@ -2,8 +2,8 @@ use Syntax.Ast
 use Syntax.Ast.Kind
 
 mod Syntax {
-    mod Parser {
-        priv fn if_expression(ref cursor: Cursor, grouped: bln): ulng {
+    pub mod Parser {
+        fn if_expression(ref cursor: Cursor, grouped: bln): ulng {
             let keyword: Diag.Span = cursor.lookahead.span
             if !enter_depth(cursor, keyword) { ret Ast.absent() }
             let result: ulng = if_body(cursor, keyword, grouped)
@@ -11,7 +11,7 @@ mod Syntax {
             result
         }
 
-        priv fn if_body(ref cursor: Cursor, keyword: Diag.Span, grouped: bln): ulng {
+        fn if_body(ref cursor: Cursor, keyword: Diag.Span, grouped: bln): ulng {
             advance(cursor)
             let condition: ulng = expression(cursor, 1, grouped)
             if !cursor.error.message.is_empty() { ret Ast.absent() }
@@ -47,7 +47,7 @@ mod Syntax {
 
         // Discarding a grouped expression or block also discards its tail.
         // Other expression kinds still need the values of their operands.
-        priv fn discard(ref cursor: Cursor, expression_id: ulng) {
+        fn discard(ref cursor: Cursor, expression_id: ulng) {
             let id: ulng = expression_id
             for id != Ast.absent() {
                 let node: Ast.Node = cursor.nodes.(id)

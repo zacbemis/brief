@@ -1,17 +1,17 @@
 mod std {
-    mod Str: @StrLiteral & @Index(ulng, chr) & @Eq & @Ord & @Hash {
+    pub mod Str: @StrLiteral & @Index(ulng, chr) & @Eq & @Ord & @Hash {
         // A borrowed UTF-8 view. The backing bytes must remain alive and unchanged.
         // Empty views always have a null data address.
-        type Str [
-            ref data: byt
-            length: ulng
+        pub type Str [
+            pub ref data: byt
+            pub length: ulng
         ]
 
-        fn empty(): Str {
+        pub fn empty(): Str {
             Str[null, 0]
         }
 
-        fn @str_literal(ref data: byt, length: ulng): Str {
+        pub fn @str_literal(ref data: byt, length: ulng): Str {
             if length == 0 {
                 ret empty()
             }
@@ -21,20 +21,20 @@ mod std {
             Str[data, length]
         }
 
-        fn @index(self: Str, index: ulng): chr {
+        pub fn @index(self: Str, index: ulng): chr {
             at(self, index)
         }
 
-        fn @eq(self: Str, other: Str): bln {
+        pub fn @eq(self: Str, other: Str): bln {
             eq(self, other)
         }
 
-        fn @ord(self: Str, other: Str): int {
+        pub fn @ord(self: Str, other: Str): int {
             cmp(self, other)
         }
 
         // FNV-style byte accumulation; `@hash` applies the final bit mixing.
-        fn @hash(self: Str): ulng {
+        pub fn @hash(self: Str): ulng {
             let hash: ulng = 14695981039346656037
             for i: ulng in 0..self.length {
                 hash = (hash + @convert(ulng, read_byte(self.data, i))) * 1099511628211
@@ -42,7 +42,7 @@ mod std {
             hash
         }
 
-        fn from(ref data: byt, length: ulng): Str {
+        pub fn from(ref data: byt, length: ulng): Str {
             if length == 0 {
                 ret empty()
             }
@@ -77,22 +77,22 @@ mod std {
             Str[data, length]
         }
 
-        fn len(self: Str): ulng {
+        pub fn len(self: Str): ulng {
             self.length
         }
 
-        fn is_empty(self: Str): bln {
+        pub fn is_empty(self: Str): bln {
             self.length == 0
         }
 
-        fn byte_at(self: Str, index: ulng): byt {
+        pub fn byte_at(self: Str, index: ulng): byt {
             if index >= self.length {
                 @trap()
             }
             read_byte(self.data, index)
         }
 
-        fn count(self: Str): ulng {
+        pub fn count(self: Str): ulng {
             let scalars: ulng = 0
             for i: ulng in 0..self.length {
                 if !is_continuation(byte_at(self, i)) {
@@ -102,7 +102,7 @@ mod std {
             scalars
         }
 
-        fn at(self: Str, index: ulng): chr {
+        pub fn at(self: Str, index: ulng): chr {
             let offset: ulng = 0
             let scalar: ulng = 0
             for offset < self.length {
@@ -128,7 +128,7 @@ mod std {
             @trap()
         }
 
-        fn slice(self: Str, start: ulng, end: ulng): Str {
+        pub fn slice(self: Str, start: ulng, end: ulng): Str {
             if start > end || end > self.length {
                 @trap()
             }
@@ -142,14 +142,14 @@ mod std {
             Str[self.data.adr + start, end - start]
         }
 
-        fn eq(self: Str, other: Str): bln {
+        pub fn eq(self: Str, other: Str): bln {
             if self.length != other.length {
                 ret false
             }
             self.data.adr == other.data.adr || matches_at(self, 0, other)
         }
 
-        fn cmp(self: Str, other: Str): int {
+        pub fn cmp(self: Str, other: Str): int {
             let common: ulng = if self.length < other.length { self.length } else { other.length }
             for i: ulng in 0..common {
                 let a: byt = byte_at(self, i)
@@ -170,15 +170,15 @@ mod std {
             0
         }
 
-        fn starts_with(self: Str, prefix: Str): bln {
+        pub fn starts_with(self: Str, prefix: Str): bln {
             prefix.length <= self.length && matches_at(self, 0, prefix)
         }
 
-        fn ends_with(self: Str, suffix: Str): bln {
+        pub fn ends_with(self: Str, suffix: Str): bln {
             suffix.length <= self.length && matches_at(self, self.length - suffix.length, suffix)
         }
 
-        fn matches_at(self: Str, offset: ulng, other: Str): bln {
+        pub fn matches_at(self: Str, offset: ulng, other: Str): bln {
             for i: ulng in 0..other.length {
                 if byte_at(self, offset + i) != byte_at(other, i) {
                     ret false
@@ -187,16 +187,16 @@ mod std {
             true
         }
 
-        fn is_continuation(b: byt): bln {
+        pub fn is_continuation(b: byt): bln {
             b >= 128 && b < 192
         }
 
-        fn read_byte(ref data: byt, index: ulng): byt {
+        pub fn read_byte(ref data: byt, index: ulng): byt {
             ref byte: byt = data.adr + index
             byte
         }
 
-        fn sequence_width(lead: byt): ulng {
+        pub fn sequence_width(lead: byt): ulng {
             if lead < 128 {
                 ret 1
             }

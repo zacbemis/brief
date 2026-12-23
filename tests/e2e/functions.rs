@@ -38,11 +38,11 @@ fn main(): int {
 fn grouped_calls_preserve_evaluation_order_and_compose_with_modules() {
     let source = r#"
 mod Box(T: Any) {
-    type Box [value: T]
+    pub type Box [pub value: T]
 
-    fn make(value: T)(): Box { Box[value] }
+    pub fn make(value: T)(): Box { Box[value] }
 
-    fn select(U: type)(self: Box)(V: type)(fallback: U, use_fallback: V): U {
+    pub fn select(U: type)(self: Box)(V: type)(fallback: U, use_fallback: V): U {
         if use_fallback { fallback } else { @convert(U, self.value) }
     }
 }

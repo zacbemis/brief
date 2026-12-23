@@ -4,8 +4,8 @@ use Syntax.Ast.Kind
 use Syntax.Lexer
 
 mod Syntax {
-    mod Parser {
-        priv fn builtin(ref cursor: Cursor): ulng {
+    pub mod Parser {
+        fn builtin(ref cursor: Cursor): ulng {
             let start: ulng = cursor.lookahead.span.start
             advance(cursor)
             let name: Lexer.Token = cursor.lookahead
@@ -59,7 +59,7 @@ mod Syntax {
             id
         }
 
-        priv fn builtin_op(name: Str): chr {
+        fn builtin_op(name: Str): chr {
             if name == "convert" { ret 'c' }
             if name == "cast" { ret 'p' }
             if name == "stack" { ret 'k' }

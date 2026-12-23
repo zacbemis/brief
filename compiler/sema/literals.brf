@@ -5,10 +5,10 @@ use std.Sys.LibC as C
 use std.memory
 
 mod Sema {
-    priv mod Literals {
-        type Result [bits: ulng, error: Str]
+    mod Literals {
+        pub type Result [pub bits: ulng, pub error: Str]
 
-        fn integer(source: Arr(byt), span: Diag.Span, ty: chr, negative: bln): Result {
+        pub fn integer(source: Arr(byt), span: Diag.Span, ty: chr, negative: bln): Result {
             let limit: ulng = Types.int_limit(ty, negative)
             let value: ulng = 0
             for i: ulng in span.start..span.end {
@@ -19,7 +19,7 @@ mod Sema {
             Result[if negative { 0 - value } else { value }, ""]
         }
 
-        fn floating(source: Arr(byt), span: Diag.Span, ty: chr, negative: bln): Result {
+        pub fn floating(source: Arr(byt), span: Diag.Span, ty: chr, negative: bln): Result {
             let size: ulng = span.end - span.start
             let text: Str = Str.from(source.data.adr + span.start, size)
             ref buf: byt = CString.alloc(text)
@@ -30,7 +30,7 @@ mod Sema {
             parsed
         }
 
-        priv fn single(ref buf: byt, ref end: C.PtrSlot, len: ulng, negative: bln): Result {
+        fn single(ref buf: byt, ref end: C.PtrSlot, len: ulng, negative: bln): Result {
             let value: flt = C.strtof(buf, end)
             if end.ptr.adr != buf.adr + len || !(value >= @min(flt) && value <= @max(flt)) {
                 ret Result[0, "float literal does not fit in"]
@@ -39,7 +39,7 @@ mod Sema {
             Result[if negative { raw + 2147483648 } else { raw }, ""]
         }
 
-        priv fn double(ref buf: byt, ref end: C.PtrSlot, len: ulng, negative: bln): Result {
+        fn double(ref buf: byt, ref end: C.PtrSlot, len: ulng, negative: bln): Result {
             let value: dbl = C.strtod(buf, end)
             if end.ptr.adr != buf.adr + len || !(value >= @min(dbl) && value <= @max(dbl)) {
                 ret Result[0, "float literal does not fit in"]

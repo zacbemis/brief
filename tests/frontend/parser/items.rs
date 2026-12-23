@@ -78,7 +78,7 @@ fn rejects_mixed_parameter_groups_and_type_parameter_modifiers() {
 
 #[test]
 fn parses_module_contract_lists() {
-    let source = "mod Text: @Eq {\n fn @eq(a: t, b: t): bln { true }\n fn eq(a: t, b: t): bln { true }\n}\nmod Arr(T: Any): @Sequence(T) & @Index(ulng, T) { }";
+    let source = "mod Text: @Eq {\n pub fn @eq(a: t, b: t): bln { true }\n pub fn eq(a: t, b: t): bln { true }\n}\nmod Arr(T: Any): @Sequence(T) & @Index(ulng, T) { }";
     let program = parse_source(source).unwrap();
     let eq = &program.modules[0].contracts[0];
     assert_eq!(eq.name, "Eq");
@@ -124,7 +124,7 @@ fn rejects_malformed_module_contract_lists() {
         ("mod A: @Eq() {}", "expected type"),
         ("mod A: @Index(int,) {}", "expected type"),
         (
-            "mod A: @Eq { fn @() {} }",
+            "mod A: @Eq { pub fn @() {} }",
             "expected contract function name",
         ),
         ("extern fn @eq()", "expected function name"),
@@ -616,19 +616,19 @@ fn parses_modules_nested_and_qualified_paths() {
 mod Empty {}
 
 mod Outer {
-    mod Inner {
-        type t [
-            val: int
+    pub mod Inner {
+        pub type t [
+            pub val: int
         ]
 
-        extern fn abs(n: int): int
+        pub extern fn abs(n: int): int
 
-        fn make(v: int): t {
+        pub fn make(v: int): t {
             t[abs(v)]
         }
     }
 
-    fn pick(ref a: Inner.t, ref b: Inner.t): ref Inner.t {
+    pub fn pick(ref a: Inner.t, ref b: Inner.t): ref Inner.t {
         a
     }
 }
@@ -756,7 +756,7 @@ fn main(): int {
         ),
         (
             "mod_unclosed",
-            "mod Foo { fn f() {}",
+            "mod Foo { pub fn f() {}",
             "expected `fn`, `extern`, `type`, `mod`, `use`, or `}`, found end of file",
         ),
         (
@@ -923,7 +923,7 @@ use a.b.NestedModule as D
 
 mod App {
     use std.memory as mem
-    fn f(): int { 0 }
+    pub fn f(): int { 0 }
 }
 
 fn main(): int { 0 }
@@ -1018,23 +1018,23 @@ use std.Vec
 use std.Vec(int) as IntVec
 
 mod Vec(T: Any) {
-    type t [
-        ref data: T
-        len: ulng
-        capacity: ulng
+    pub type t [
+        pub ref data: T
+        pub len: ulng
+        pub capacity: ulng
     ]
 
-    fn empty(): t {
+    pub fn empty(): t {
         t[null, 0, 0]
     }
 }
 
 mod Pair(A: Any, B: @Hash & @Ord) {
-    mod Inner(C: Any) {
-        type t [
-            a: A
-            b: B
-            c: C
+    pub mod Inner(C: Any) {
+        pub type t [
+            pub a: A
+            pub b: B
+            pub c: C
         ]
     }
 }
@@ -1259,22 +1259,35 @@ fn main(): int { 0 }
 }
 
 #[test]
-fn parses_priv_items_and_fields_and_rejects_misplaced_priv() {
+fn priv_is_reserved_not_a_modifier() {
+    for source in [
+        "fn priv() {}",
+        "mod priv {}",
+        "mod M { priv fn f() {} }",
+        "mod M { type T[priv int] }",
+        "fn f() { let priv: int = 1 }",
+    ] {
+        assert!(parse_source(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn parses_pub_items_and_fields_and_rejects_misplaced_pub() {
     let program = parse_source(
         "\
 mod Bank {
-    priv mod Audit {}
+    pub mod Audit {}
     mod Public {}
-    priv mod Alias = Public
-    priv type Ledger [count: int]
+    pub mod Alias = Public
+    pub type Ledger [count: int]
     type t [
         id: int
-        priv balance: lng
-        priv const ref owner: Ledger
-        priv int
+        pub balance: lng
+        pub const ref owner: Ledger
+        pub int
     ]
-    priv extern fn abs(x: int): int
-    priv fn fee(): lng { 1 }
+    pub extern fn abs(x: int): int
+    pub fn fee(): lng { 1 }
     fn open(): int { 0 }
 }
 fn main(): int { 0 }
@@ -1283,61 +1296,61 @@ fn main(): int { 0 }
     .unwrap();
 
     let bank = &program.modules[0];
-    assert!(bank.modules[0].visibility.is_private());
-    assert_eq!(bank.modules[1].visibility, Visibility::Public);
-    assert!(bank.module_aliases[0].visibility.is_private());
-    assert!(bank.types[0].visibility.is_private());
-    assert_eq!(bank.types[1].visibility, Visibility::Public);
-    assert!(bank.extern_functions[0].visibility.is_private());
-    assert!(bank.functions[0].visibility.is_private());
-    assert_eq!(bank.functions[1].visibility, Visibility::Public);
+    assert!(bank.modules[0].visibility.is_public());
+    assert_eq!(bank.modules[1].visibility, Visibility::Private);
+    assert!(bank.module_aliases[0].visibility.is_public());
+    assert!(bank.types[0].visibility.is_public());
+    assert_eq!(bank.types[1].visibility, Visibility::Private);
+    assert!(bank.extern_functions[0].visibility.is_public());
+    assert!(bank.functions[0].visibility.is_public());
+    assert_eq!(bank.functions[1].visibility, Visibility::Private);
 
     let fields = &bank.types[1].fields;
-    assert_eq!(fields[0].visibility, Visibility::Public);
-    assert!(fields[1].visibility.is_private() && !fields[1].is_const);
-    assert!(fields[2].visibility.is_private() && fields[2].is_const && fields[2].is_ref);
-    assert!(fields[3].visibility.is_private() && fields[3].name.is_none());
+    assert_eq!(fields[0].visibility, Visibility::Private);
+    assert!(fields[1].visibility.is_public() && !fields[1].is_const);
+    assert!(fields[2].visibility.is_public() && fields[2].is_const && fields[2].is_ref);
+    assert!(fields[3].visibility.is_public() && fields[3].name.is_none());
 
     for (name, src, expected) in [
         (
-            "priv_use",
-            "mod M { priv use std.Str }\nfn main(): int { 0 }",
-            "`use` bindings are already local to their file; remove `priv`",
+            "pub_use",
+            "mod M { pub use std.Str }\nfn main(): int { 0 }",
+            "`use` bindings are already local to their file; remove `pub`",
         ),
         (
-            "duplicate_priv",
-            "mod M { priv priv fn f() {} }\nfn main(): int { 0 }",
-            "duplicate `priv` modifier",
+            "duplicate_pub",
+            "mod M { pub pub fn f() {} }\nfn main(): int { 0 }",
+            "duplicate `pub` modifier",
         ),
         (
-            "priv_without_item",
-            "mod M { priv let x: int = 1 }\nfn main(): int { 0 }",
-            "expected `fn`, `extern`, `type`, or `mod` after `priv`, found `let`",
+            "pub_without_item",
+            "mod M { pub let x: int = 1 }\nfn main(): int { 0 }",
+            "expected `fn`, `extern`, `type`, or `mod` after `pub`, found `let`",
         ),
         (
-            "duplicate_field_priv",
-            "mod M { type t [priv priv x: int] }\nfn main(): int { 0 }",
-            "duplicate `priv` modifier on field",
+            "duplicate_field_pub",
+            "mod M { type t [pub pub x: int] }\nfn main(): int { 0 }",
+            "duplicate `pub` modifier on field",
         ),
         (
-            "const_before_priv",
-            "mod M { type t [const priv x: int] }\nfn main(): int { 0 }",
-            "write `priv const` instead of `const priv`",
+            "const_before_pub",
+            "mod M { type t [const pub x: int] }\nfn main(): int { 0 }",
+            "write `pub const` instead of `const pub`",
         ),
         (
-            "ref_before_priv",
-            "mod M { type t [ref priv x: int] }\nfn main(): int { 0 }",
-            "write `priv ref` instead of `ref priv`",
+            "ref_before_pub",
+            "mod M { type t [ref pub x: int] }\nfn main(): int { 0 }",
+            "write `pub ref` instead of `ref pub`",
         ),
         (
-            "local_priv",
-            "fn main(): int { priv let x: int = 1\n x }",
-            "`priv` is only allowed on module items and type fields",
+            "local_pub",
+            "fn main(): int { pub let x: int = 1\n x }",
+            "`pub` is only allowed on module items and type fields",
         ),
         (
-            "param_priv",
-            "fn f(priv x: int): int { x }\nfn main(): int { 0 }",
-            "`priv` is only allowed on module items and type fields",
+            "param_pub",
+            "fn f(pub x: int): int { x }\nfn main(): int { 0 }",
+            "`pub` is only allowed on module items and type fields",
         ),
     ] {
         let err = parse_source(src).unwrap_err();

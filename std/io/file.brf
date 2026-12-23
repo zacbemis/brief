@@ -6,12 +6,12 @@ use std.Sys.CString
 use std.Sys.LibC as C
 
 mod std {
-    mod File {
-        type File [
-            ref handle: byt
+    pub mod File {
+        pub type File [
+            pub ref handle: byt
         ]
 
-        fn open(path: Str, mode: Str): File {
+        pub fn open(path: Str, mode: Str): File {
             if path.is_empty() || mode.is_empty() {
                 ret File[null]
             }
@@ -30,34 +30,34 @@ mod std {
             File[handle]
         }
 
-        fn is_open(ref self: File): bln {
+        pub fn is_open(ref self: File): bln {
             self.handle.adr != null
         }
 
         // Check before closing to distinguish a short read at EOF from an I/O error.
-        fn has_error(ref self: File): bln {
+        pub fn has_error(ref self: File): bln {
             self.handle.adr != null && C.ferror(self.handle) != 0
         }
 
-        fn read(ref self: File, buffer: Arr(byt)): ulng {
+        pub fn read(ref self: File, buffer: Arr(byt)): ulng {
             if self.handle.adr == null || buffer.length == 0 || buffer.data.adr == null {
                 ret 0
             }
             C.fread(buffer.data, 1, buffer.length, self.handle)
         }
 
-        fn write(ref self: File, buffer: Arr(byt)): ulng {
+        pub fn write(ref self: File, buffer: Arr(byt)): ulng {
             if self.handle.adr == null || buffer.length == 0 || buffer.data.adr == null {
                 ret 0
             }
             C.fwrite(buffer.data, 1, buffer.length, self.handle)
         }
 
-        fn write_str(ref self: File, value: Str): ulng {
+        pub fn write_str(ref self: File, value: Str): ulng {
             write(self, Arr(byt).from(value.data, value.len()))
         }
 
-        fn read_all(ref self: File): Vec(byt) {
+        pub fn read_all(ref self: File): Vec(byt) {
             let out: Vec(byt) = Vec(byt).new()
             if self.handle.adr == null {
                 ret out
@@ -79,13 +79,13 @@ mod std {
             out
         }
 
-        fn flush(ref self: File) {
+        pub fn flush(ref self: File) {
             if self.handle.adr != null {
                 C.fflush(self.handle)
             }
         }
 
-        fn close(ref self: File) {
+        pub fn close(ref self: File) {
             if self.handle.adr != null {
                 C.fclose(self.handle)
                 self.handle.adr = null

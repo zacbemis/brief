@@ -2,34 +2,34 @@ use super::{check_err, compile};
 
 const BANK: &str = "
 mod Bank {
-    type Bank [
-        id: int
-        priv balance: lng
+    pub type Bank [
+        pub id: int
+        balance: lng
     ]
-    priv type Ledger [count: int]
-    priv mod Audit {
-        fn check(account: Bank): bln { account.balance >= 0 }
-        priv fn secret(): int { 7 }
-        fn reveal(): int { secret() }
+    type Ledger [pub count: int]
+    mod Audit {
+        pub fn check(account: Bank): bln { account.balance >= 0 }
+        fn secret(): int { 7 }
+        pub fn reveal(): int { secret() }
     }
-    mod Shown { fn f(): int { 1 } }
-    priv mod Hidden = Shown
-    priv extern fn abs(x: int): int
+    pub mod Shown { pub fn f(): int { 1 } }
+    mod Hidden = Shown
+    extern fn abs(x: int): int
 
-    fn open(id: int): Bank { Bank[id, 0] }
-    fn deposit(ref self: Bank, amount: lng) {
+    pub fn open(id: int): Bank { Bank[id, 0] }
+    pub fn deposit(ref self: Bank, amount: lng) {
         self.balance += amount
         if !Audit.check(self) { @trap() }
     }
-    fn balance(self: Bank): lng { self.balance }
-    priv fn fee(self: Bank): lng { 1 }
-    fn ledger(): int {
+    pub fn balance(self: Bank): lng { self.balance }
+    fn fee(self: Bank): lng { 1 }
+    pub fn ledger(): int {
         let ledger: Ledger = Ledger[Audit.reveal() + Hidden.f() + abs(-1)]
         ledger.count
     }
 
-    mod Child {
-        fn peek(account: Bank): lng { account.balance + account.fee() + fee(account) }
+    pub mod Child {
+        pub fn peek(account: Bank): lng { account.balance + account.fee() + fee(account) }
     }
 }
 ";
@@ -94,8 +94,8 @@ fn rejects_access_to_private_items_from_outside_their_module() {
 fn nested_modules_cannot_reach_private_items_of_siblings() {
     let error = check_err(
         "
-mod A { priv fn secret(): int { 1 } }
-mod B { fn peek(): int { A.secret() } }
+mod A { fn secret(): int { 1 } }
+mod B { pub fn peek(): int { A.secret() } }
 fn main(): int { B.peek() }
 ",
     );
@@ -107,12 +107,12 @@ fn parameterized_module_instances_share_private_access() {
     compile(
         "
 mod Box(T: Any) {
-    type Box [priv value: T, priv T]
-    fn make(value: T): Box { Box[value, value] }
-    fn get(self: Box): T { self.1 }
-    priv fn helper(self: Box): T { self.value }
-    fn cross(): int { Box(int).make(5).helper() }
-    fn other(boxed: Box(lng)): lng { boxed.value }
+    pub type Box [value: T, T]
+    pub fn make(value: T): Box { Box[value, value] }
+    pub fn get(self: Box): T { self.1 }
+    fn helper(self: Box): T { self.value }
+    pub fn cross(): int { Box(int).make(5).helper() }
+    pub fn other(boxed: Box(lng)): lng { boxed.value }
 }
 fn main(): int {
     let boxed: Box(int) = Box(int).make(3)
@@ -133,9 +133,9 @@ fn main(): int {
         let error = check_err(&format!(
             "
 mod Box(T: Any) {{
-    type Box [priv value: T, priv T]
-    fn make(value: T): Box {{ Box[value, value] }}
-    priv fn helper(self: Box): T {{ self.value }}
+    pub type Box [value: T, T]
+    pub fn make(value: T): Box {{ Box[value, value] }}
+    fn helper(self: Box): T {{ self.value }}
 }}
 fn main(): int {{ {main} }}
 "
@@ -149,8 +149,8 @@ fn private_module_type_cannot_be_named_through_its_module() {
     let error = check_err(
         "
 mod Counter {
-    priv type Counter [count: int]
-    fn new(): Counter { Counter[0] }
+    type Counter [pub count: int]
+    pub fn new(): Counter { Counter[0] }
 }
 fn main(): int {
     let counter: Counter = Counter.new()
@@ -162,23 +162,23 @@ fn main(): int {
 }
 
 #[test]
-fn rejects_misplaced_or_inconsistent_priv() {
+fn rejects_misplaced_or_inconsistent_pub() {
     for (source, expected) in [
         (
-            "priv fn helper(): int { 1 }\nfn main(): int { 0 }",
-            "`priv` has no effect at the top level; declare the item inside a module",
+            "pub fn helper(): int { 1 }\nfn main(): int { 0 }",
+            "`pub` has no effect at the top level; declare the item inside a module",
         ),
         (
-            "priv mod M {}\nfn main(): int { 0 }",
-            "`priv` has no effect at the top level",
+            "pub mod M {}\nfn main(): int { 0 }",
+            "`pub` has no effect at the top level",
         ),
         (
-            "type Point [priv x: int]\nfn main(): int { 0 }",
-            "`priv` has no effect at the top level",
+            "type Point [pub x: int]\nfn main(): int { 0 }",
+            "`pub` has no effect at the top level",
         ),
         (
-            "mod M { type M [value: int]\n priv fn @eq(self: M, other: M): bln { true } }\nfn main(): int { 0 }",
-            "contract functions cannot be `priv`",
+            "mod M { pub type M [pub value: int]\n fn @eq(self: M, other: M): bln { true } }\nfn main(): int { 0 }",
+            "contract functions must be `pub`",
         ),
     ] {
         let error = check_err(source);

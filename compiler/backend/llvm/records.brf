@@ -1,6 +1,6 @@
 mod Backend {
-    mod Llvm {
-        priv fn emit_blit(program: Ir.Program, inst: Ir.Inst, ref state: EmitState): bln {
+    pub mod Llvm {
+        fn emit_blit(program: Ir.Program, inst: Ir.Inst, ref state: EmitState): bln {
             if inst.target == 0 { ret true }
             let src_scratch: ulng = prepare_operand(inst.left, 'p', state)
             let dst_scratch: ulng = prepare_operand(inst.right, 'p', state)

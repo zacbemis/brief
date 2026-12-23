@@ -105,13 +105,13 @@ fn indexes_by_string_keys_and_prefers_positional_fields_for_numeric_shorthand() 
 use std.Str
 
 mod Map(K: Any, T: Any): @Index(K, T) {
-    type Map[key: K, value: T]
-    fn @index(self: Map, key: K): T { self.value }
+    pub type Map[pub key: K, pub value: T]
+    pub fn @index(self: Map, key: K): T { self.value }
 }
 
 mod Record: @Index(ulng, int) {
-    type Record[int, value: int]
-    fn @index(self: Record, key: ulng): int { self.value + @convert(int, key) }
+    pub type Record[pub int, pub value: int]
+    pub fn @index(self: Record, key: ulng): int { self.value + @convert(int, key) }
 }
 
 fn make(): Record { Record[1, 42] }

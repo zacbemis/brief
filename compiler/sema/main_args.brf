@@ -2,14 +2,14 @@ use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    type MainArgsSpec [str_ty: chr, arr_ty: chr, str_from: ulng, arr_from: ulng]
-    priv type MainArgsResult [spec: MainArgsSpec, error: Diag.Error]
+    pub type MainArgsSpec [pub str_ty: chr, pub arr_ty: chr, pub str_from: ulng, pub arr_from: ulng]
+    type MainArgsResult [spec: MainArgsSpec, error: Diag.Error]
 
     fn no_main_args(): MainArgsSpec { MainArgsSpec['\0', '\0', 0, 0] }
 
     // The entry-point wrapper builds `Arr(Str)` by calling exactly these
     // constructors, so they must exist with the expected signatures.
-    priv fn lookup_main_args_spec(ref declarations: Catalog, context: Context, span: Diag.Span): MainArgsResult {
+    fn lookup_main_args_spec(ref declarations: Catalog, context: Context, span: Diag.Span): MainArgsResult {
         let absent: MainArgsSpec = no_main_args()
         let std: Item = member(declarations.resolver, 0, "std")
         if std.kind != 'm' { ret MainArgsResult[absent, Diag.none()] }

@@ -1,7 +1,7 @@
 use std.Str
 
 mod Types {
-    fn from_name(name: Str): chr {
+    pub fn from_name(name: Str): chr {
         if name == "byt" { ret 'y' }
         if name == "sht" { ret 's' }
         if name == "usht" { ret 'h' }
@@ -16,7 +16,7 @@ mod Types {
         '\0'
     }
 
-    fn name(ty: chr): Str {
+    pub fn name(ty: chr): Str {
         if ty == 'y' { ret "byt" }
         if ty == 's' { ret "sht" }
         if ty == 'h' { ret "usht" }
@@ -35,16 +35,16 @@ mod Types {
 
     // Type IDs are carried as chr in the arenas. Separate, non-overlapping
     // planes tag references and addresses for both primitive and nominal IDs.
-    fn reference(ty: chr): chr { @convert(chr, 262144 + @convert(uint, ty)) }
-    fn address(ty: chr): chr { @convert(chr, 524288 + @convert(uint, ty)) }
-    fn is_ref(ty: chr): bln { ty >= '\u{40000}' && ty < '\u{80000}' }
-    fn is_address(ty: chr): bln { ty >= '\u{80000}' && ty < '\u{C0000}' }
-    fn is_pointer(ty: chr): bln { is_ref(ty) || is_address(ty) }
-    fn pointee(ty: chr): chr { @convert(chr, @convert(uint, ty) & 262143) }
+    pub fn reference(ty: chr): chr { @convert(chr, 262144 + @convert(uint, ty)) }
+    pub fn address(ty: chr): chr { @convert(chr, 524288 + @convert(uint, ty)) }
+    pub fn is_ref(ty: chr): bln { ty >= '\u{40000}' && ty < '\u{80000}' }
+    pub fn is_address(ty: chr): bln { ty >= '\u{80000}' && ty < '\u{C0000}' }
+    pub fn is_pointer(ty: chr): bln { is_ref(ty) || is_address(ty) }
+    pub fn pointee(ty: chr): chr { @convert(chr, @convert(uint, ty) & 262143) }
 
     // Static layout is only for primitive values and pointers. Record code
     // must ask the program's type table for size and alignment.
-    fn size(ty: chr): ulng {
+    pub fn size(ty: chr): ulng {
         if is_record(ty) { @trap() }
         if ty == 'u' || ty == 'n' { ret 0 }
         if ty == 'y' || ty == 'b' { ret 1 }
@@ -55,24 +55,24 @@ mod Types {
 
     fn align(ty: chr): ulng { if ty == 'u' || ty == 'n' { 1 } else { size(ty) } }
 
-    fn float_bits(value: flt): ulng {
+    pub fn float_bits(value: flt): ulng {
         ref bits: uint = @cast(uint, value.adr)
         @convert(ulng, bits)
     }
 
-    fn double_bits(value: dbl): ulng {
+    pub fn double_bits(value: dbl): ulng {
         ref bits: ulng = @cast(ulng, value.adr)
         bits
     }
 
-    fn is_signed(ty: chr): bln { ty == 's' || ty == 'i' || ty == 'l' }
-    fn is_unsigned(ty: chr): bln { ty == 'y' || ty == 'h' || ty == 'I' || ty == 'L' }
-    fn is_int(ty: chr): bln { is_signed(ty) || is_unsigned(ty) }
-    fn is_float(ty: chr): bln { ty == 'f' || ty == 'd' }
-    fn is_numeric(ty: chr): bln { is_int(ty) || is_float(ty) }
-    fn is_pending(ty: chr): bln { ty == 'N' || ty == 'F' }
+    pub fn is_signed(ty: chr): bln { ty == 's' || ty == 'i' || ty == 'l' }
+    pub fn is_unsigned(ty: chr): bln { ty == 'y' || ty == 'h' || ty == 'I' || ty == 'L' }
+    pub fn is_int(ty: chr): bln { is_signed(ty) || is_unsigned(ty) }
+    pub fn is_float(ty: chr): bln { ty == 'f' || ty == 'd' }
+    pub fn is_numeric(ty: chr): bln { is_int(ty) || is_float(ty) }
+    pub fn is_pending(ty: chr): bln { ty == 'N' || ty == 'F' }
 
-    fn int_limit(ty: chr, negative: bln): ulng {
+    pub fn int_limit(ty: chr, negative: bln): ulng {
         if ty == 'y' { ret 255 }
         if ty == 's' { ret if negative { 32768 } else { 32767 } }
         if ty == 'h' { ret 65535 }

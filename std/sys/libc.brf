@@ -1,31 +1,31 @@
 mod std {
-    mod Sys {
-        mod LibC {
-            type PtrSlot [
-                ref ptr: byt
+    pub mod Sys {
+        pub mod LibC {
+            pub type PtrSlot [
+                pub ref ptr: byt
             ]
 
-            extern fn getchar(): int
-            extern fn putchar(c: int): int
-            extern fn getenv(ref name: byt): ref byt
-            extern fn strlen(ref s: byt): ulng
-            extern fn strerror(errnum: int): ref byt
-            extern fn freopen(ref path: byt, ref mode: byt, ref stream: byt): ref byt
-            extern fn fdopen(fd: int, ref mode: byt): ref byt
-            extern fn unlink(ref path: byt): int
-            extern fn fflush(ref stream: byt): int
-            extern fn write(fd: int, ref buf: byt, count: ulng): lng
-            extern fn fopen(ref path: byt, ref mode: byt): ref byt
-            extern fn fread(ref ptr: byt, size: ulng, count: ulng, ref stream: byt): ulng
-            extern fn fwrite(ref ptr: byt, size: ulng, count: ulng, ref stream: byt): ulng
-            extern fn ferror(ref stream: byt): int
-            extern fn fclose(ref stream: byt): int
-            extern fn strtod(ref nptr: byt, ref endptr: PtrSlot): dbl
-            extern fn strtof(ref nptr: byt, ref endptr: PtrSlot): flt
-            extern fn fork(): int
-            extern fn execvp(ref file: byt, ref argv: PtrSlot): int
-            extern fn waitpid(pid: int, ref status: int, options: int): int
-            extern fn _exit(status: int)
+            pub extern fn getchar(): int
+            pub extern fn putchar(c: int): int
+            pub extern fn getenv(ref name: byt): ref byt
+            pub extern fn strlen(ref s: byt): ulng
+            pub extern fn strerror(errnum: int): ref byt
+            pub extern fn freopen(ref path: byt, ref mode: byt, ref stream: byt): ref byt
+            pub extern fn fdopen(fd: int, ref mode: byt): ref byt
+            pub extern fn unlink(ref path: byt): int
+            pub extern fn fflush(ref stream: byt): int
+            pub extern fn write(fd: int, ref buf: byt, count: ulng): lng
+            pub extern fn fopen(ref path: byt, ref mode: byt): ref byt
+            pub extern fn fread(ref ptr: byt, size: ulng, count: ulng, ref stream: byt): ulng
+            pub extern fn fwrite(ref ptr: byt, size: ulng, count: ulng, ref stream: byt): ulng
+            pub extern fn ferror(ref stream: byt): int
+            pub extern fn fclose(ref stream: byt): int
+            pub extern fn strtod(ref nptr: byt, ref endptr: PtrSlot): dbl
+            pub extern fn strtof(ref nptr: byt, ref endptr: PtrSlot): flt
+            pub extern fn fork(): int
+            pub extern fn execvp(ref file: byt, ref argv: PtrSlot): int
+            pub extern fn waitpid(pid: int, ref status: int, options: int): int
+            pub extern fn _exit(status: int)
         }
     }
 }

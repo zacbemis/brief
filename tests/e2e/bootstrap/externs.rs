@@ -73,22 +73,22 @@ uint32_t abi_next_chr(uint32_t c) { return c + 1; }
         &declarations,
         r#"
 mod C {
-    type Padded[tag: byt, val: int, flag: bln, big: lng]
-    extern fn abi_u8(a: uint, b: uint): byt
-    extern fn abi_i16(a: int, b: int): sht
-    extern fn abi_u16(a: uint, b: uint): usht
-    extern fn abi_bool(a: int, b: int): bln
-    extern fn abi_gp(a: byt, b: bln, c: sht, d: usht, e: int, f: uint, g: lng, h: ulng, ch: chr, ref out: int): lng
-    extern fn abi_fp(a: flt, b: dbl, c: flt, d: dbl, e: flt, f: dbl, g: flt, h: dbl, i: flt, j: dbl): dbl
-    extern fn abi_mixed(a: int, b: flt, c: lng, d: dbl, e: byt, f: flt): flt
-    extern fn abi_mutate(ref p: Padded): int
-    extern fn abi_slot(): ref int
-    extern fn abi_null(): ref int
-    extern fn abi_next_chr(c: chr): chr
-    extern fn abs(x: int): int
-    extern fn malloc(count: ulng): ref byt
-    extern fn free(ref p: byt)
-    extern fn unused_missing_c_symbol(): int
+    pub type Padded[pub tag: byt, pub val: int, pub flag: bln, pub big: lng]
+    pub extern fn abi_u8(a: uint, b: uint): byt
+    pub extern fn abi_i16(a: int, b: int): sht
+    pub extern fn abi_u16(a: uint, b: uint): usht
+    pub extern fn abi_bool(a: int, b: int): bln
+    pub extern fn abi_gp(a: byt, b: bln, c: sht, d: usht, e: int, f: uint, g: lng, h: ulng, ch: chr, ref out: int): lng
+    pub extern fn abi_fp(a: flt, b: dbl, c: flt, d: dbl, e: flt, f: dbl, g: flt, h: dbl, i: flt, j: dbl): dbl
+    pub extern fn abi_mixed(a: int, b: flt, c: lng, d: dbl, e: byt, f: flt): flt
+    pub extern fn abi_mutate(ref p: Padded): int
+    pub extern fn abi_slot(): ref int
+    pub extern fn abi_null(): ref int
+    pub extern fn abi_next_chr(c: chr): chr
+    pub extern fn abs(x: int): int
+    pub extern fn malloc(count: ulng): ref byt
+    pub extern fn free(ref p: byt)
+    pub extern fn unused_missing_c_symbol(): int
 }
 "#,
     )
@@ -96,7 +96,7 @@ mod C {
     fs::write(
         &source,
         r#"
-mod Other { extern fn abs(n: int): int }
+mod Other { pub extern fn abs(n: int): int }
 fn abs(n: int): int { n + 1 }
 fn early(): int { C.abs({ ret 42 }) }
 fn main(): int {
@@ -200,11 +200,11 @@ fn main(): int {
             "duplicate parameter `a`",
         ),
         (
-            "mod A { extern fn c(x: int): int }\nmod B { extern fn c(x: lng): int }\nfn main(): int { 0 }",
+            "mod A { pub extern fn c(x: int): int }\nmod B { pub extern fn c(x: lng): int }\nfn main(): int { 0 }",
             "conflicting `extern` declaration for `c`",
         ),
         (
-            "mod A { extern fn c(x: int): int }\nmod B { extern fn c(x: int): lng }\nfn main(): int { 0 }",
+            "mod A { pub extern fn c(x: int): int }\nmod B { pub extern fn c(x: int): lng }\nfn main(): int { 0 }",
             "conflicting `extern` declaration for `c`",
         ),
         (

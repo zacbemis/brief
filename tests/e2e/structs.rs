@@ -347,16 +347,16 @@ type Node [
 ]
 
 mod TupleMod {
-    type t [
-        int
-        Pair
+    pub type t [
+        pub int
+        pub Pair
     ]
 
-    fn make(a: int, b: int, c: int): t {
+    pub fn make(a: int, b: int, c: int): t {
         t[a, Pair[b, c]]
     }
 
-    fn pick(ref a: t, ref b: t): ref t {
+    pub fn pick(ref a: t, ref b: t): ref t {
         if a.0 >= b.0 { a } else { b }
     }
 }
@@ -522,17 +522,17 @@ use std.Str
 use std.Vec
 
 mod Account {
-    type Account [
-        const id: int
-        const owner: Str
-        balance: lng
+    pub type Account [
+        pub const id: int
+        pub const owner: Str
+        pub balance: lng
     ]
 
-    fn new(id: int, owner: Str, balance: lng): Account {
+    pub fn new(id: int, owner: Str, balance: lng): Account {
         Account[id, owner, balance]
     }
 
-    fn deposit(ref self: Account, amount: lng) {
+    pub fn deposit(ref self: Account, amount: lng) {
         self.balance += amount
     }
 }
@@ -548,12 +548,12 @@ type Node [
 ]
 
 mod Box(T: Any) {
-    type Box [
-        const value: T
+    pub type Box [
+        pub const value: T
     ]
 
-    fn new(v: T): Box { Box[v] }
-    fn get(self: Box): T { self.value }
+    pub fn new(v: T): Box { Box[v] }
+    pub fn get(self: Box): T { self.value }
 }
 
 fn main(): int {

@@ -1,30 +1,30 @@
 mod Ir {
-    priv fn local_address(ref state: Lowerer, local: ulng): Value {
+    fn local_address(ref state: Lowerer, local: ulng): Value {
         if state.types.size(state.locals.(local)) == 0 { ret constant(0) }
         emit_temp(state, Inst['a', 'L', constant(0), constant(0), local, 0])
     }
 
-    priv fn load_address(ref state: Lowerer, ty: chr, address: Value): Value {
+    fn load_address(ref state: Lowerer, ty: chr, address: Value): Value {
         if state.types.size(ty) == 0 { ret constant(0) }
         if Types.is_record(ty) { ret copy_record(state, ty, address) }
         emit_temp(state, Inst['d', ty, address, constant(0), 0, 0])
     }
 
-    priv fn store_address(ref state: Lowerer, ty: chr, address: Value, value: Value) {
+    fn store_address(ref state: Lowerer, ty: chr, address: Value, value: Value) {
         let size: ulng = state.types.size(ty)
         if size == 0 { ret }
         let op: chr = if Types.is_record(ty) { 'b' } else { 'M' }
         state.instructions.add(Inst[op, ty, value, address, size, 0])
     }
 
-    priv fn indirect_place(ref state: Lowerer, id: ulng, node: Sema.Node, address: Value): Value {
+    fn indirect_place(ref state: Lowerer, id: ulng, node: Sema.Node, address: Value): Value {
         // Capture the address before the RHS. It may rebind this very reference.
         state.places.add(id, address)
         if node.op == 'm' { ret load_address(state, node.ty, address) }
         constant(0)
     }
 
-    priv fn offset_address(ref state: Lowerer, op: chr, ty: chr, offset_ty: chr, base: Value, offset: Value): Value {
+    fn offset_address(ref state: Lowerer, op: chr, ty: chr, offset_ty: chr, base: Value, offset: Value): Value {
         // Loads and arithmetic have already normalized narrow values to words.
         // Widen signed and unsigned words differently; either 64-bit type
         // already has the bits needed for scaling in the address class.
@@ -34,7 +34,7 @@ mod Ir {
         binary(state, op, ty, base, bytes)
     }
 
-    priv fn stack_buffer(ref state: Lowerer, ty: chr, count: Value): Value {
+    fn stack_buffer(ref state: Lowerer, ty: chr, count: Value): Value {
         let size: ulng = state.types.size(Types.pointee(ty))
         // Stage 0's bound accounts for QBE's stack adjustment and alignment.
         let limit: ulng = 2147483631 / size
@@ -64,7 +64,7 @@ mod Ir {
         load(state, slot)
     }
 
-    priv fn lower_place(ref state: Lowerer, id: ulng, node: Sema.Node): Value {
+    fn lower_place(ref state: Lowerer, id: ulng, node: Sema.Node): Value {
         if node.value != 0 { ret indirect_place(state, id, node, load(state, node.left)) }
         if node.op == 'm' { ret load(state, node.left) }
         constant(0)

@@ -10,7 +10,7 @@ mod Sema {
     // A reference type in this table is a contextual hint, not a conversion.
     // Otherwise: a = take address, s = rebindable slot, w = write-only
     // destination, m = read/modify/write destination, zero = ordinary value.
-    priv fn reference_uses(syntax: Ast.Function, return_ty: chr): Vec(chr) {
+    fn reference_uses(syntax: Ast.Function, return_ty: chr): Vec(chr) {
         let uses: Vec(chr) = Vec(chr).with_capacity(syntax.nodes.len())
         for 0..syntax.nodes.len() { uses.add('\0') }
         let i: ulng = uses.len()
@@ -42,7 +42,7 @@ mod Sema {
 
     // Called after resolving a callee but before checking any of its arguments.
     // Only transparent value expressions relay a reference-context hint.
-    priv fn set_reference_use(ref state: Checker, root: ulng, ty: chr) {
+    fn set_reference_use(ref state: Checker, root: ulng, ty: chr) {
         state.work.clear()
         state.work.add(root)
         for !state.work.is_empty() {
@@ -58,13 +58,13 @@ mod Sema {
         }
     }
 
-    priv fn ungroup(nodes: Vec(Ast.Node), root: ulng): ulng {
+    fn ungroup(nodes: Vec(Ast.Node), root: ulng): ulng {
         let id: ulng = root
         for nodes.(id).kind == Kind.unary() && nodes.(id).op == '(' { id = nodes.(id).left }
         id
     }
 
-    priv fn check_name(ref state: Checker, node: Ast.Node, mode: chr): Node {
+    fn check_name(ref state: Checker, node: Ast.Node, mode: chr): Node {
         let name: Str = spelling(state.source, node.span)
         let local: Scope.Local = state.scope.resolve(name)
         let reference: bln = Types.is_ref(local.ty)
@@ -97,7 +97,7 @@ mod Sema {
         Node['n', local.ty, '\0', local.id, 0, 0]
     }
 
-    priv fn check_address(ref state: Checker, node: Ast.Node, mode: chr): Node {
+    fn check_address(ref state: Checker, node: Ast.Node, mode: chr): Node {
         let base: ulng = ungroup(state.syntax.nodes, node.left)
         let operand: Node = state.typed.(base)
         if operand.kind == 'M' { ret check_namespace_member(state, node, mode) }
@@ -125,7 +125,7 @@ mod Sema {
         no_value('u')
     }
 
-    priv fn in_reference_context(ref state: Checker, syntax: Ast.Node, node: Node, expected: chr): Node {
+    fn in_reference_context(ref state: Checker, syntax: Ast.Node, node: Node, expected: chr): Node {
         if !Types.is_ref(expected) || !state.error.message.is_empty() || node.ty == 'n' || Types.is_ref(node.ty) { ret node }
         if Types.is_address(node.ty) {
             node.ty = Types.reference(Types.pointee(node.ty))
@@ -136,7 +136,7 @@ mod Sema {
         node
     }
 
-    priv fn check_address_offset(ref state: Checker, id: ulng) {
+    fn check_address_offset(ref state: Checker, id: ulng) {
         resolve_numeric(state, id, 'l')
         let ty: chr = state.typed.(id).ty
         if state.error.message.is_empty() && ty != 'n' && !Types.is_int(ty) {
@@ -145,7 +145,7 @@ mod Sema {
         }
     }
 
-    priv fn check_address_builtin(ref state: Checker, node: Ast.Node): Node {
+    fn check_address_builtin(ref state: Checker, node: Ast.Node): Node {
         let elem: chr = state.typed.(node.right).ty
         let stack: bln = node.op == 'k'
         if state.declarations.types.size(elem) == 0 || Types.is_ref(elem) {
@@ -181,7 +181,7 @@ mod Sema {
 
     // Null has no concrete ABI type until it meets an address (comparison,
     // arm join, rebinding, or cast). Grouping and control flow relay that hint.
-    priv fn resolve_null(ref state: Checker, root: ulng, hint: chr) {
+    fn resolve_null(ref state: Checker, root: ulng, hint: chr) {
         if !Types.is_address(hint) || !state.error.message.is_empty() { ret }
         state.work.clear()
         state.work.add(root)

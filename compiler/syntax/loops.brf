@@ -3,8 +3,8 @@ use Syntax.Ast.Kind
 use Syntax.Lexer
 
 mod Syntax {
-    mod Parser {
-        priv fn for_statement(ref cursor: Cursor) {
+    pub mod Parser {
+        fn for_statement(ref cursor: Cursor) {
             let keyword: Diag.Span = cursor.lookahead.span
             advance(cursor)
             let header: ulng = push(cursor, Ast.Node[keyword, Kind.loop_header(), 'i', 0, 0])
@@ -51,14 +51,14 @@ mod Syntax {
             push(cursor, Ast.Node[span, Kind.loop_end(), mode, body, 0])
         }
 
-        priv fn has_range_binding(ref cursor: Cursor): bln {
+        fn has_range_binding(ref cursor: Cursor): bln {
             if !cursor.lexer.is_ident(cursor.lookahead) { ret false }
             let copy: Lexer = cursor.lexer
             let next: Lexer.Token = copy.next()
             next.symbol == ':' || copy.matches(next, "in")
         }
 
-        priv fn loop_jump(ref cursor: Cursor, op: chr) {
+        fn loop_jump(ref cursor: Cursor, op: chr) {
             let span: Diag.Span = cursor.lookahead.span
             advance(cursor)
             boundary(cursor)

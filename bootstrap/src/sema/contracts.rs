@@ -309,7 +309,7 @@ impl<'a> Checker<'a> {
         let signature_error = || {
             CompileError::new(
                 format!(
-                    "module `{name}` contract `@{}` requires `{expected}`",
+                    "module `{name}` contract `@{}` requires `pub {expected}`",
                     decl.name
                 ),
                 decl.span,

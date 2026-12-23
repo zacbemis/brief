@@ -60,14 +60,14 @@ fn main(): int {
         r#"
 use std.Arr
 mod Buf: @Sequence(int) & @Index(ulng, int) {
-    type Buf[ref data: int, len: ulng]
-    fn @sequence(ref data: int, length: ulng): Buf { Buf[data, length] }
-    fn @index(self: Buf, i: ulng): ref int { self.data.adr + i }
+    pub type Buf[pub ref data: int, pub len: ulng]
+    pub fn @sequence(ref data: int, length: ulng): Buf { Buf[data, length] }
+    pub fn @index(self: Buf, i: ulng): ref int { self.data.adr + i }
 }
 mod Rows: @Sequence(Buf) & @Index(ulng, Buf) {
-    type Rows[ref data: Buf, len: ulng]
-    fn @sequence(ref data: Buf, length: ulng): Rows { Rows[data, length] }
-    fn @index(self: Rows, i: ulng): ref Buf { self.data.adr + i }
+    pub type Rows[pub ref data: Buf, pub len: ulng]
+    pub fn @sequence(ref data: Buf, length: ulng): Rows { Rows[data, length] }
+    pub fn @index(self: Rows, i: ulng): ref Buf { self.data.adr + i }
 }
 fn sum(b: Buf): int {
     let n: int = 0

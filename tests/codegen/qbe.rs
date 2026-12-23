@@ -378,38 +378,38 @@ fn emits_module_mangled_symbols_and_raw_extern_symbols() {
         Path::new("modules.brf"),
         "\
 mod A {
-    type t [
-        d: Dep.t
+    pub type t [
+        pub d: Dep.t
     ]
-    type Empty []
+    pub type Empty []
 
-    mod B {
-        type t [
-            v: int
+    pub mod B {
+        pub type t [
+            pub v: int
         ]
-        fn c(): int { 1 }
+        pub fn c(): int { 1 }
     }
 
-    fn B_c(): int { 2 }
+    pub fn B_c(): int { 2 }
 }
 
 mod A_B {
-    type t [
-        v: int
+    pub type t [
+        pub v: int
     ]
-    fn c(): int { 3 }
+    pub fn c(): int { 3 }
 }
 
 mod Dep {
-    type t [
-        x: int
+    pub type t [
+        pub x: int
     ]
 }
 
 mod LibC {
-    extern fn malloc(size: ulng): ref byt
-    extern fn free(ref memory: byt)
-    extern fn get_u8(): byt
+    pub extern fn malloc(size: ulng): ref byt
+    pub extern fn free(ref memory: byt)
+    pub extern fn get_u8(): byt
 }
 
 fn A_B_c(): int { 4 }
@@ -630,8 +630,8 @@ fn main(): int {
         "std/math.brf",
         "\
 mod Std {
-    mod Math {
-        fn add(a: int, b: int): int { a + b }
+    pub mod Math {
+        pub fn add(a: int, b: int): int { a + b }
     }
 }
 ",
@@ -640,8 +640,8 @@ mod Std {
         "std/io.brf",
         "\
 mod Std {
-    mod Io {
-        fn greeting(): std.Str { \"hello\" }
+    pub mod Io {
+        pub fn greeting(): std.Str { \"hello\" }
     }
 }
 ",
@@ -668,30 +668,30 @@ fn emits_valid_injective_qbe_symbols_for_parameterized_modules() {
         Path::new("generics.brf"),
         r#"
 mod Point {
-    type t [
-        x: int
-        y: int
+    pub type t [
+        pub x: int
+        pub y: int
     ]
 }
 
 mod Vec(T: Any) {
-    type t [
-        ref data: T
-        len: ulng
+    pub type t [
+        pub ref data: T
+        pub len: ulng
     ]
 
-    fn empty(): t {
+    pub fn empty(): t {
         t[null, 0]
     }
 }
 
 mod Pair(A: Any, B: Any) {
-    type t [
-        first: A
-        second: B
+    pub type t [
+        pub first: A
+        pub second: B
     ]
 
-    fn make(a: A, b: B): t {
+    pub fn make(a: A, b: B): t {
         t[a, b]
     }
 }

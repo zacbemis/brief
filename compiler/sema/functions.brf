@@ -4,12 +4,12 @@ use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    type TypedProgram [functions: Vec(TypedFunction), main: ulng, types: Types.Table, strings: Vec(Vec(byt)),
-        main_args: MainArgsSpec]
-    type Result [program: TypedProgram, error: Diag.Error]
-    priv type CallFrame [callee: ulng, next: ulng, diverges: bln]
+    pub type TypedProgram [pub functions: Vec(TypedFunction), pub main: ulng, pub types: Types.Table, pub strings: Vec(Vec(byt)),
+        pub main_args: MainArgsSpec]
+    pub type Result [pub program: TypedProgram, pub error: Diag.Error]
+    type CallFrame [callee: ulng, next: ulng, diverges: bln]
 
-    fn check(source: Arr(byt), program: Ast.Program): Result {
+    pub fn check(source: Arr(byt), program: Ast.Program): Result {
         let declarations: Catalog = catalog(source, program)
         let error: Diag.Error = collect_program(declarations)
         if error.message.is_empty() { error = flush_layouts(declarations) }
@@ -47,7 +47,7 @@ mod Sema {
         Result[checked, error]
     }
 
-    fn free(ref program: TypedProgram) {
+    pub fn free(ref program: TypedProgram) {
         for i: ulng in 0..program.functions.len() {
             program.functions.(i).nodes.free()
             program.functions.(i).locals.free()
@@ -57,7 +57,7 @@ mod Sema {
         program.strings.free()
     }
 
-    priv fn validate_main_args(ref declarations: Catalog, ref checked: TypedProgram, main_decl: ulng): Diag.Error {
+    fn validate_main_args(ref declarations: Catalog, ref checked: TypedProgram, main_decl: ulng): Diag.Error {
         let decl: Ast.Function = declarations.functions.decls.(main_decl).syntax
         if decl.params.is_empty() { ret Diag.none() }
         let context: Context = declarations.functions.decls.(main_decl).context
@@ -71,7 +71,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn check_parameters(ref state: Checker) {
+    fn check_parameters(ref state: Checker) {
         for i: ulng in 0..state.syntax.params.len() {
             let param: Ast.Param = state.syntax.params.(i)
             let name: Str = spelling(state.source, param.name)
@@ -84,7 +84,7 @@ mod Sema {
         }
     }
 
-    priv fn check_call_start(ref state: Checker, id: ulng, node: Ast.Node): Node {
+    fn check_call_start(ref state: Checker, id: ulng, node: Ast.Node): Node {
         let name: Str = spelling(state.source, node.span)
         let dotted: bln = node.op == '.'
         if dotted {
@@ -109,7 +109,7 @@ mod Sema {
         no_value('u')
     }
 
-    priv fn prepare_call(ref state: Checker, id: ulng, node: Ast.Node, decl: ulng, name: Str, receiver: ulng): Node {
+    fn prepare_call(ref state: Checker, id: ulng, node: Ast.Node, decl: ulng, name: Str, receiver: ulng): Node {
         let piped: bln = receiver != Ast.absent()
         let groups: Vec(Ast.ParamGroup) = state.declarations.functions.decls.(decl).syntax.groups
         state.error = check_group_arity(state.syntax.nodes, node, groups, name, piped)
@@ -137,7 +137,7 @@ mod Sema {
         capture
     }
 
-    priv fn check_group_arity(nodes: Vec(Ast.Node), start: Ast.Node, expected: Vec(Ast.ParamGroup), name: Str, piped: bln): Diag.Error {
+    fn check_group_arity(nodes: Vec(Ast.Node), start: Ast.Node, expected: Vec(Ast.ParamGroup), name: Str, piped: bln): Diag.Error {
         let group: ulng = start.right
         let count: ulng = 0
         for group != Ast.absent() {
@@ -177,7 +177,7 @@ mod Sema {
         error
     }
 
-    priv fn check_call_argument(ref state: Checker, node: Ast.Node): Node {
+    fn check_call_argument(ref state: Checker, node: Ast.Node): Node {
         let frame: CallFrame = state.calls.last()
         let expected: chr = state.declarations.functions.entries.(frame.callee).signature.params.(frame.next)
         require_type(state, node.left, expected)
@@ -186,7 +186,7 @@ mod Sema {
         Node['P', expected, '\0', node.left, node.right, 0]
     }
 
-    priv fn check_call_end(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
+    fn check_call_end(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
         let frame: CallFrame = state.calls.take()
         if frame.callee == Ast.absent() { ret if frame.diverges { no_value('n') } else { namespace_value() } }
         let abi_ty: chr = state.declarations.functions.entries.(frame.callee).signature.return_ty
@@ -197,7 +197,7 @@ mod Sema {
         Node['C', ty, mode, @convert(ulng, @convert(uint, abi_ty)), node.right, frame.callee]
     }
 
-    priv fn call_result_type(ref state: Checker, abi_ty: chr, mode: chr, offset: ulng): chr {
+    fn call_result_type(ref state: Checker, abi_ty: chr, mode: chr, offset: ulng): chr {
         if Types.is_ref(abi_ty) {
             let inner: chr = Types.pointee(abi_ty)
             if mode == 'a' { ret Types.address(inner) }
@@ -208,7 +208,7 @@ mod Sema {
         abi_ty
     }
 
-    priv fn is_reference_result(node: Node): bln {
+    fn is_reference_result(node: Node): bln {
         if node.kind == 'C' { ret Types.is_ref(@convert(chr, @convert(uint, node.left))) }
         if node.kind == 'x' || node.kind == 'y' { ret Types.is_ref(@convert(chr, @convert(uint, node.value))) }
         false

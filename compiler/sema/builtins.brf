@@ -3,9 +3,9 @@ use Syntax.Ast
 use Syntax.Ast.Kind
 
 mod Sema {
-    priv type QueryFrame [locals: ulng, path: ulng, ty: chr]
+    type QueryFrame [locals: ulng, path: ulng, ty: chr]
 
-    priv fn check_builtin(ref state: Checker, node: Ast.Node): Node {
+    fn check_builtin(ref state: Checker, node: Ast.Node): Node {
         if node.op == 'c' { ret check_convert(state, node) }
         if node.op == 'p' || node.op == 'k' { ret check_address_builtin(state, node) }
         if node.op == 's' || node.op == 'a' { ret check_layout(state, node) }
@@ -18,12 +18,12 @@ mod Sema {
         @trap()
     }
 
-    priv fn check_type_operand(ref state: Checker, node: Ast.Node): Node {
+    fn check_type_operand(ref state: Checker, node: Ast.Node): Node {
         if node.op == 'r' { ret no_value(check_type_name(state, state.annotations.(node.left))) }
         no_value(check_type_name(state, Ast.TypeName[node.span, node.op == 'u', false]))
     }
 
-    priv fn check_layout_name(ref state: Checker, node: Ast.Node): Node {
+    fn check_layout_name(ref state: Checker, node: Ast.Node): Node {
         let name: Str = spelling(state.source, node.span)
         let local: Scope.Local = state.scope.resolve(name)
         if local.id != Scope.missing() {
@@ -37,7 +37,7 @@ mod Sema {
         no_value(ty.ty)
     }
 
-    priv fn begin_unevaluated(ref state: Checker, node: Ast.Node): Node {
+    fn begin_unevaluated(ref state: Checker, node: Ast.Node): Node {
         let frame: QueryFrame = QueryFrame[state.locals.len(), Ast.absent(), '\0']
         if node.right != Ast.absent() {
             let start: Ast.Node = state.syntax.nodes.(node.right)
@@ -59,7 +59,7 @@ mod Sema {
         Node['U', 'u', '\0', node.left, 0, 0]
     }
 
-    priv fn check_layout(ref state: Checker, node: Ast.Node): Node {
+    fn check_layout(ref state: Checker, node: Ast.Node): Node {
         resolve_numeric(state, node.left, '\0')
         let ty: chr = state.typed.(node.left).ty
         let saved: ulng = state.unevaluated.take().locals
@@ -73,7 +73,7 @@ mod Sema {
         Node['i', 'L', '\0', 0, 0, if node.op == 's' { state.declarations.types.size(ty) } else { state.declarations.types.align(ty) }]
     }
 
-    priv fn check_limit(ref state: Checker, node: Ast.Node): Node {
+    fn check_limit(ref state: Checker, node: Ast.Node): Node {
         let ty: chr = state.typed.(node.right).ty
         let max: bln = node.op == '>'
         let bits: ulng = 0
@@ -92,7 +92,7 @@ mod Sema {
         Node['i', ty, '\0', 0, 0, bits]
     }
 
-    priv fn check_convert(ref state: Checker, node: Ast.Node): Node {
+    fn check_convert(ref state: Checker, node: Ast.Node): Node {
         let dst: chr = state.typed.(node.right).ty
         if Types.is_ref(dst) {
             state.error = Diag.typed(node.span.start, "cannot convert to reference type", dst, "")
@@ -120,7 +120,7 @@ mod Sema {
 
     // Match stage 0's conversion hint: literals and ordinary arithmetic inherit
     // the target type, but a block or conditional starts with its default type.
-    priv fn is_untyped_operand(ref state: Checker, root: ulng): bln {
+    fn is_untyped_operand(ref state: Checker, root: ulng): bln {
         state.work.clear()
         state.work.add(root)
         for !state.work.is_empty() {
@@ -139,7 +139,7 @@ mod Sema {
         true
     }
 
-    priv fn check_hash(ref state: Checker, node: Ast.Node): Node {
+    fn check_hash(ref state: Checker, node: Ast.Node): Node {
         resolve_numeric(state, node.left, '\0')
         let ty: chr = state.typed.(node.left).ty
         if ty == 'n' { ret alias(state, node.left) }

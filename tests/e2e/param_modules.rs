@@ -8,17 +8,17 @@ fn generic_vec_backed_by_std_memory() {
 use std.memory as mem
 
 mod Vec(T: Any) {
-    type Vec [
-        ref data: T
-        len: ulng
-        capacity: ulng
+    pub type Vec [
+        pub ref data: T
+        pub len: ulng
+        pub capacity: ulng
     ]
 
-    fn new(): Vec {
+    pub fn new(): Vec {
         Vec[null, 0, 0]
     }
 
-    fn push(ref v: Vec, value: T): bln {
+    pub fn push(ref v: Vec, value: T): bln {
         if v.len == v.capacity {
             let next_cap: ulng = if v.capacity == 0 { 2 } else { v.capacity * 2 }
             ref grown: byt = mem.realloc_array(@cast(byt, v.data.adr), next_cap, @size(T))
@@ -34,12 +34,12 @@ mod Vec(T: Any) {
         true
     }
 
-    fn get(ref v: Vec, index: ulng): ref T {
+    pub fn get(ref v: Vec, index: ulng): ref T {
         ref slot: T = v.data.adr + index
         slot
     }
 
-    fn free(ref v: Vec) {
+    pub fn free(ref v: Vec) {
         if v.data.adr != null {
             mem.free(@cast(byt, v.data.adr))
             v.data.adr = null
@@ -50,9 +50,9 @@ mod Vec(T: Any) {
 }
 
 mod Point {
-    type Point [
-        x: int
-        y: int
+    pub type Point [
+        pub x: int
+        pub y: int
     ]
 }
 
@@ -116,40 +116,40 @@ fn main(): int {
 fn multi_param_nested_and_recursive_parameterized_modules() {
     let source = r#"
 mod Pair(A: Any, B: Any) {
-    type Pair [
-        first: A
-        second: B
+    pub type Pair [
+        pub first: A
+        pub second: B
     ]
 
-    fn make(a: A, b: B): Pair {
+    pub fn make(a: A, b: B): Pair {
         Pair[a, b]
     }
 }
 
 mod Outer(T: Any) {
-    mod Inner(U: Any) {
-        type Inner [
-            left: T
-            right: U
+    pub mod Inner(U: Any) {
+        pub type Inner [
+            pub left: T
+            pub right: U
         ]
 
-        fn build(a: T, b: U): Inner {
+        pub fn build(a: T, b: U): Inner {
             Inner[a, b]
         }
 
-        fn total_size(): ulng {
+        pub fn total_size(): ulng {
             @size(T) + @size(U)
         }
     }
 }
 
 mod Node(T: Any) {
-    type Node [
-        value: T
-        ref next: Node(T)
+    pub type Node [
+        pub value: T
+        pub ref next: Node(T)
     ]
 
-    fn sum_list(ref head: Node): int {
+    pub fn sum_list(ref head: Node): int {
         let acc: int = 0
         ref cur: Node = head
         for cur.adr != null {
@@ -161,7 +161,7 @@ mod Node(T: Any) {
 }
 
 mod Convert(T: Any) {
-    fn from_double(x: dbl): T {
+    pub fn from_double(x: dbl): T {
         @convert(T, x)
     }
 }
@@ -209,27 +209,27 @@ fn cross_file_aliases_type_identity_and_hygiene() {
         &lib_path,
         r#"
 mod LibSecret {
-    fn offset(): int { 5 }
+    pub fn offset(): int { 5 }
 }
 
 use LibSecret as S
 
 mod Containers {
-    mod Box(T: Any) {
-        type Box [
-            value: T
+    pub mod Box(T: Any) {
+        pub type Box [
+            pub value: T
         ]
 
-        fn wrap(v: T): Box {
+        pub fn wrap(v: T): Box {
             Box[v]
         }
 
-        fn unwrap_plus(b: Box): int {
+        pub fn unwrap_plus(b: Box): int {
             @convert(int, b.value) + S.offset()
         }
     }
 
-    mod IntBox = Box(int)
+    pub mod IntBox = Box(int)
 }
 "#,
     )
@@ -237,7 +237,7 @@ mod Containers {
 
     let main_source = r#"
 mod MainSecret {
-    fn offset(): int { 999 }
+    pub fn offset(): int { 999 }
 }
 
 use MainSecret as S
@@ -270,10 +270,10 @@ fn main(): int {
 fn extern_fn_inside_parameterized_module() {
     let source = r#"
 mod Heap(T: Any) {
-    extern fn malloc(size: ulng): ref byt
-    extern fn free(ref ptr: byt)
+    pub extern fn malloc(size: ulng): ref byt
+    pub extern fn free(ref ptr: byt)
 
-    fn alloc_one(init: T): ref T {
+    pub fn alloc_one(init: T): ref T {
         ref raw: byt = malloc(@size(T))
         if raw.adr == null {
             ret null
@@ -283,7 +283,7 @@ mod Heap(T: Any) {
         slot
     }
 
-    fn release(ref slot: T) {
+    pub fn release(ref slot: T) {
         free(@cast(byt, slot.adr))
     }
 }

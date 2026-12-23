@@ -4,10 +4,13 @@ use Syntax.Ast.Kind
 use Syntax.Lexer
 
 mod Syntax {
-    mod Parser {
-        priv fn function_decl(ref cursor: Cursor, is_private: bln, external: bln): Ast.Function {
+    pub mod Parser {
+        fn function_decl(ref cursor: Cursor, is_private: bln, external: bln): Ast.Function {
             expect(cursor, "fn", "expected `fn`")
             let is_contract: bln = cursor.lookahead.symbol == '@'
+            if is_contract && is_private {
+                cursor.error = Diag.error(cursor.lookahead.span.start, "contract functions must be `pub`")
+            }
             if is_contract { advance(cursor) }
             let name: Lexer.Token = cursor.lookahead
             let params: Vec(Ast.Param) = Vec(Ast.Param).new()
@@ -46,7 +49,7 @@ mod Syntax {
             Ast.Function[name.span, return_ty, params, type_params, groups, cursor.nodes, body, cursor.scope, is_private, is_contract]
         }
 
-        priv fn parameters(ref cursor: Cursor, ref params: Vec(Ast.Param), ref type_params: Vec(Diag.Span), external: bln): Ast.ParamGroup {
+        fn parameters(ref cursor: Cursor, ref params: Vec(Ast.Param), ref type_params: Vec(Diag.Span), external: bln): Ast.ParamGroup {
             expect(cursor, "(", "expected `(`")
             let group: Ast.ParamGroup = Ast.ParamGroup[0, false]
             if cursor.lookahead.symbol != ')' {
@@ -55,7 +58,9 @@ mod Syntax {
                     if reference { advance(cursor) }
                     let name: Lexer.Token = cursor.lookahead
                     if !cursor.lexer.is_ident(name) {
-                        cursor.error = Diag.error(name.span.start, "expected parameter name")
+                        cursor.error = Diag.error(name.span.start, if cursor.lexer.matches(name, "pub") {
+                            "`pub` is only allowed on module items and type fields"
+                        } else { "expected parameter name" })
                         break
                     }
                     advance(cursor)
@@ -88,7 +93,7 @@ mod Syntax {
             group
         }
 
-        priv fn call(ref cursor: Cursor, name: Diag.Span, grouped: bln, dotted: bln): ulng {
+        fn call(ref cursor: Cursor, name: Diag.Span, grouped: bln, dotted: bln): ulng {
             let start: ulng = push(cursor, Ast.Node[name, Kind.call_start(), if dotted { '.' } else { '\0' }, 0, Ast.absent()])
             let last: ulng = if dotted { start } else { Ast.absent() }
             let group: ulng = Ast.absent()
@@ -112,9 +117,9 @@ mod Syntax {
 
         // Calls keep a linked list of argument markers; fixed-arity builtins
         // only need the IDs of the first and last expressions.
-        priv type Arguments [first: ulng, last: ulng, count: ulng, end: ulng]
+        type Arguments [first: ulng, last: ulng, count: ulng, end: ulng]
 
-        priv fn arguments(ref cursor: Cursor, linked: bln, previous: ulng): Arguments {
+        fn arguments(ref cursor: Cursor, linked: bln, previous: ulng): Arguments {
             let open: Diag.Span = cursor.lookahead.span
             expect(cursor, "(", "expected `(`")
             if !cursor.error.message.is_empty() { ret Arguments[Ast.absent(), previous, 0, cursor.lookahead.span.end] }
@@ -124,7 +129,7 @@ mod Syntax {
             result
         }
 
-        priv fn arguments_body(ref cursor: Cursor, linked: bln, previous: ulng): Arguments {
+        fn arguments_body(ref cursor: Cursor, linked: bln, previous: ulng): Arguments {
             let first: ulng = Ast.absent()
             let last: ulng = previous
             let count: ulng = 0

@@ -17,12 +17,12 @@ fn index_contract_reads_and_places_match_stage_zero() {
 
     let fixture = r#"
 mod Record: @Index(ulng, int) {
-    type Record[int, value: int]
-    fn @index(r: Record, key: ulng): int { r.value + @convert(int, key) }
+    pub type Record[pub int, pub value: int]
+    pub fn @index(r: Record, key: ulng): int { r.value + @convert(int, key) }
 }
 mod Narrow: @Index(byt, int) {
-    type Narrow[value: int]
-    fn @index(n: Narrow, key: byt): int { n.value + @convert(int, key) }
+    pub type Narrow[pub value: int]
+    pub fn @index(n: Narrow, key: byt): int { n.value + @convert(int, key) }
 }
 fn make(): Record { Record[1, 40] }
 fn main(): int {
@@ -52,9 +52,9 @@ use std.Arr
 use std.Vec
 use std.Map
 mod Key: @Eq & @Hash {
-    type Key[n: int]
-    fn @eq(a: Key, b: Key): bln { a.n == b.n }
-    fn @hash(a: Key): ulng { @convert(ulng, a.n) }
+    pub type Key[pub n: int]
+    pub fn @eq(a: Key, b: Key): bln { a.n == b.n }
+    pub fn @hash(a: Key): ulng { @convert(ulng, a.n) }
 }
 type Holder[const values: Arr(int)]
 fn pick(ref v: Vec(int), ref hits: int): ref Vec(int) {
@@ -104,12 +104,12 @@ fn main(): int {
 
     let fixture = r#"
 mod Value: @Index(byt, int) {
-    type Value[stored: int]
-    fn @index(v: Value, index: byt): int { v.stored }
+    pub type Value[pub stored: int]
+    pub fn @index(v: Value, index: byt): int { v.stored }
 }
 mod Slot: @Index(ulng, int) {
-    type Slot[stored: int]
-    fn @index(ref s: Slot, index: ulng): ref int { s.stored }
+    pub type Slot[pub stored: int]
+    pub fn @index(ref s: Slot, index: ulng): ref int { s.stored }
 }
 "#;
     for (body, diagnostic) in [

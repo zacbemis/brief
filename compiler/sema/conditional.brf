@@ -1,20 +1,20 @@
 use Syntax.Ast
 
 mod Sema {
-    priv fn check_if_then(ref state: Checker, node: Ast.Node): Node {
+    fn check_if_then(ref state: Checker, node: Ast.Node): Node {
         require_type(state, node.left, 'b')
         // Only one arm runs. Don't propagate an arm's return until the join.
         state.scope.enter(false)
         Node['T', 'u', '\0', node.left, node.right, 0]
     }
 
-    priv fn check_if_else(ref state: Checker, node: Ast.Node): Node {
+    fn check_if_else(ref state: Checker, node: Ast.Node): Node {
         state.scope.exit()
         state.scope.enter(false)
         Node['E', 'u', '\0', node.left, 0, 0]
     }
 
-    priv fn check_conditional(ref state: Checker, node: Ast.Node): Node {
+    fn check_conditional(ref state: Checker, node: Ast.Node): Node {
         state.scope.exit()
         let middle: Ast.Node = state.syntax.nodes.(node.left)
         let condition: ulng = state.syntax.nodes.(middle.right).left
@@ -30,7 +30,7 @@ mod Sema {
         Node['I', ty, node.op, then_arm, else_arm, 0]
     }
 
-    priv fn join_type(ref state: Checker, then_arm: ulng, else_arm: ulng): chr {
+    fn join_type(ref state: Checker, then_arm: ulng, else_arm: ulng): chr {
         let then_ty: chr = state.typed.(then_arm).ty
         let else_ty: chr = state.typed.(else_arm).ty
         if then_ty == 'n' {

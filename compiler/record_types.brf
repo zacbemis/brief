@@ -3,19 +3,19 @@ use std.Vec
 use std.memory
 
 mod Types {
-    type Field [name: Str, ty: chr, offset: ulng, is_const: bln, is_private: bln]
-    type Record [name: Str, fields: Vec(Field), size: ulng, align: ulng, layout: chr, owner: ulng]
+    pub type Field [pub name: Str, pub ty: chr, pub offset: ulng, pub is_const: bln, pub is_private: bln]
+    pub type Record [pub name: Str, pub fields: Vec(Field), pub size: ulng, pub align: ulng, pub layout: chr, pub owner: ulng]
 
-    fn record_id(index: ulng): chr { @convert(chr, @convert(uint, index) + 65536) }
-    fn record_index(ty: chr): ulng { @convert(ulng, @convert(uint, ty) - 65536) }
-    fn is_record(ty: chr): bln { ty >= '\u{10000}' && ty < '\u{40000}' }
+    pub fn record_id(index: ulng): chr { @convert(chr, @convert(uint, index) + 65536) }
+    pub fn record_index(ty: chr): ulng { @convert(ulng, @convert(uint, ty) - 65536) }
+    pub fn is_record(ty: chr): bln { ty >= '\u{10000}' && ty < '\u{40000}' }
 
-    mod Table {
-        type Table [records: Vec(Record), order: Vec(chr)]
+    pub mod Table {
+        pub type Table [pub records: Vec(Record), pub order: Vec(chr)]
 
-        fn new(): Table { Table[Vec(Record).new(), Vec(chr).new()] }
+        pub fn new(): Table { Table[Vec(Record).new(), Vec(chr).new()] }
 
-        fn free(ref self: Table) {
+        pub fn free(ref self: Table) {
             for i: ulng in 0..self.records.len() {
                 ref record: Record = self.records.(i)
                 record.fields.free()
@@ -25,18 +25,18 @@ mod Types {
             self.order.free()
         }
 
-        fn add_record(ref self: Table, name: Str, owner: ulng) {
+        pub fn add_record(ref self: Table, name: Str, owner: ulng) {
             self.records.add(Record[name, Vec(Field).new(), 0, 1, '\0', owner])
         }
 
-        fn record(self: Table, id: chr): ref Record { self.records.(Types.record_index(id)) }
+        pub fn record(self: Table, id: chr): ref Record { self.records.(Types.record_index(id)) }
 
-        fn size(self: Table, ty: chr): ulng {
+        pub fn size(self: Table, ty: chr): ulng {
             if Types.is_record(ty) { ret self.record(ty).size }
             Types.size(ty)
         }
 
-        fn align(self: Table, ty: chr): ulng {
+        pub fn align(self: Table, ty: chr): ulng {
             if Types.is_record(ty) { ret self.record(ty).align }
             Types.align(ty)
         }

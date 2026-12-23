@@ -21,18 +21,18 @@ fn comparison_hash_contracts_and_bounds_match_stage_zero() {
         &library,
         r#"
 mod Key: @Eq & @Ord & @Hash {
-    type Key[code: int, ignored: int]
+    pub type Key[pub code: int, pub ignored: int]
 }
 mod Wrapper(T: @Eq & @Ord & @Hash): @Eq & @Ord & @Hash {
-    type Wrapper[value: T]
-    fn @eq(a: Wrapper, b: Wrapper): bln { a.value == b.value }
-    fn @ord(a: Wrapper, b: Wrapper): int {
+    pub type Wrapper[pub value: T]
+    pub fn @eq(a: Wrapper, b: Wrapper): bln { a.value == b.value }
+    pub fn @ord(a: Wrapper, b: Wrapper): int {
         if a.value < b.value { -3 } else if a.value > b.value { 5 } else { 0 }
     }
-    fn @hash(a: Wrapper): ulng { @hash(a.value) }
+    pub fn @hash(a: Wrapper): ulng { @hash(a.value) }
 }
 mod Use(K: @Hash) {
-    fn matches(a: K, b: K): bln { a == b && @hash(a) == @hash(b) }
+    pub fn matches(a: K, b: K): bln { a == b && @hash(a) == @hash(b) }
 }
 "#,
     )
@@ -41,12 +41,12 @@ mod Use(K: @Hash) {
         &source,
         r#"
 mod Key {
-    fn @eq(a: Key, b: Key): bln { a.code == b.code }
-    fn @ord(a: Key, b: Key): int {
+    pub fn @eq(a: Key, b: Key): bln { a.code == b.code }
+    pub fn @ord(a: Key, b: Key): int {
         if a.code < b.code { -32 } else if a.code > b.code { 32 } else { 0 }
     }
-    fn @hash(a: Key): ulng { @convert(ulng, a.code) }
-    fn hash(a: Key): int { a.ignored }
+    pub fn @hash(a: Key): ulng { @convert(ulng, a.code) }
+    pub fn hash(a: Key): int { a.ignored }
 }
 fn early_eq(a: Key): bln { { ret true } == a }
 fn early_ord(a: Key): bln { a >= { ret true } }
@@ -80,39 +80,39 @@ fn main(): int {
 
     for (input, diagnostic) in [
         (
-            "mod A: @Eq { type A[int] }\nfn main(): int { 0 }",
+            "mod A: @Eq { pub type A[pub int] }\nfn main(): int { 0 }",
             "missing or invalid implementation of contract `@Eq`",
         ),
         (
-            "mod A: @Hash { type A[int]\nfn @hash(a: A): ulng { 0 } }\nfn main(): int { 0 }",
+            "mod A: @Hash { pub type A[pub int]\npub fn @hash(a: A): ulng { 0 } }\nfn main(): int { 0 }",
             "`@Hash` requires `@Eq`",
         ),
         (
-            "mod A: @Eq { type A[int]\nfn @eq(ref a: A, b: A): bln { true } }\nfn main(): int { 0 }",
+            "mod A: @Eq { pub type A[pub int]\npub fn @eq(ref a: A, b: A): bln { true } }\nfn main(): int { 0 }",
             "missing or invalid implementation of contract `@Eq`",
         ),
         (
-            "mod A: @Ord { type Other[int] }\nfn main(): int { 0 }",
+            "mod A: @Ord { pub type Other[pub int] }\nfn main(): int { 0 }",
             "contract requires a same-named record type for `@Ord`",
         ),
         (
-            "mod A { type A[int]\nfn @eq(a: A, b: A): bln { true } }\nfn main(): int { 0 }",
+            "mod A { pub type A[pub int]\npub fn @eq(a: A, b: A): bln { true } }\nfn main(): int { 0 }",
             "contract function requires its module to declare `@Eq`",
         ),
         (
-            "mod A: @Eq & @Eq { type A[int] }\nfn main(): int { 0 }",
+            "mod A: @Eq & @Eq { pub type A[pub int] }\nfn main(): int { 0 }",
             "duplicate contract `@Eq`",
         ),
         (
-            "mod A: @Eq { type A[int]\npriv fn @eq(a: A, b: A): bln { true } }\nfn main(): int { 0 }",
-            "contract functions cannot be `priv`",
+            "mod A: @Eq { pub type A[pub int]\nfn @eq(a: A, b: A): bln { true } }\nfn main(): int { 0 }",
+            "contract functions must be `pub`",
         ),
         (
-            "mod A: @Index(int) { type A[int] }\nfn main(): int { 0 }",
+            "mod A: @Index(int) { pub type A[pub int] }\nfn main(): int { 0 }",
             "wrong number of type arguments for contract `@Index`",
         ),
         (
-            "mod A: @Sequence([]) { type A[int] }\nfn main(): int { 0 }",
+            "mod A: @Sequence([]) { pub type A[pub int] }\nfn main(): int { 0 }",
             "`@Sequence` cannot use zero-sized element type `[]`",
         ),
         (
@@ -124,11 +124,11 @@ fn main(): int {
             "contract cannot bound a type parameter: `@StrLiteral`",
         ),
         (
-            "mod A(T: @Hash) { fn value(): int { 0 } }\nfn main(): int { A(dbl).value() }",
+            "mod A(T: @Hash) { pub fn value(): int { 0 } }\nfn main(): int { A(dbl).value() }",
             "type `dbl` does not satisfy `@Hash`",
         ),
         (
-            "mod A(T: @Eq) { fn value(): int { 0 } }\nfn main(): int { A([]).value() }",
+            "mod A(T: @Eq) { pub fn value(): int { 0 } }\nfn main(): int { A([]).value() }",
             "type `[]` does not satisfy `@Eq`",
         ),
     ] {

@@ -5,10 +5,10 @@ use std.Sys.LibC as C
 use std.memory
 
 mod Backend {
-    mod Llvm {
-        priv type EmitState [kinds: Vec(chr), next_scratch: ulng, terminated: bln, failed: bln]
+    pub mod Llvm {
+        type EmitState [kinds: Vec(chr), next_scratch: ulng, terminated: bln, failed: bln]
 
-        fn emit(program: Ir.Program, small: bln): bln {
+        pub fn emit(program: Ir.Program, small: bln): bln {
             let reachable: Vec(bln) = Ir.reachable_functions(program)
             let used: Vec(bln) = Ir.used_strings(program, reachable)
             let ok: bln = emit_program(program, reachable, used, small)
@@ -17,7 +17,7 @@ mod Backend {
             ok
         }
 
-        priv fn emit_program(program: Ir.Program, reachable: Vec(bln), used: Vec(bln), small: bln): bln {
+        fn emit_program(program: Ir.Program, reachable: Vec(bln), used: Vec(bln), small: bln): bln {
             let any_strings: bln = false
             for i: ulng in 0..program.strings.len() {
                 if !used.(i) { cont }
@@ -67,14 +67,14 @@ mod Backend {
             C.fflush(null) == 0
         }
 
-        priv fn seen_contains(seen: Vec(Str), name: Str): bln {
+        fn seen_contains(seen: Vec(Str), name: Str): bln {
             for i: ulng in 0..seen.len() {
                 if seen.(i) == name { ret true }
             }
             false
         }
 
-        priv fn emit_string(value: Str, id: ulng): bln {
+        fn emit_string(value: Str, id: ulng): bln {
             if !(write("@__brief_str_") && emit_number(id) && write(" = private unnamed_addr constant [")
                 && emit_number(value.len() + 1) && write(" x i8] c\"")) { ret false }
             for i: ulng in 0..value.len() {
@@ -86,9 +86,9 @@ mod Backend {
             write("\\00\", align 1\n")
         }
 
-        priv fn printable(byte: byt): bln { byte == 32 || (byte >= 33 && byte <= 126) }
+        fn printable(byte: byt): bln { byte == 32 || (byte >= 33 && byte <= 126) }
 
-        priv fn emit_hex_byte(byte: byt): bln {
+        fn emit_hex_byte(byte: byt): bln {
             let value: ulng = @convert(ulng, byte)
             let digits: Str = "0123456789ABCDEF"
             if !write("\\") { ret false }
@@ -96,25 +96,25 @@ mod Backend {
             C.putchar(@convert(int, digits.byte_at(value & 15))) >= 0
         }
 
-        priv fn emit_number(value: ulng): bln {
+        fn emit_number(value: ulng): bln {
             let text: Str = Ulng.to_str(value)
             let written: bln = write(text)
             memory.free(text.data)
             written
         }
 
-        priv fn write(text: Str): bln {
+        fn write(text: Str): bln {
             for i: ulng in 0..text.len() {
                 if C.putchar(@convert(int, text.byte_at(i))) < 0 { ret false }
             }
             true
         }
 
-        priv fn is_narrow(ty: chr): bln {
+        fn is_narrow(ty: chr): bln {
             ty == 'y' || ty == 'b' || ty == 's' || ty == 'h'
         }
 
-        priv fn type_kind(ty: chr): chr {
+        fn type_kind(ty: chr): chr {
             if Types.is_pointer(ty) { ret 'p' }
             if Types.is_record(ty) { ret 'p' }
             if ty == 'f' { ret 'f' }
@@ -123,7 +123,7 @@ mod Backend {
             'w'
         }
 
-        priv fn write_llvm_scalar(ty: chr): bln {
+        fn write_llvm_scalar(ty: chr): bln {
             if Types.is_pointer(ty) { ret write("ptr") }
             if ty == 'y' || ty == 'b' { ret write("i8") }
             if ty == 's' || ty == 'h' { ret write("i16") }
@@ -134,19 +134,19 @@ mod Backend {
             @trap()
         }
 
-        priv fn write_narrow(ty: chr): bln {
+        fn write_narrow(ty: chr): bln {
             if ty == 'y' || ty == 'b' { ret write("i8") }
             write("i16")
         }
 
-        priv fn write_return_abi(ty: chr): bln {
+        fn write_return_abi(ty: chr): bln {
             if ty == 'y' || ty == 'b' { ret write("zeroext i8") }
             if ty == 's' { ret write("signext i16") }
             if ty == 'h' { ret write("zeroext i16") }
             write_llvm_scalar(ty)
         }
 
-        priv fn write_param_abi(ty: chr): bln {
+        fn write_param_abi(ty: chr): bln {
             if !write_llvm_scalar(ty) { ret false }
             if ty == 'y' || ty == 'b' { ret write(" zeroext") }
             if ty == 's' { ret write(" signext") }
@@ -154,14 +154,14 @@ mod Backend {
             true
         }
 
-        priv fn emit_const_bits(bits: ulng, size: ulng): bln {
+        fn emit_const_bits(bits: ulng, size: ulng): bln {
             if size == 1 { ret emit_number(bits & 255) }
             if size == 2 { ret emit_number(bits & 65535) }
             if size == 4 { ret emit_number(bits & 4294967295) }
             emit_number(bits)
         }
 
-        priv fn emit_value(value: Ir.Value, kind: chr): bln {
+        fn emit_value(value: Ir.Value, kind: chr): bln {
             if value.string != @max(ulng) {
                 ret write("@__brief_str_") && emit_number(value.string)
             }
@@ -180,19 +180,19 @@ mod Backend {
             write("bitcast (i64 ") && emit_number(value.constant) && write(" to double)")
         }
 
-        priv fn next_scratch(ref state: EmitState): ulng {
+        fn next_scratch(ref state: EmitState): ulng {
             let id: ulng = state.next_scratch
             state.next_scratch += 1
             id
         }
 
-        priv fn value_kind(value: Ir.Value, state: EmitState): chr {
+        fn value_kind(value: Ir.Value, state: EmitState): chr {
             if !value.is_temp { ret '\0' }
             if value.index >= state.kinds.len() { ret '\0' }
             state.kinds.(value.index)
         }
 
-        priv fn prepare_operand(value: Ir.Value, expected: chr, ref state: EmitState): ulng {
+        fn prepare_operand(value: Ir.Value, expected: chr, ref state: EmitState): ulng {
             if !value.is_temp { ret @max(ulng) }
             let actual: chr = value_kind(value, state)
             if actual == expected || actual == '\0' { ret @max(ulng) }
@@ -239,14 +239,14 @@ mod Backend {
             @max(ulng)
         }
 
-        priv fn emit_prepared(value: Ir.Value, kind: chr, scratch: ulng): bln {
+        fn emit_prepared(value: Ir.Value, kind: chr, scratch: ulng): bln {
             if scratch != @max(ulng) {
                 ret write("%x") && emit_number(scratch)
             }
             emit_value(value, kind)
         }
 
-        priv fn emit_trunc_scratch(value: Ir.Value, ty: chr, ref state: EmitState): ulng {
+        fn emit_trunc_scratch(value: Ir.Value, ty: chr, ref state: EmitState): ulng {
             let id: ulng = next_scratch(state)
             let ok: bln = write("    %x") && emit_number(id) && write(" = trunc i32 ")
                 && emit_value(value, 'w') && write(" to ") && write_narrow(ty) && write("\n")
@@ -254,7 +254,7 @@ mod Backend {
             id
         }
 
-        priv fn write_narrow_extend(ty: chr, raw: ulng, index: ulng, ref state: EmitState): bln {
+        fn write_narrow_extend(ty: chr, raw: ulng, index: ulng, ref state: EmitState): bln {
             if !(write("    %t") && emit_number(index) && write(" = ")) { ret false }
             if ty == 's' {
                 if !write("sext i16 %x") { ret false }
@@ -267,7 +267,7 @@ mod Backend {
             true
         }
 
-        priv fn emit_inst(program: Ir.Program, function: Ir.Function, id: ulng, index: ulng, ref state: EmitState): bln {
+        fn emit_inst(program: Ir.Program, function: Ir.Function, id: ulng, index: ulng, ref state: EmitState): bln {
             let inst: Ir.Inst = function.instructions.(index)
             if inst.op == '\0' { ret true }
             if inst.op == ':' {
@@ -311,7 +311,7 @@ mod Backend {
             @trap()
         }
 
-        priv fn emit_branch(inst: Ir.Inst, ref state: EmitState): bln {
+        fn emit_branch(inst: Ir.Inst, ref state: EmitState): bln {
             let cond: ulng = prepare_operand(inst.left, 'w', state)
             let cmp: ulng = next_scratch(state)
             if !(write("    %x") && emit_number(cmp) && write(" = icmp ne i32 ")
@@ -321,7 +321,7 @@ mod Backend {
                 && write(", label %b") && emit_number(inst.otherwise) && write("\n")
         }
 
-        priv fn emit_return(program: Ir.Program, inst: Ir.Inst, ref state: EmitState): bln {
+        fn emit_return(program: Ir.Program, inst: Ir.Inst, ref state: EmitState): bln {
             let types: Types.Table = program.types
             let ty: chr = inst.ty
             let size: ulng = types.size(ty)
@@ -356,7 +356,7 @@ mod Backend {
             write("\n")
         }
 
-        priv fn emit_store(program: Ir.Program, inst: Ir.Inst, address: bln,
+        fn emit_store(program: Ir.Program, inst: Ir.Inst, address: bln,
             ref state: EmitState): bln {
             let types: Types.Table = program.types
             let ty: chr = inst.ty
@@ -392,7 +392,7 @@ mod Backend {
             write("\n")
         }
 
-        priv fn emit_load(program: Ir.Program, inst: Ir.Inst, index: ulng, address: bln,
+        fn emit_load(program: Ir.Program, inst: Ir.Inst, index: ulng, address: bln,
             ref state: EmitState): bln {
             let types: Types.Table = program.types
             let ty: chr = inst.ty
@@ -432,7 +432,7 @@ mod Backend {
             true
         }
 
-        priv fn emit_local_address(function: Ir.Function, inst: Ir.Inst, index: ulng,
+        fn emit_local_address(function: Ir.Function, inst: Ir.Inst, index: ulng,
             ref state: EmitState): bln {
             let target: ulng = inst.target
             let ty: chr = function.locals.(target)
@@ -445,7 +445,7 @@ mod Backend {
             true
         }
 
-        priv fn emit_stack_alloc(program: Ir.Program, inst: Ir.Inst, index: ulng,
+        fn emit_stack_alloc(program: Ir.Program, inst: Ir.Inst, index: ulng,
             ref state: EmitState): bln {
             let size_scratch: ulng = prepare_operand(inst.left, 'l', state)
             if !(write("    %t") && emit_number(index) && write(" = alloca i8, i64 ")) { ret false }
@@ -455,7 +455,7 @@ mod Backend {
             true
         }
 
-        priv fn emit_extension(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
+        fn emit_extension(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
             let raw: ulng = next_scratch(state)
             if !(write("    %x") && emit_number(raw) && write(" = trunc i32 ") && emit_value(inst.left, 'w')) {
                 ret false
@@ -466,14 +466,14 @@ mod Backend {
             write_narrow_extend(inst.ty, raw, index, state)
         }
 
-        priv fn emit_word_trunc(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
+        fn emit_word_trunc(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
             if !(write("    %t") && emit_number(index) && write(" = trunc i64 ")
                 && emit_value(inst.left, 'l') && write(" to i32\n")) { ret false }
             state.kinds.(index) = 'w'
             true
         }
 
-        priv fn emit_neg(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
+        fn emit_neg(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
             let kind: chr = type_kind(inst.ty)
             let scratch: ulng = prepare_operand(inst.left, kind, state)
             if !(write("    %t") && emit_number(index) && write(" = ")) { ret false }
@@ -490,7 +490,7 @@ mod Backend {
             true
         }
 
-        priv fn emit_binary(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
+        fn emit_binary(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
             let pointer_op: bln = Types.is_pointer(inst.ty)
                 || (inst.ty == 'L' && (inst.op == '+' || inst.op == '-') && value_kind(inst.left, state) == 'p')
             if pointer_op {
@@ -531,7 +531,7 @@ mod Backend {
             true
         }
 
-        priv fn binary_opcode(op: chr, kind: chr, signed: bln): Str {
+        fn binary_opcode(op: chr, kind: chr, signed: bln): Str {
             if op == '+' { ret if kind == 'f' || kind == 'd' { "fadd" } else { "add" } }
             if op == '-' { ret if kind == 'f' || kind == 'd' { "fsub" } else { "sub" } }
             if op == '*' { ret if kind == 'f' || kind == 'd' { "fmul" } else { "mul" } }
@@ -555,7 +555,7 @@ mod Backend {
             ""
         }
 
-        priv fn emit_pointer_offset(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
+        fn emit_pointer_offset(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
             let base_scratch: ulng = prepare_operand(inst.left, 'p', state)
             let right: Ir.Value = inst.right
             let right_scratch: ulng = @max(ulng)
@@ -595,7 +595,7 @@ mod Backend {
             true
         }
 
-        priv fn emit_comparison(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
+        fn emit_comparison(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
             let ty: chr = inst.ty
             let pointer: bln = Types.is_pointer(ty) || value_kind(inst.left, state) == 'p'
             let cmp: ulng = next_scratch(state)
@@ -642,7 +642,7 @@ mod Backend {
             true
         }
 
-        priv fn float_predicate(op: chr): Str {
+        fn float_predicate(op: chr): Str {
             if op == Ops.eq() { ret "oeq" }
             if op == Ops.ne() { ret "une" }
             if op == '<' { ret "olt" }
@@ -651,7 +651,7 @@ mod Backend {
             "oge"
         }
 
-        priv fn integer_predicate(op: chr, signed: bln): Str {
+        fn integer_predicate(op: chr, signed: bln): Str {
             if op == Ops.eq() { ret "eq" }
             if op == Ops.ne() { ret "ne" }
             if op == '<' { ret if signed { "slt" } else { "ult" } }

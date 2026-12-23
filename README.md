@@ -43,12 +43,12 @@ Stage 0 `brief` is QBE-only: by default it builds an unstripped executable with 
 use std.IO
 
 mod Point {
-    type Point [
-        x: int
-        y: int
+    pub type Point [
+        pub x: int
+        pub y: int
     ]
 
-    fn scale(ref self: Point, factor: int) {
+    pub fn scale(ref self: Point, factor: int) {
         self.x *= factor
         self.y *= factor
     }
@@ -84,29 +84,32 @@ to the field's storage, not to data reached through references it contains.
 For example, you can read the length of a const `std.Vec(int)` field and update
 its elements, but you cannot resize or free it through that field.
 
-### Private items
+### Visibility
 
-Everything is public unless marked `priv`. Put `priv` before `mod`, `type`,
-`fn`, `extern fn`, or a module alias (`priv mod Alias = Path`) to hide the item
-from code outside the module that declares it. Code in that module and in any
-module nested inside it can still use the item, and every instantiation of a
-parameterized module counts as the same module.
+Inside a module, items and fields are private by default. The declaring module
+and its descendants can access them, and all instantiations of a parameterized
+module share that access. Write `pub` before `mod`, `type`, `fn`, or `extern fn`
+to expose an item. A nested module split across files must use `pub` in every
+file or in none. To re-export a module, write `pub mod Alias = Path`; `use`
+bindings are file-local and cannot be public.
 
 ```text
 mod Counter {
-    type Counter [priv count: int]
+    pub type Counter [count: int]
 
-    fn new(): Counter { Counter[0] }
-    fn tick(ref self: Counter) { self.count += 1 }
-    fn get(self: Counter): int { self.count }
+    pub fn new(): Counter { Counter[0] }
+    pub fn tick(ref self: Counter) { self.count += 1 }
+    pub fn get(self: Counter): int { self.count }
 }
 ```
 
-Type fields can be `priv` too (written `priv const ref name: T` when combined
-with other modifiers). Outside the module, a private field can't be read or
-written, and the type can't be built with `[...]`, because that sets every
-field. Contract functions (`fn @index`, ...) can't be `priv`, and `priv` isn't
-allowed on top-level items, which are visible to the whole program anyway.
+Export fields individually (`pub const ref name: T` or `pub T`). Outside the
+module, a private field can't be read or written, and the type can't be built
+with `[...]`, because that sets every field. Contract functions such as
+`pub fn @index` must be public so the compiler can call them from any module.
+
+Top-level items and fields of top-level types are visible throughout the
+program. `pub` is rejected there. `priv` is reserved, not a modifier.
 
 ### Numeric limits
 
@@ -137,10 +140,10 @@ parameters can require these operations with bounds such as `K: @Hash` or
 
 ```text
 mod Point: @Eq & @Hash {
-    type Point [x: int, y: int]
+    pub type Point [pub x: int, pub y: int]
 
-    fn @eq(self: Point, other: Point): bln { self.x == other.x && self.y == other.y }
-    fn @hash(self: Point): ulng { @hash(self.x) * 31 + @hash(self.y) }
+    pub fn @eq(self: Point, other: Point): bln { self.x == other.x && self.y == other.y }
+    pub fn @hash(self: Point): ulng { @hash(self.x) * 31 + @hash(self.y) }
 }
 
 fn main(): int {
@@ -222,8 +225,8 @@ Stage 1 supports plain `mod` declarations, nested modules, qualified names,
 files; `use` bindings only apply in the file that declares them. A module path
 also names its same-named record, if it has one. Stage 1 supports parameterized
 modules such as `mod Box(T: Any)` and paths like `Box(int).new`. Aliases with
-the same type arguments share an instance. `priv` restricts access to the
-owning module and its descendants; instances share their template's visibility.
+the same type arguments share an instance. Module items and fields require
+`pub` for outside access; instances share their template's private access.
 A dotted call on a value, `value.f(args)`, passes `value` as the first runtime
 argument. The receiver's record module takes precedence over lexical lookup.
 The first parameter determines whether the value is copied or passed by

@@ -45,13 +45,13 @@ type Pair [
 ]
 
 mod Std {
-    mod Math {
-        type Vec2 [
-            x: int
-            y: int
+    pub mod Math {
+        pub type Vec2 [
+            pub x: int
+            pub y: int
         ]
 
-        fn make(x: int, y: int): Vec2 {
+        pub fn make(x: int, y: int): Vec2 {
             Vec2[x, y]
         }
     }
@@ -67,12 +67,12 @@ fn sum_pair(p: Pair): int {
 
 // Reopens both `Std` and nested `Std.Math` from another file.
 mod Std {
-    mod Math {
-        fn sum(v: Vec2): int {
+    pub mod Math {
+        pub fn sum(v: Vec2): int {
             v.x + v.y
         }
 
-        fn double(n: int): int {
+        pub fn double(n: int): int {
             let v: Vec2 = make(n, n)
             sum(v)
         }
@@ -85,12 +85,12 @@ mod Std {
             "\
 // Reopens `Std` to add a sibling module `Io` that accesses `Math` via enclosing `Std`.
 mod Std {
-    mod Io {
-        type Tag [
-            v: int
+    pub mod Io {
+        pub type Tag [
+            pub v: int
         ]
 
-        fn tag_val(t: Tag): int {
+        pub fn tag_val(t: Tag): int {
             Math.double(t.v)
         }
     }
@@ -101,12 +101,12 @@ mod Std {
             "even.brf",
             "\
 mod Even {
-    type Node [
-        val: int
-        ref next: Odd.Node
+    pub type Node [
+        pub val: int
+        pub ref next: Odd.Node
     ]
 
-    fn is_even(n: int): bln {
+    pub fn is_even(n: int): bln {
         if n == 0 { true } else { Odd.is_odd(n - 1) }
     }
 }
@@ -116,12 +116,12 @@ mod Even {
             "odd.brf",
             "\
 mod Odd {
-    type Node [
-        val: int
-        ref next: Even.Node
+    pub type Node [
+        pub val: int
+        pub ref next: Even.Node
     ]
 
-    fn is_odd(n: int): bln {
+    pub fn is_odd(n: int): bln {
         if n == 0 { false } else { Even.is_even(n - 1) }
     }
 }
@@ -201,10 +201,10 @@ fn reports_accurate_file_locations_for_multifile_errors() {
             "duplicate_fn_inside_merged_module",
             vec![
                 ("main.brf", "fn main(): int { Std.f() }\n"),
-                ("std/a.brf", "mod Std {\n    fn f(): int { 1 }\n}\n"),
-                ("std/b.brf", "mod Std {\n    fn f(): int { 2 }\n}\n"),
+                ("std/a.brf", "mod Std {\n    pub fn f(): int { 1 }\n}\n"),
+                ("std/b.brf", "mod Std {\n    pub fn f(): int { 2 }\n}\n"),
             ],
-            "std/b.brf:2:8: error:",
+            "std/b.brf:2:12: error:",
             "duplicate function `f`",
         ),
         (
@@ -315,8 +315,8 @@ fn other_val(): int {
             "std/memory.brf",
             "\
 mod std {
-    mod memory {
-        fn alloc_val(): int { 10 }
+    pub mod memory {
+        pub fn alloc_val(): int { 10 }
     }
 }
 ",
@@ -327,11 +327,11 @@ mod std {
 use std.memory as mem
 
 mod std {
-    mod io {
-        fn read_val(): int { mem.alloc_val() + 2 }
+    pub mod io {
+        pub fn read_val(): int { mem.alloc_val() + 2 }
 
-        mod helpers {
-            fn tag(): int { 30 }
+        pub mod helpers {
+            pub fn tag(): int { 30 }
         }
     }
 }
@@ -365,7 +365,7 @@ mod std {
                 ("other.brf", "fn other(): int {\n    mem.val()\n}\n"),
                 (
                     "std/memory.brf",
-                    "mod std { mod memory { fn val(): int { 1 } } }\n",
+                    "mod std { pub mod memory { pub fn val(): int { 1 } } }\n",
                 ),
             ],
             "other.brf:2:5: error:",
@@ -380,15 +380,15 @@ mod std {
                 ),
                 (
                     "std/a.brf",
-                    "mod std {\n    use std.memory as mem\n    fn use_mem(): int { mem.val() }\n}\n",
+                    "mod std {\n    use std.memory as mem\n    pub fn use_mem(): int { mem.val() }\n}\n",
                 ),
                 (
                     "std/b.brf",
-                    "mod std {\n    fn leak(): int {\n        mem.val()\n    }\n}\n",
+                    "mod std {\n    pub fn leak(): int {\n        mem.val()\n    }\n}\n",
                 ),
                 (
                     "std/memory.brf",
-                    "mod std { mod memory { fn val(): int { 1 } } }\n",
+                    "mod std { pub mod memory { pub fn val(): int { 1 } } }\n",
                 ),
             ],
             "std/b.brf:3:9: error:",
@@ -400,7 +400,7 @@ mod std {
                 ("main.brf", "fn main(): int { 0 }\n"),
                 (
                     "std/bad.brf",
-                    "mod std { mod memory { fn alloc(): int { 1 } } }\nuse std.memory.alloc as a\n",
+                    "mod std { pub mod memory { pub fn alloc(): int { 1 } } }\nuse std.memory.alloc as a\n",
                 ),
             ],
             "std/bad.brf:2:16: error:",
@@ -411,7 +411,7 @@ mod std {
             vec![
                 ("main.brf", "use std.memory as mem\nfn main(): int { 0 }\n"),
                 ("other.brf", "fn mem(): int { 1 }\n"),
-                ("std/memory.brf", "mod std { mod memory {} }\n"),
+                ("std/memory.brf", "mod std { pub mod memory {} }\n"),
             ],
             "main.brf:1:19: error:",
             "`use` binding `mem` conflicts with function `mem`",
@@ -420,10 +420,13 @@ mod std {
             "cross_file_conflicting_extern_signature",
             vec![
                 ("main.brf", "fn main(): int { 0 }\n"),
-                ("std/a.brf", "mod A { extern fn free(ref p: byt) }\n"),
-                ("std/b.brf", "mod B {\n    extern fn free(p: int): int\n}\n"),
+                ("std/a.brf", "mod A { pub extern fn free(ref p: byt) }\n"),
+                (
+                    "std/b.brf",
+                    "mod B {\n    pub extern fn free(p: int): int\n}\n",
+                ),
             ],
-            "std/b.brf:2:15: error:",
+            "std/b.brf:2:19: error:",
             "conflicting `extern` declaration for `free`: signature does not match previous declaration",
         ),
         (
@@ -432,14 +435,14 @@ mod std {
                 ("main.brf", "fn main(): int { 0 }\n"),
                 (
                     "a.brf",
-                    "use BMod.Sub as BS\nmod AMod {\n    type A [ b: BS.B ]\n}\n",
+                    "use BMod.Sub as BS\nmod AMod {\n    pub type A [ pub b: BS.B ]\n}\n",
                 ),
                 (
                     "b.brf",
-                    "use AMod as AM\nmod BMod {\n    mod Sub {\n        type B [ a: AM.A ]\n    }\n}\n",
+                    "use AMod as AM\nmod BMod {\n    pub mod Sub {\n        pub type B [ pub a: AM.A ]\n    }\n}\n",
                 ),
             ],
-            "a.brf:3:10: error:",
+            "a.brf:3:14: error:",
             "recursive type `AMod.A` has infinite size",
         ),
     ] {
@@ -456,20 +459,26 @@ mod std {
 
     // Reopened `mod std` across 3 files + `use`-only file + cross-file recursive `ref` via `use`.
     let complex_files = [
-        ("std/a.brf", "mod std { mod a { fn x(): int { 10 } } }\n"),
-        ("std/b.brf", "mod std { mod b { fn y(): int { 32 } } }\n"),
+        (
+            "std/a.brf",
+            "mod std { pub mod a { pub fn x(): int { 10 } } }\n",
+        ),
+        (
+            "std/b.brf",
+            "mod std { pub mod b { pub fn y(): int { 32 } } }\n",
+        ),
         (
             "std/facade.brf",
-            "mod std {\n    use a as xmod\n    use b as ymod\n    fn sum(): int { xmod.x() + ymod.y() }\n}\n",
+            "mod std {\n    use a as xmod\n    use b as ymod\n    pub fn sum(): int { xmod.x() + ymod.y() }\n}\n",
         ),
         ("only_use.brf", "use std.a as unused_alias\n"),
         (
             "node_a.brf",
-            "use NodeB as NB\nmod NodeA {\n    type t [ val: int, ref next: NB.t ]\n}\n",
+            "use NodeB as NB\nmod NodeA {\n    pub type t [ pub val: int, pub ref next: NB.t ]\n}\n",
         ),
         (
             "node_b.brf",
-            "use NodeA as NA\nmod NodeB {\n    type t [ val: int, ref next: NA.t ]\n}\n",
+            "use NodeA as NA\nmod NodeB {\n    pub type t [ pub val: int, pub ref next: NA.t ]\n}\n",
         ),
         (
             "main.brf",
@@ -487,26 +496,29 @@ mod std {
 fn private_items_are_shared_across_files_of_the_same_module() {
     let map = sources_from(&[
         ("main.brf", "fn main(): int { Lib.public() }\n"),
-        ("lib_a.brf", "mod Lib { priv fn helper(): int { 1 } }\n"),
-        ("lib_b.brf", "mod Lib { fn public(): int { helper() } }\n"),
+        ("lib_a.brf", "mod Lib { fn helper(): int { 1 } }\n"),
+        (
+            "lib_b.brf",
+            "mod Lib { pub fn public(): int { helper() } }\n",
+        ),
     ]);
     check_sources(&map).unwrap();
 
     let err = check_multi_err(&[
         ("main.brf", "fn main(): int { Lib.helper() }\n"),
-        ("lib.brf", "mod Lib { priv fn helper(): int { 1 } }\n"),
+        ("lib.brf", "mod Lib { fn helper(): int { 1 } }\n"),
     ]);
     assert!(err.contains("`Lib.helper` is private"), "{err}");
 
     let err = check_multi_err(&[
         (
             "main.brf",
-            "mod Lib { priv mod Inner {} }\nfn main(): int { 0 }\n",
+            "mod Lib { mod Inner {} }\nfn main(): int { 0 }\n",
         ),
-        ("lib.brf", "mod Lib { mod Inner {} }\n"),
+        ("lib.brf", "mod Lib { pub mod Inner {} }\n"),
     ]);
     assert!(
-        err.contains("module `Inner` must be declared `priv` in every file or in none"),
+        err.contains("module `Inner` must be declared `pub` in every file or in none"),
         "{err}"
     );
 }

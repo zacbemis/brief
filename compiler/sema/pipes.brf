@@ -3,7 +3,7 @@ use Syntax.Ast
 use Syntax.Lexer
 
 mod Sema {
-    priv fn check_piped_call(ref state: Checker, id: ulng, node: Ast.Node, receiver: ulng): Node {
+    fn check_piped_call(ref state: Checker, id: ulng, node: Ast.Node, receiver: ulng): Node {
         resolve_numeric(state, receiver, '\0')
         let ty: chr = state.typed.(receiver).ty
         if ty == 'n' {
@@ -34,7 +34,7 @@ mod Sema {
         prepare_call(state, id, node, function.id, name, receiver)
     }
 
-    priv fn capture_receiver(ref state: Checker, id: ulng, expected: chr): Node {
+    fn capture_receiver(ref state: Checker, id: ulng, expected: chr): Node {
         let operand: Node = state.typed.(id)
         let span: Diag.Span = state.syntax.nodes.(id).span
         let actual: chr = operand.ty
@@ -68,9 +68,9 @@ mod Sema {
     }
 
     // Namespace expressions are only intermediate operands of dotted paths.
-    priv fn namespace_value(): Node { Node['M', 'u', '\0', 0, 0, 0] }
+    fn namespace_value(): Node { Node['M', 'u', '\0', 0, 0, 0] }
 
-    priv fn check_namespace_member(ref state: Checker, node: Ast.Node, mode: chr): Node {
+    fn check_namespace_member(ref state: Checker, node: Ast.Node, mode: chr): Node {
         let lookup: Lookup = resolve_path(state.declarations, state.context, node.span)
         if !lookup.error.message.is_empty() { state.error = lookup.error }
         else if (mode == 'f' || mode == 'a') && (lookup.item.kind == 'm' || lookup.item.kind == 'g') {
@@ -79,7 +79,7 @@ mod Sema {
         no_value('u')
     }
 
-    priv fn check_namespace_application(ref state: Checker, id: ulng, node: Ast.Node): Node {
+    fn check_namespace_application(ref state: Checker, id: ulng, node: Ast.Node): Node {
         let call: Ast.Node = state.syntax.nodes.(node.left)
         let lexer: Lexer = Lexer.start(state.source.slice(0, call.span.end), call.span.start)
         let first: Lexer.Token = lexer.next()

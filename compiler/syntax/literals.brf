@@ -3,11 +3,11 @@ use std.Str
 use std.Vec
 
 mod Syntax {
-    mod Literals {
-        type Character [end: ulng, scalar: ulng, error: Str]
-        type StringScan [end: ulng, error: Str]
+    pub mod Literals {
+        pub type Character [pub end: ulng, pub scalar: ulng, pub error: Str]
+        pub type StringScan [pub end: ulng, pub error: Str]
 
-        fn character(source: Arr(byt), start: ulng): Character {
+        pub fn character(source: Arr(byt), start: ulng): Character {
             let at: ulng = start + 1
             let lead: byt = peek(source, at)
             if at >= source.len() || lead == 10 || lead == 13 {
@@ -24,7 +24,7 @@ mod Syntax {
 
         // Only the bounds and escapes need checking here. Semantic analysis
         // decodes the bytes once the literal has a contract-typed target.
-        fn string(source: Arr(byt), start: ulng): StringScan {
+        pub fn string(source: Arr(byt), start: ulng): StringScan {
             let at: ulng = start + 1
             for {
                 if at >= source.len() { ret StringScan[at, "unterminated string literal"] }
@@ -44,7 +44,7 @@ mod Syntax {
             StringScan[start + 1, ""]
         }
 
-        fn decode(source: Arr(byt), span: Diag.Span): Vec(byt) {
+        pub fn decode(source: Arr(byt), span: Diag.Span): Vec(byt) {
             let bytes: Vec(byt) = Vec(byt).new()
             let at: ulng = span.start + 1
             for at + 1 < span.end {
@@ -58,7 +58,7 @@ mod Syntax {
             bytes
         }
 
-        priv fn push_scalar(ref bytes: Vec(byt), scalar: ulng) {
+        fn push_scalar(ref bytes: Vec(byt), scalar: ulng) {
             if scalar < 128 {
                 bytes.add(@convert(byt, scalar))
             } else if scalar < 2048 {
@@ -76,7 +76,7 @@ mod Syntax {
             }
         }
 
-        priv fn escape(source: Arr(byt), at: ulng): Character {
+        fn escape(source: Arr(byt), at: ulng): Character {
             if at >= source.len() { ret Character[at, 0, "unterminated escape sequence"] }
             let end: ulng = at + 1
             let code: byt = source.(at)
@@ -110,7 +110,7 @@ mod Syntax {
             Character[end, 0, "invalid character escape"]
         }
 
-        priv fn utf8(source: Arr(byt), at: ulng): Character {
+        fn utf8(source: Arr(byt), at: ulng): Character {
             let lead: ulng = @convert(ulng, source.(at))
             if lead < 128 { ret Character[at + 1, lead, ""] }
             let width: ulng = 0
@@ -141,15 +141,15 @@ mod Syntax {
             Character[at + width, scalar, ""]
         }
 
-        priv fn valid_scalar(value: ulng): bln {
+        fn valid_scalar(value: ulng): bln {
             value <= 1114111 && (value < 55296 || value >= 57344)
         }
 
-        priv fn peek(source: Arr(byt), at: ulng): byt {
+        fn peek(source: Arr(byt), at: ulng): byt {
             if at < source.len() { source.(at) } else { 0 }
         }
 
-        priv fn hex_digit(byte: byt): int {
+        fn hex_digit(byte: byt): int {
             let b: int = @convert(int, byte)
             if b >= 48 && b <= 57 { ret b - 48 }
             if b >= 65 && b <= 70 { ret b - 55 }

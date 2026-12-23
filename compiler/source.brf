@@ -11,10 +11,10 @@ use std.memory
 mod Source {
     extern fn realpath(ref path: byt, ref resolved: byt): ref byt
 
-    type Input [path: Str, key: Str, owned_key: bln, start: ulng, end: ulng]
-    type Files [bytes: Vec(byt), inputs: Vec(Input)]
+    pub type Input [pub path: Str, key: Str, owned_key: bln, pub start: ulng, pub end: ulng]
+    pub type Files [pub bytes: Vec(byt), pub inputs: Vec(Input)]
 
-    fn new(): Files { Files[Vec(byt).new(), Vec(Input).new()] }
+    pub fn new(): Files { Files[Vec(byt).new(), Vec(Input).new()] }
 
     // Stage 0 reports I/O failures as `failed to read \`path\`: <reason>`, with
     // libc `strerror` text and the raw errno appended for OS errors. These
@@ -23,11 +23,11 @@ mod Source {
         failure("read", path, code)
     }
 
-    fn write_failure(path: Str, code: int): Str {
+    pub fn write_failure(path: Str, code: int): Str {
         failure("write", path, code)
     }
 
-    priv fn failure(verb: Str, path: Str, code: int): Str {
+    fn failure(verb: Str, path: Str, code: int): Str {
         let reason: Str = os_reason(code)
         let digits: Str = Ulng.to_str(@convert(ulng, code))
         let total: ulng = 10 + verb.len() + 2 + path.len() + 3 + reason.len() + 11 + digits.len() + 1
@@ -46,7 +46,7 @@ mod Source {
         Str.from(data, n)
     }
 
-    priv fn message(prefix: Str, middle: Str, suffix: Str): Str {
+    fn message(prefix: Str, middle: Str, suffix: Str): Str {
         let total: ulng = prefix.len() + middle.len() + suffix.len()
         ref data: byt = memory.alloc(total)
         let n: ulng = append(data, 0, prefix)
@@ -55,13 +55,13 @@ mod Source {
         Str.from(data, total)
     }
 
-    priv fn os_reason(code: int): Str {
+    fn os_reason(code: int): Str {
         ref text: byt = C.strerror(code)
         if text.adr == null { ret "unknown error" }
         Str.from(text, C.strlen(text))
     }
 
-    priv fn append(ref data: byt, at: ulng, text: Str): ulng {
+    fn append(ref data: byt, at: ulng, text: Str): ulng {
         let n: ulng = at
         for i: ulng in 0..text.len() {
             ref byte: byt = data.adr + n
@@ -74,7 +74,7 @@ mod Source {
     // Stage 0 reads through `read_to_string`, which rejects malformed UTF-8
     // before lexing. Reject the same sequences: overlong encodings, surrogates,
     // and scalars above U+10FFFF.
-    priv fn valid_utf8(bytes: Arr(byt)): bln {
+    fn valid_utf8(bytes: Arr(byt)): bln {
         let i: ulng = 0
         for i < bytes.len() {
             let first: byt = bytes.(i)
@@ -108,7 +108,7 @@ mod Source {
         true
     }
 
-    fn read(ref files: Files, path: Str): Str {
+    pub fn read(ref files: Files, path: Str): Str {
         let file: File = File.open(path, "rb")
         if !file.is_open() {
             // `File.open` short-circuits empty paths without touching errno;
@@ -159,7 +159,7 @@ mod Source {
         ""
     }
 
-    fn at(files: Files, offset: ulng): Input {
+    pub fn at(files: Files, offset: ulng): Input {
         let low: ulng = 0
         let high: ulng = files.inputs.len()
         for low + 1 < high {
@@ -169,7 +169,7 @@ mod Source {
         files.inputs.(low)
     }
 
-    fn free(ref files: Files) {
+    pub fn free(ref files: Files) {
         for i: ulng in 0..files.inputs.len() {
             let input: Input = files.inputs.(i)
             if input.owned_key { memory.free(input.key.data) }

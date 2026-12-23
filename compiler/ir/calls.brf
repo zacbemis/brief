@@ -2,7 +2,7 @@ use std.Vec
 use Syntax.Ast
 
 mod Ir {
-    priv fn lower_call(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node): Value {
+    fn lower_call(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node): Value {
         let first: ulng = state.arguments.len()
         let current: ulng = node.right
         // Argument expressions were already lowered in source order. Only the
@@ -24,7 +24,7 @@ mod Ir {
         call_result(state, id, node, abi_ty, value)
     }
 
-    priv fn lower_index(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node): Value {
+    fn lower_index(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node): Value {
         let receiver: Sema.Node = nodes.(node.left)
         let first: ulng = state.arguments.len()
         if state.types.size(receiver.ty) != 0 {
@@ -40,7 +40,7 @@ mod Ir {
         call_result(state, id, node, abi, value)
     }
 
-    priv fn call_result(ref state: Lowerer, id: ulng, node: Sema.Node, abi_ty: chr, value: Value): Value {
+    fn call_result(ref state: Lowerer, id: ulng, node: Sema.Node, abi_ty: chr, value: Value): Value {
         if Types.is_ref(abi_ty) {
             if node.op == 'w' || node.op == 'm' { ret indirect_place(state, id, node, value) }
             if node.op == '\0' { ret load_address(state, node.ty, value) }
@@ -51,7 +51,7 @@ mod Ir {
         normalize(state, abi_ty, value)
     }
 
-    priv fn emit_call(ref state: Lowerer, callee: ulng, ty: chr, first: ulng, count: ulng): Value {
+    fn emit_call(ref state: Lowerer, callee: ulng, ty: chr, first: ulng, count: ulng): Value {
         let call: ulng = state.calls.len()
         state.calls.add(Call[callee, first, count])
         let inst: Inst = Inst['C', ty, constant(0), constant(0), call, 0]
@@ -60,7 +60,7 @@ mod Ir {
         constant(0)
     }
 
-    priv fn lower_comparison_contract(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
+    fn lower_comparison_contract(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
         let first: ulng = state.arguments.len()
         state.arguments.add(Argument[nodes.(node.left).ty, state.values.(node.left)])
         state.arguments.add(Argument[nodes.(node.right).ty, state.values.(node.right)])
@@ -71,7 +71,7 @@ mod Ir {
         binary(state, if equality { Ops.eq() } else { node.op }, ty, value, constant(0))
     }
 
-    priv fn lower_hash_contract(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
+    fn lower_hash_contract(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
         let first: ulng = state.arguments.len()
         state.arguments.add(Argument[nodes.(node.left).ty, state.values.(node.left)])
         lower_hash(state, 'L', emit_call(state, node.value, 'L', first, 1))

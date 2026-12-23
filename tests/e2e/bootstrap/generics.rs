@@ -24,24 +24,24 @@ fn generic_functions_match_stage_zero() {
         &definitions,
         r#"
 mod Generic {
-    fn identity(T: type)(x: T): T { x }
-    fn swap(T: type)(ref a: T, ref b: T) {
+    pub fn identity(T: type)(x: T): T { x }
+    pub fn swap(T: type)(ref a: T, ref b: T) {
         let temp: T = a
         a = b
         b = temp
     }
-    fn pass(T: type)(ref value: T)(n: int): ref T {
+    pub fn pass(T: type)(ref value: T)(n: int): ref T {
         if n == 0 { ret value }
         relay(T)(value)(n - 1)
     }
-    priv fn relay(T: type)(ref value: T)(n: int): ref T { pass(T)(value)(n) }
-    fn replace(A: type)(ref a: A)(B: type)(b: B)(flag: bln): ref A {
+    fn relay(T: type)(ref value: T)(n: int): ref T { pass(T)(value)(n) }
+    pub fn replace(A: type)(ref a: A)(B: type)(b: B)(flag: bln): ref A {
         if flag { a = @convert(A, b) }
         a
     }
-    fn choose(A: type, B: type)(a: A, b: B): B { b }
-    fn layout(T: type): ulng { @size(T) }
-    fn unused(T: type)(value: T): int { missing }
+    pub fn choose(A: type, B: type)(a: A, b: B): B { b }
+    pub fn layout(T: type): ulng { @size(T) }
+    pub fn unused(T: type)(value: T): int { missing }
 }
 "#,
     )
@@ -49,7 +49,7 @@ mod Generic {
     fs::write(
         &source,
         r#"
-mod Record { type Record[x: int, y: int] }
+mod Record { pub type Record[pub x: int, pub y: int] }
 use Generic as G
 fn main(): int {
     let x: int = G.identity(int)(20)
@@ -79,7 +79,7 @@ fn main(): int {
     // Matching type IDs, including aliases, must share a concrete body. A
     // different type must not reuse it, and type arguments must not reach QBE.
     let cache = r#"
-mod Box { type Box[value: int] }
+mod Box { pub type Box[pub value: int] }
 mod Alias = Box
 fn identity(T: type)(value: T): T { value }
 fn unused(T: type)(value: T): T { missing }

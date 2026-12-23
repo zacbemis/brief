@@ -4,21 +4,21 @@ use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    priv type Signature [params: Vec(chr), return_ty: chr]
-    priv type SignatureResult [signature: Signature, error: Diag.Error]
-    priv type FunctionDecl [syntax: Ast.Function, context: Context]
-    priv type FunctionEntry [decl: ulng, context: Context, signature: Signature, type_args: Vec(chr)]
+    type Signature [params: Vec(chr), return_ty: chr]
+    type SignatureResult [signature: Signature, error: Diag.Error]
+    type FunctionDecl [syntax: Ast.Function, context: Context]
+    type FunctionEntry [decl: ulng, context: Context, signature: Signature, type_args: Vec(chr)]
     // Names bind to declaration IDs; calls bind to concrete entry IDs. All
     // signatures needed by a body are registered before it can be checked.
-    priv type FunctionTable [decls: Vec(FunctionDecl), entries: Vec(FunctionEntry), concrete: Vec(ulng),
+    type FunctionTable [decls: Vec(FunctionDecl), entries: Vec(FunctionEntry), concrete: Vec(ulng),
         instances: Map(SpecializationKey, ulng), externs: Map(Str, ulng), next_decl: ulng]
 
-    priv fn function_table(): FunctionTable {
+    fn function_table(): FunctionTable {
         FunctionTable[Vec(FunctionDecl).new(), Vec(FunctionEntry).new(), Vec(ulng).new(),
             Map(SpecializationKey, ulng).new(), Map(Str, ulng).new(), 0]
     }
 
-    priv fn free_function_table(ref table: FunctionTable) {
+    fn free_function_table(ref table: FunctionTable) {
         table.instances.free()
         table.externs.free()
         for i: ulng in 0..table.entries.len() {
@@ -30,7 +30,7 @@ mod Sema {
         table.concrete.free()
     }
 
-    priv fn declare_function(ref declarations: Catalog, func: Ast.Function, context: Context): Diag.Error {
+    fn declare_function(ref declarations: Catalog, func: Ast.Function, context: Context): Diag.Error {
         let name: Str = spelling(declarations.resolver.source, func.name)
         if func.body == Ast.absent() {
             if name == "main" { ret Diag.error(func.name.start, "cannot declare `main` as `extern`") }
@@ -45,7 +45,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn flush_signatures(ref declarations: Catalog, main: ulng): Diag.Error {
+    fn flush_signatures(ref declarations: Catalog, main: ulng): Diag.Error {
         for declarations.functions.next_decl < declarations.functions.decls.len() {
             let i: ulng = declarations.functions.next_decl
             let entry: FunctionDecl = declarations.functions.decls.(i)
@@ -71,7 +71,7 @@ mod Sema {
         Diag.none()
     }
 
-    priv fn resolve_signature(ref declarations: Catalog, context: Context, decl: Ast.Function, main: bln): SignatureResult {
+    fn resolve_signature(ref declarations: Catalog, context: Context, decl: Ast.Function, main: bln): SignatureResult {
         let params: Vec(chr) = Vec(chr).new()
         let result: TypeRef = resolve_type(declarations, context, decl.return_ty)
         let signature: Signature = Signature[params, result.ty]

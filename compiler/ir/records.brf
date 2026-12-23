@@ -2,18 +2,18 @@ use std.Vec
 use Syntax.Ast
 
 mod Ir {
-    priv fn record_storage(ref state: Lowerer, ty: chr): Value {
+    fn record_storage(ref state: Lowerer, ty: chr): Value {
         let local: ulng = state.locals.len()
         state.locals.add(ty)
         local_address(state, local)
     }
 
-    priv fn field_address(ref state: Lowerer, base: Value, offset: ulng): Value {
+    fn field_address(ref state: Lowerer, base: Value, offset: ulng): Value {
         if offset == 0 { ret base }
         binary(state, '+', 'L', base, constant(offset))
     }
 
-    priv fn copy_record(ref state: Lowerer, ty: chr, src: Value): Value {
+    fn copy_record(ref state: Lowerer, ty: chr, src: Value): Value {
         // Materialize the value now, before later arguments or a RHS can change
         // its storage. This also keeps overlapping assignments safe for QBE blit.
         let dst: Value = record_storage(state, ty)
@@ -21,7 +21,7 @@ mod Ir {
         dst
     }
 
-    priv fn lower_record(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
+    fn lower_record(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
         let base: Value = if state.types.size(node.ty) > 0 { record_storage(state, node.ty) } else { constant(0) }
         // Argument values have already been evaluated and copied in source order.
         let arg: ulng = node.right
@@ -36,7 +36,7 @@ mod Ir {
         base
     }
 
-    priv fn lower_field(ref state: Lowerer, id: ulng, node: Sema.Node): Value {
+    fn lower_field(ref state: Lowerer, id: ulng, node: Sema.Node): Value {
         let address: Value = field_address(state, state.values.(node.left), node.right)
         if node.op == 's' { ret address }
         if (node.value & 1) != 0 {

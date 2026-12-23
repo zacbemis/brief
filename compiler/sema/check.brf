@@ -7,11 +7,11 @@ use Syntax.Ast.Kind
 mod Sema {
     // Mirrors AST indices with resolved locals and constant bit patterns.
     // A zero kind has no value to lower; pending numeric types never leave sema.
-    type Node [kind: chr, ty: chr, op: chr, left: ulng, right: ulng, value: ulng]
-    type TypedFunction [nodes: Vec(Node), body: ulng, locals: Vec(chr), param_count: ulng, return_ty: chr, extern_name: Str]
-    priv type FunctionResult [function: TypedFunction, error: Diag.Error]
+    pub type Node [pub kind: chr, pub ty: chr, pub op: chr, pub left: ulng, pub right: ulng, pub value: ulng]
+    pub type TypedFunction [pub nodes: Vec(Node), pub body: ulng, pub locals: Vec(chr), pub param_count: ulng, pub return_ty: chr, pub extern_name: Str]
+    type FunctionResult [function: TypedFunction, error: Diag.Error]
 
-    priv type Checker [
+    type Checker [
         source: Arr(byt)
         syntax: Ast.Function
         ref declarations: Catalog
@@ -32,7 +32,7 @@ mod Sema {
         error: Diag.Error
     ]
 
-    priv fn check_function(ref declarations: Catalog, syntax: Ast.Function, entry: FunctionEntry): FunctionResult {
+    fn check_function(ref declarations: Catalog, syntax: Ast.Function, entry: FunctionEntry): FunctionResult {
         let annotations: Vec(Ast.TypeName) = declarations.program.annotations
         let context: Context = entry.context
         let signature: Signature = entry.signature
@@ -82,7 +82,7 @@ mod Sema {
         FunctionResult[TypedFunction[state.typed, syntax.body, state.locals, syntax.params.len(), signature.return_ty, ""], state.error]
     }
 
-    priv fn check_node(ref state: Checker, id: ulng): Node {
+    fn check_node(ref state: Checker, id: ulng): Node {
         let node: Ast.Node = state.syntax.nodes.(id)
         if !state.unevaluated.is_empty() {
             let frame: QueryFrame = state.unevaluated.last()
@@ -213,7 +213,7 @@ mod Sema {
         @trap()
     }
 
-    priv fn check_binary(ref state: Checker, node: Ast.Node): Node {
+    fn check_binary(ref state: Checker, node: Ast.Node): Node {
         let lhs: chr = state.typed.(node.left).ty
         if Types.is_address(lhs) && (node.op == '+' || node.op == '-') {
             check_address_offset(state, node.right)
@@ -258,12 +258,12 @@ mod Sema {
         Node['b', ty, node.op, node.left, node.right, 0]
     }
 
-    priv fn check_shift_count(ref state: Checker, id: ulng, op: chr) {
+    fn check_shift_count(ref state: Checker, id: ulng, op: chr) {
         resolve_numeric(state, id, '\0')
         require_numeric(state, id, op, false)
     }
 
-    priv fn require_numeric(ref state: Checker, id: ulng, op: chr, ordering: bln) {
+    fn require_numeric(ref state: Checker, id: ulng, op: chr, ordering: bln) {
         if !state.error.message.is_empty() { ret }
         let ty: chr = state.typed.(id).ty
         if ty == 'n' || Types.is_int(ty) || ty == 'N' { ret }
@@ -278,13 +278,13 @@ mod Sema {
         state.error = Diag.typed(state.syntax.nodes.(id).span.start, message, concrete, "")
     }
 
-    priv fn check_type_name(ref state: Checker, name: Ast.TypeName): chr {
+    fn check_type_name(ref state: Checker, name: Ast.TypeName): chr {
         let result: TypeRef = resolve_type(state.declarations, state.context, name)
         if !result.error.message.is_empty() { state.error = result.error }
         result.ty
     }
 
-    priv fn require_type(ref state: Checker, id: ulng, expected: chr) {
+    fn require_type(ref state: Checker, id: ulng, expected: chr) {
         resolve_numeric(state, id, expected)
         resolve_null(state, id, expected)
         resolve_text(state, id, expected)
@@ -295,7 +295,7 @@ mod Sema {
         }
     }
 
-    priv fn resolve_numeric(ref state: Checker, root: ulng, hint: chr) {
+    fn resolve_numeric(ref state: Checker, root: ulng, hint: chr) {
         let root_ty: chr = state.typed.(root).ty
         if !state.error.message.is_empty() { ret }
         if !Types.is_pending(root_ty) && !(root_ty == 'n' && Types.is_numeric(hint)) { ret }
@@ -339,7 +339,7 @@ mod Sema {
         }
     }
 
-    priv fn materialize(ref state: Checker, id: ulng, ty: chr): ulng {
+    fn materialize(ref state: Checker, id: ulng, ty: chr): ulng {
         let span: Diag.Span = state.syntax.nodes.(id).span
         let parent: ulng = state.negations.(id)
         let negative: bln = parent != 0
@@ -356,21 +356,21 @@ mod Sema {
         literal.bits
     }
 
-    priv fn unsigned_negation(start: ulng, ty: chr): Diag.Error {
+    fn unsigned_negation(start: ulng, ty: chr): Diag.Error {
         Diag.named(start, "cannot apply unary `-` to unsigned type", Types.name(ty), "")
     }
 
-    priv fn alias(ref state: Checker, id: ulng): Node {
+    fn alias(ref state: Checker, id: ulng): Node {
         Node['a', state.typed.(id).ty, '\0', id, 0, 0]
     }
 
-    priv fn no_value(ty: chr): Node { Node['\0', ty, '\0', 0, 0, 0] }
+    fn no_value(ty: chr): Node { Node['\0', ty, '\0', 0, 0, 0] }
 
-    priv fn spelling(source: Arr(byt), span: Diag.Span): Str {
+    fn spelling(source: Arr(byt), span: Diag.Span): Str {
         Str.from(source.data.adr + span.start, span.end - span.start)
     }
 
-    priv fn find_negations(nodes: Vec(Ast.Node)): Vec(ulng) {
+    fn find_negations(nodes: Vec(Ast.Node)): Vec(ulng) {
         let count: ulng = nodes.len()
         let negations: Vec(ulng) = Vec(ulng).with_capacity(count)
         for 0..count { negations.add(0) }

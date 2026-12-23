@@ -1,23 +1,23 @@
 mod Backend {
-    mod Llvm {
-        priv fn is_integer_conv(ty: chr): bln { Types.is_int(ty) || ty == 'c' }
+    pub mod Llvm {
+        fn is_integer_conv(ty: chr): bln { Types.is_int(ty) || ty == 'c' }
 
-        priv fn source_kind(ty: chr): chr {
+        fn source_kind(ty: chr): chr {
             if Types.is_float(ty) { ret if ty == 'f' { 'f' } else { 'd' } }
             if t_wide(ty) { ret 'l' }
             'w'
         }
 
-        priv fn t_wide(ty: chr): bln { Types.size(ty) == 8 }
+        fn t_wide(ty: chr): bln { Types.size(ty) == 8 }
 
-        priv fn llvm_conv_type(kind: chr): bln {
+        fn llvm_conv_type(kind: chr): bln {
             if kind == 'w' { ret write("i32") }
             if kind == 'l' { ret write("i64") }
             if kind == 'f' { ret write("float") }
             write("double")
         }
 
-        priv fn emit_conversion(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
+        fn emit_conversion(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
             let src: chr = @convert(chr, @convert(uint, inst.target))
             let dst: chr = inst.ty
             let src_kind: chr = source_kind(src)

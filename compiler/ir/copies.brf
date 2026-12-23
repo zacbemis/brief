@@ -1,10 +1,10 @@
 use std.Vec
 
 mod Ir {
-    priv type CopyAddr [found: bln, local: ulng, offset: ulng]
+    type CopyAddr [found: bln, local: ulng, offset: ulng]
 
     // Resolve a local address temp, optionally offset by constant field adds.
-    priv fn resolve_local(instructions: Vec(Inst), value: Value): CopyAddr {
+    fn resolve_local(instructions: Vec(Inst), value: Value): CopyAddr {
         let offset: ulng = 0
         let current: Value = value
         for current.is_temp {
@@ -22,7 +22,7 @@ mod Ir {
         CopyAddr[false, 0, 0]
     }
 
-    priv fn prune_function_copies(ref function: Function) {
+    fn prune_function_copies(ref function: Function) {
         let n: ulng = function.instructions.len()
         if n == 0 { ret }
         let temp_uses: Vec(ulng) = Vec(ulng).with_capacity(n)
@@ -139,7 +139,7 @@ mod Ir {
         arg_owner.free()
     }
 
-    priv fn prune_copies(ref functions: Vec(Function)) {
+    fn prune_copies(ref functions: Vec(Function)) {
         for i: ulng in 0..functions.len() {
             ref function: Function = functions.(i)
             prune_function_copies(function)

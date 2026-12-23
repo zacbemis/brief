@@ -1,7 +1,7 @@
 mod Ir {
-    priv type IfFrame [entered: bln, else_block: ulng, join: ulng, slot: ulng, then_falls_through: bln]
+    type IfFrame [entered: bln, else_block: ulng, join: ulng, slot: ulng, then_falls_through: bln]
 
-    priv fn begin_if(ref state: Lowerer, condition: ulng, result_ty: chr) {
+    fn begin_if(ref state: Lowerer, condition: ulng, result_ty: chr) {
         if !state.open {
             state.conditionals.add(IfFrame[false, 0, 0, 0, false])
             ret
@@ -19,7 +19,7 @@ mod Ir {
         start_block(state, then_block)
     }
 
-    priv fn begin_else(ref state: Lowerer, then_arm: ulng) {
+    fn begin_else(ref state: Lowerer, then_arm: ulng) {
         let frame: IfFrame = state.conditionals.last()
         if !frame.entered { ret }
         let falls_through: bln = finish_arm(state, frame, then_arm)
@@ -27,7 +27,7 @@ mod Ir {
         start_block(state, frame.else_block)
     }
 
-    priv fn end_if(ref state: Lowerer, else_arm: ulng): Value {
+    fn end_if(ref state: Lowerer, else_arm: ulng): Value {
         let frame: IfFrame = state.conditionals.take()
         if !frame.entered { ret constant(0) }
         let else_falls_through: bln = finish_arm(state, frame, else_arm)
@@ -37,7 +37,7 @@ mod Ir {
         load(state, frame.slot)
     }
 
-    priv fn finish_arm(ref state: Lowerer, frame: IfFrame, arm: ulng): bln {
+    fn finish_arm(ref state: Lowerer, frame: IfFrame, arm: ulng): bln {
         if !state.open { ret false }
         if frame.slot != @max(ulng) {
             store(state, frame.slot, state.values.(arm))

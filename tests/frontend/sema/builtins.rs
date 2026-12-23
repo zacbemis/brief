@@ -13,9 +13,9 @@ type Pair [
 ]
 
 mod Geo {
-    type Point [
-        x: int
-        y: int
+    pub type Point [
+        pub x: int
+        pub y: int
     ]
 }
 
@@ -191,7 +191,7 @@ fn rejects_invalid_compiler_builtins() {
         ),
         (
             "size_of_nested_module",
-            "mod A { mod B {} }\nfn main(): int { @size(A.B)\n 0 }",
+            "mod A { pub mod B {} }\nfn main(): int { @size(A.B)\n 0 }",
             "`A.B` is a module, not a type or value",
         ),
         (
@@ -201,7 +201,7 @@ fn rejects_invalid_compiler_builtins() {
         ),
         (
             "size_of_qualified_function",
-            "mod A { fn f(): int { 0 } }\nfn main(): int { @size(A.f)\n 0 }",
+            "mod A { pub fn f(): int { 0 } }\nfn main(): int { @size(A.f)\n 0 }",
             "`A.f` is a function, not a type or value",
         ),
         (
@@ -445,13 +445,13 @@ fn checks_stack_allocations() {
     compile(
         r#"
 mod Geo {
-    type Point[x: int, y: int]
+    pub type Point[pub x: int, pub y: int]
 }
 
 mod Cell(T: Any) {
-    type t[value: T]
+    pub type t[pub value: T]
 
-    fn check(n: ulng): bln {
+    pub fn check(n: ulng): bln {
         @stack(T, n) == null
     }
 }
@@ -534,8 +534,8 @@ fn checks_min_and_max_builtins_and_rejects_invalid_uses() {
     let typed = compile(
         r#"
 mod Bounds(T: Any) {
-    fn lo(): T { @min(T) }
-    fn hi(): T { @max(T) }
+    pub fn lo(): T { @min(T) }
+    pub fn hi(): T { @max(T) }
 }
 
 fn main(): int {
@@ -671,7 +671,7 @@ fn main(): int {
         ),
         (
             "max_param_module_non_numeric",
-            "mod Bounds(T: Any) { fn hi(): T { @max(T) } }\nfn main(): int { Bounds(bln).hi()\n 0 }",
+            "mod Bounds(T: Any) { pub fn hi(): T { @max(T) } }\nfn main(): int { Bounds(bln).hi()\n 0 }",
             "`@max` requires a primitive numeric type, found `bln`",
         ),
     ] {

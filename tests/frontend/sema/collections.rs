@@ -5,11 +5,11 @@ fn uses_the_owning_modules_constructor_and_methods() {
     compile(
         r#"
 mod Custom: @Sequence(int) {
-    type Custom [ ref data: int, count: ulng ]
-    fn @sequence(ref data: int, count: ulng): Custom { Custom[data, count] }
-    fn make(): Custom { Custom[null, 0] }
-    fn count(value: Custom): ulng { value.count }
-    fn at(ref value: Custom, index: ulng): ref int { value.data.adr + index }
+    pub type Custom [ pub ref data: int, pub count: ulng ]
+    pub fn @sequence(ref data: int, count: ulng): Custom { Custom[data, count] }
+    pub fn make(): Custom { Custom[null, 0] }
+    pub fn count(value: Custom): ulng { value.count }
+    pub fn at(ref value: Custom, index: ulng): ref int { value.data.adr + index }
 }
 
 fn count(n: int): int { n }
@@ -37,11 +37,11 @@ fn main(): int {
 fn rejects_invalid_lists_and_receivers() {
     let collection = r#"
 mod Bag: @Sequence(int) {
-    type Bag [ ref data: int ]
-    fn from(ref data: int, length: ulng): Bag { Bag[data] }
-    fn @sequence(ref data: int, length: ulng): Bag { from(data, length) }
-    fn at(ref bag: Bag, index: ulng): ref int { bag.data.adr + index }
-    fn len(ref bag: Bag): ulng { 1 }
+    pub type Bag [ pub ref data: int ]
+    pub fn from(ref data: int, length: ulng): Bag { Bag[data] }
+    pub fn @sequence(ref data: int, length: ulng): Bag { from(data, length) }
+    pub fn at(ref bag: Bag, index: ulng): ref int { bag.data.adr + index }
+    pub fn len(ref bag: Bag): ulng { 1 }
 }
 fn make(): Bag { [] }
 "#;
@@ -100,10 +100,10 @@ fn make(): Bag { [] }
         "fn @sequence(ref data: int): Bag { Bag[data] }",
     ] {
         let error = check_err(&format!(
-            "mod Bag: @Sequence(int) {{ type Bag [ x: int ]\n {signature} }}\nfn main(): int {{ 0 }}"
+            "mod Bag: @Sequence(int) {{ pub type Bag [ pub x: int ]\n pub {signature} }}\nfn main(): int {{ 0 }}"
         ));
         assert!(
-            error.contains("module `Bag` contract `@Sequence` requires `fn @sequence("),
+            error.contains("module `Bag` contract `@Sequence` requires `pub fn @sequence("),
             "{error}"
         );
     }

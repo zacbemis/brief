@@ -96,8 +96,8 @@ fn main(): int { printf(exit(20)) }
         r#"
 type Pair[n: int]
 mod Packed {
-    fn read(p: Pair)()(n: int, unit: [])(): int { p.n * 10 + n }
-    fn pick()(ref p: Pair)(bias: int): ref int {
+    pub fn read(p: Pair)()(n: int, unit: [])(): int { p.n * 10 + n }
+    pub fn pick()(ref p: Pair)(bias: int): ref int {
         p.n += bias
         p.n
     }

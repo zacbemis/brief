@@ -7,19 +7,19 @@ mod Sema {
     // String and list literals only have a type once an enclosing context
     // supplies one. They stay pending ('j' and 'k') until require_type,
     // a comparison, or a conditional arm resolves them through a contract.
-    priv fn is_text_pending(ref state: Checker, id: ulng): bln {
+    fn is_text_pending(ref state: Checker, id: ulng): bln {
         let node: Node = state.typed.(id)
         if node.ty == 'j' || node.ty == 'k' { ret true }
         node.ty == 'u' && state.syntax.nodes.(id).kind == Kind.unit()
     }
 
-    priv fn has_sequence(declarations: Catalog, ty: chr): bln {
+    fn has_sequence(declarations: Catalog, ty: chr): bln {
         if !Types.is_record(ty) { ret false }
         let record: Types.Record = declarations.types.record(ty)
         declarations.resolver.modules.(record.owner).contracts.has('s')
     }
 
-    priv fn resolve_text(ref state: Checker, id: ulng, hint: chr) {
+    fn resolve_text(ref state: Checker, id: ulng, hint: chr) {
         if !state.error.message.is_empty() { ret }
         let node: Node = state.typed.(id)
         if node.kind == 'a' {
@@ -45,7 +45,7 @@ mod Sema {
         }
     }
 
-    priv fn resolve_string(ref state: Checker, id: ulng, hint: chr) {
+    fn resolve_string(ref state: Checker, id: ulng, hint: chr) {
         if hint == 'j' || hint == 'k' || hint == 'n' { ret }
         let syntax: Ast.Node = state.syntax.nodes.(id)
         let implementation: ContractImpl = lookup_contract(state, hint, 't')
@@ -72,7 +72,7 @@ mod Sema {
         state.typed.(id).value = implementation.callee
     }
 
-    priv fn resolve_sequence(ref state: Checker, id: ulng, hint: chr) {
+    fn resolve_sequence(ref state: Checker, id: ulng, hint: chr) {
         if hint == 'j' || hint == 'k' || hint == 'n' { ret }
         let syntax: Ast.Node = state.syntax.nodes.(id)
         let implementation: ContractImpl = lookup_contract(state, hint, 's')
@@ -98,7 +98,7 @@ mod Sema {
         }
     }
 
-    priv fn resolve_empty_list(ref state: Checker, id: ulng, hint: chr) {
+    fn resolve_empty_list(ref state: Checker, id: ulng, hint: chr) {
         if !has_sequence(state.declarations, hint) { ret }
         let implementation: ContractImpl = lookup_contract(state, hint, 's')
         if !state.error.message.is_empty() || implementation.callee == Ast.absent() { ret }
@@ -112,7 +112,7 @@ mod Sema {
         state.typed.(id) = node
     }
 
-    priv fn check_list(ref state: Checker, node: Ast.Node): Node {
+    fn check_list(ref state: Checker, node: Ast.Node): Node {
         // The count lives on the opening marker; the final node carries the
         // last argument link and the constructor call site for lowering.
         let start: Ast.Node = state.syntax.nodes.(node.left)

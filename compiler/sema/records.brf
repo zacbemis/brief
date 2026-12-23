@@ -2,9 +2,9 @@ use std.Str
 use Syntax.Ast
 
 mod Sema {
-    priv type RecordFrame [ty: chr, next: ulng, diverges: bln]
+    type RecordFrame [ty: chr, next: ulng, diverges: bln]
 
-    priv fn check_record_start(ref state: Checker, node: Ast.Node): Node {
+    fn check_record_start(ref state: Checker, node: Ast.Node): Node {
         let name: Str = spelling(state.source, node.span)
         let root: Str = first_name(state.declarations.resolver, node.span)
         if state.scope.resolve(root).id != Scope.missing() {
@@ -44,7 +44,7 @@ mod Sema {
         no_value('u')
     }
 
-    priv fn check_record_argument(ref state: Checker, node: Ast.Node): Node {
+    fn check_record_argument(ref state: Checker, node: Ast.Node): Node {
         let frame: RecordFrame = state.records.last()
         let field: Types.Field = state.declarations.types.record(frame.ty).fields.(frame.next)
         require_type(state, node.left, field.ty)
@@ -53,7 +53,7 @@ mod Sema {
         Node['P', field.ty, '\0', node.left, node.right, field.offset]
     }
 
-    priv fn check_record_end(ref state: Checker, node: Ast.Node): Node {
+    fn check_record_end(ref state: Checker, node: Ast.Node): Node {
         let frame: RecordFrame = state.records.take()
         Node['X', if frame.diverges { 'n' } else { frame.ty }, '\0', 0, node.right, 0]
     }
@@ -61,7 +61,7 @@ mod Sema {
     // Projection bases retain storage when they are places; other expressions
     // supply a temporary aggregate. The const flag applies to that storage,
     // not to the object reached through a reference field.
-    priv fn projection_origin(ref state: Checker, id: ulng): chr {
+    fn projection_origin(ref state: Checker, id: ulng): chr {
         let node: Node = state.typed.(id)
         if node.op != 'f' { ret '\0' }
         if node.kind == 'A' || node.kind == 'n' || is_reference_result(node) { ret 'm' }
@@ -72,7 +72,7 @@ mod Sema {
         '\0'
     }
 
-    priv fn check_field(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
+    fn check_field(ref state: Checker, node: Ast.Node, use_mode: chr): Node {
         let named: bln = node.op == 'n' || node.op == 'd'
         let mode: chr = if use_mode == '\0' && (node.op == 'j' || node.op == 'd') { 'd' } else { use_mode }
         if !named && state.typed.(node.left).kind == 'V' { ret check_positional_index(state, node, mode) }

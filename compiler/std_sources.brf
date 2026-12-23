@@ -12,12 +12,12 @@ mod StdSources {
     // The std directory is found relative to the executable or the first
     // input, so a repo-local build works without configuration. `BRIEF_STD`
     // overrides those guesses.
-    priv type Root [value: Str, owned: bln]
-    priv type Entry [a: Str, b: Str, c: Str, file: Str]
+    type Root [value: Str, owned: bln]
+    type Entry [a: Str, b: Str, c: Str, file: Str]
 
     // The program is passed by reference: appending files grows its vectors,
     // and the caller must observe the reallocated buffers.
-    fn add(ref program: Ast.Program, ref files: Source.Files, argv0: Str, first: Str): Str {
+    pub fn add(ref program: Ast.Program, ref files: Source.Files, argv0: Str, first: Str): Str {
         let root: Root = find_root(files, argv0, first)
         let needed: Vec(bln) = Vec(bln).with_capacity(count())
         let loaded: Vec(bln) = Vec(bln).with_capacity(count())
@@ -73,9 +73,9 @@ mod StdSources {
     // loads every `std.Sys.*` module. Every name declared by num.brf gets its
     // own entry, and `std.num` itself resolves so its privacy is reported the
     // same way stage 0 does.
-    priv fn count(): ulng { 24 }
+    fn count(): ulng { 24 }
 
-    priv fn entry(i: ulng): Entry {
+    fn entry(i: ulng): Entry {
         if i == 0 { ret Entry["std", "memory", "", "mem/memory.brf"] }
         if i == 1 { ret Entry["std", "Arr", "", "collections/arr.brf"] }
         if i == 2 { ret Entry["std", "Vec", "", "collections/vec.brf"] }
@@ -102,7 +102,7 @@ mod StdSources {
         Entry["std", "Dbl", "", "num.brf"]
     }
 
-    priv fn scan(ref needed: Vec(bln), program: Ast.Program, source: Arr(byt), from: ulng): ulng {
+    fn scan(ref needed: Vec(bln), program: Ast.Program, source: Arr(byt), from: ulng): ulng {
         for i: ulng in from..program.imports.len() {
             let span: Diag.Span = program.imports.(i).path
             let lexer: Lexer = Lexer.start(source.slice(0, span.end), span.start)
@@ -129,7 +129,7 @@ mod StdSources {
         program.imports.len()
     }
 
-    priv fn matches(needed: Vec(bln), e: ulng, segments: ulng, s0: Str, s1: Str, s2: Str): bln {
+    fn matches(needed: Vec(bln), e: ulng, segments: ulng, s0: Str, s1: Str, s2: Str): bln {
         let data: Entry = entry(e)
         let entry_len: ulng = if data.c.is_empty() { 2 } else { 3 }
         // The entry path is a prefix of the scanned path.
@@ -149,7 +149,7 @@ mod StdSources {
     // A user-supplied std file defines the module; don't read it again.
     // File roots are extra modules above `std`, so a top-level `std.X` module
     // has a grandparent root and `std.Sys.X` has a great-grandparent root.
-    priv fn already_defined(program: Ast.Program, source: Arr(byt), data: Entry): bln {
+    fn already_defined(program: Ast.Program, source: Arr(byt), data: Entry): bln {
         for i: ulng in 0..program.modules.len() {
             let node: Ast.Module = program.modules.(i)
             if node.parent == Ast.absent() { cont }
@@ -171,11 +171,11 @@ mod StdSources {
         false
     }
 
-    priv fn spelling(source: Arr(byt), span: Diag.Span): Str {
+    fn spelling(source: Arr(byt), span: Diag.Span): Str {
         Str.from(source.data.adr + span.start, span.end - span.start)
     }
 
-    priv fn find_root(ref files: Source.Files, argv0: Str, first: Str): Root {
+    fn find_root(ref files: Source.Files, argv0: Str, first: Str): Root {
         let from_env: Str = env_root()
         if !from_env.is_empty() { ret Root[from_env, false] }
         let candidates: Vec(Str) = Vec(Str).new()
@@ -201,7 +201,7 @@ mod StdSources {
         Root[alloc_string("std"), true]
     }
 
-    priv fn env_root(): Str {
+    fn env_root(): Str {
         ref name: byt = CString.alloc("BRIEF_STD")
         if name.adr == null { ret "" }
         ref value: byt = C.getenv(name)
@@ -212,7 +212,7 @@ mod StdSources {
 
     // `<dir>/../std` for an executable or input path. Paths without a
     // directory are skipped because their location is unknown.
-    priv fn directory_root(path: Str): Str {
+    fn directory_root(path: Str): Str {
         if path.is_empty() { ret "" }
         let slash: ulng = path.len()
         for slash > 0 {
@@ -224,14 +224,14 @@ mod StdSources {
         join(prefix, "../std")
     }
 
-    priv fn exists(path: Str): bln {
+    fn exists(path: Str): bln {
         let file: File = File.open(path, "rb")
         if !file.is_open() { ret false }
         file.close()
         true
     }
 
-    priv fn join(dir: Str, rel: Str): Str {
+    fn join(dir: Str, rel: Str): Str {
         let extra: ulng = if dir.is_empty() || dir.byte_at(dir.len() - 1) == 47 { 0 } else { 1 }
         let total: ulng = dir.len() + extra + rel.len()
         ref data: byt = memory.alloc(total)
@@ -250,7 +250,7 @@ mod StdSources {
         Str.from(data, total)
     }
 
-    priv fn alloc_string(value: Str): Str {
+    fn alloc_string(value: Str): Str {
         ref data: byt = memory.alloc(value.len())
         for i: ulng in 0..value.len() {
             ref byte: byt = data.adr + i
@@ -259,7 +259,7 @@ mod StdSources {
         Str.from(data, value.len())
     }
 
-    priv fn concat(a: Str, b: Str): Str {
+    fn concat(a: Str, b: Str): Str {
         let total: ulng = a.len() + b.len()
         ref data: byt = memory.alloc(total)
         for i: ulng in 0..a.len() {

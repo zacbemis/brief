@@ -65,15 +65,15 @@ impl Parser {
     }
 
     fn parse_item(&mut self, items: &mut Items, expected: &str) -> Result<(), CompileError> {
-        let visibility = if self.peek().kind == TokenKind::Priv {
+        let visibility = if self.peek().kind == TokenKind::Pub {
             let span = self.peek().span;
             self.pos += 1;
-            Visibility::Private(span)
+            Visibility::Public(span)
         } else {
-            Visibility::Public
+            Visibility::Private
         };
         match self.peek().kind {
-            TokenKind::Use if !visibility.is_private() => items.uses.push(self.parse_use_decl()?),
+            TokenKind::Use if !visibility.is_public() => items.uses.push(self.parse_use_decl()?),
             TokenKind::Mod => match self.parse_module_item(visibility)? {
                 ParsedModuleItem::Decl(decl) => items.modules.push(decl),
                 ParsedModuleItem::Alias(alias) => items.module_aliases.push(alias),
@@ -85,13 +85,13 @@ impl Parser {
             TokenKind::Fn => items.functions.push(self.parse_function(visibility)?),
             TokenKind::Use => {
                 return Err(CompileError::new(
-                    "`use` bindings are already local to their file; remove `priv`",
+                    "`use` bindings are already local to their file; remove `pub`",
                     self.peek().span,
                 ));
             }
-            TokenKind::Priv => {
+            TokenKind::Pub => {
                 return Err(CompileError::new(
-                    "duplicate `priv` modifier",
+                    "duplicate `pub` modifier",
                     self.peek().span,
                 ));
             }
@@ -103,8 +103,8 @@ impl Parser {
             }
             _ => {
                 let token = self.peek();
-                let expected = if visibility.is_private() {
-                    "expected `fn`, `extern`, `type`, or `mod` after `priv`"
+                let expected = if visibility.is_public() {
+                    "expected `fn`, `extern`, `type`, or `mod` after `pub`"
                 } else {
                     expected
                 };
@@ -286,14 +286,14 @@ impl Parser {
 
         let mut fields = Vec::new();
         while self.peek().kind != TokenKind::RBracket {
-            let priv_span = if self.peek().kind == TokenKind::Priv {
-                Some(self.expect(&TokenKind::Priv, "`priv`")?)
+            let pub_span = if self.peek().kind == TokenKind::Pub {
+                Some(self.expect(&TokenKind::Pub, "`pub`")?)
             } else {
                 None
             };
-            if priv_span.is_some() && self.peek().kind == TokenKind::Priv {
+            if pub_span.is_some() && self.peek().kind == TokenKind::Pub {
                 return Err(CompileError::new(
-                    "duplicate `priv` modifier on field",
+                    "duplicate `pub` modifier on field",
                     self.peek().span,
                 ));
             }
@@ -308,9 +308,9 @@ impl Parser {
                     self.peek().span,
                 ));
             }
-            if const_span.is_some() && self.peek().kind == TokenKind::Priv {
+            if const_span.is_some() && self.peek().kind == TokenKind::Pub {
                 return Err(CompileError::new(
-                    "write `priv const` instead of `const priv`",
+                    "write `pub const` instead of `const pub`",
                     self.peek().span,
                 ));
             }
@@ -325,13 +325,13 @@ impl Parser {
                     self.peek().span,
                 ));
             }
-            if ref_span.is_some() && self.peek().kind == TokenKind::Priv {
+            if ref_span.is_some() && self.peek().kind == TokenKind::Pub {
                 return Err(CompileError::new(
-                    "write `priv ref` instead of `ref priv`",
+                    "write `pub ref` instead of `ref pub`",
                     self.peek().span,
                 ));
             }
-            let modifier_span = priv_span.or(const_span).or(ref_span);
+            let modifier_span = pub_span.or(const_span).or(ref_span);
             let (field_name, ty, start_span) = if matches!(self.peek().kind, TokenKind::Ident(_))
                 && self.peek_at(1).kind == TokenKind::Colon
             {
@@ -350,7 +350,7 @@ impl Parser {
             };
             let field_span = start_span.merge(ty.span);
             fields.push(FieldDecl {
-                visibility: priv_span.map_or(Visibility::Public, Visibility::Private),
+                visibility: pub_span.map_or(Visibility::Private, Visibility::Public),
                 is_const: const_span.is_some(),
                 is_ref: ref_span.is_some(),
                 name: field_name,
@@ -440,6 +440,12 @@ impl Parser {
         };
         let (name, ident_span) = self.expect_ident(expected)?;
         let name_span = at_span.map_or(ident_span, |at| at.merge(ident_span));
+        if at_span.is_some() && self.depth != 0 && !visibility.is_public() {
+            return Err(CompileError::new(
+                "contract functions must be `pub`; the compiler calls them from any module",
+                name_span,
+            ));
+        }
         let mut param_groups = vec![self.parse_param_group()?.0];
         while self.peek().kind == TokenKind::LParen {
             param_groups.push(self.parse_param_group()?.0);
@@ -496,9 +502,9 @@ impl Parser {
                         self.peek().span,
                     ));
                 }
-                if self.peek().kind == TokenKind::Priv {
+                if self.peek().kind == TokenKind::Pub {
                     return Err(CompileError::new(
-                        "`priv` is only allowed on module items and type fields",
+                        "`pub` is only allowed on module items and type fields",
                         self.peek().span,
                     ));
                 }
@@ -710,6 +716,7 @@ pub(super) fn describe_token(kind: &TokenKind) -> String {
         TokenKind::Type => "`type`".to_string(),
         TokenKind::Let => "`let`".to_string(),
         TokenKind::Const => "`const`".to_string(),
+        TokenKind::Pub => "`pub`".to_string(),
         TokenKind::Priv => "`priv`".to_string(),
         TokenKind::Ref => "`ref`".to_string(),
         TokenKind::Null => "`null`".to_string(),
@@ -776,7 +783,7 @@ pub(super) fn describe_token(kind: &TokenKind) -> String {
 
 fn item_start(visibility: Visibility, keyword_span: Span) -> Span {
     match visibility {
-        Visibility::Private(priv_span) => priv_span.merge(keyword_span),
-        Visibility::Public => keyword_span,
+        Visibility::Public(pub_span) => pub_span.merge(keyword_span),
+        Visibility::Private => keyword_span,
     }
 }

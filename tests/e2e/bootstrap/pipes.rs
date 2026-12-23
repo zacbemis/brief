@@ -20,12 +20,12 @@ fn dotted_calls_pipe_the_receiver_like_stage_zero() {
     for input in [
         r#"
 mod Counter(T: Any) {
-    type Counter[value: T]
-    fn make(value: T): Counter { Counter[value] }
-    fn count(value: Counter): T { value.value }
-    fn add(ref value: Counter, amount: T) { value.value += amount }
-    fn get(ref value: Counter): ref T { value.value }
-    fn set(U: type)(ref value: Counter)(V: type)(data: U, unused: V): ref T {
+    pub type Counter[pub value: T]
+    pub fn make(value: T): Counter { Counter[value] }
+    pub fn count(value: Counter): T { value.value }
+    pub fn add(ref value: Counter, amount: T) { value.value += amount }
+    pub fn get(ref value: Counter): ref T { value.value }
+    pub fn set(U: type)(ref value: Counter)(V: type)(data: U, unused: V): ref T {
         value.value = @convert(T, data)
         value.value
     }
@@ -78,9 +78,9 @@ fn main(): int { ({ ret 42 }).not_found(missing) }
 "#,
         r#"
 mod Cell {
-    type Cell[const ref slot: int]
-    fn get(ref c: Cell): ref int { c.slot }
-    fn make(ref n: int): Cell { Cell[n] }
+    pub type Cell[pub const ref slot: int]
+    pub fn get(ref c: Cell): ref int { c.slot }
+    pub fn make(ref n: int): Cell { Cell[n] }
 }
 fn view(ref n: int): ref int { n }
 fn empty(ref n: int): ref int { null }
@@ -127,7 +127,7 @@ fn main(): int {
             "cannot create reference to `const` field",
         ),
         (
-            "mod R { type R[int]\npriv fn read(r: R): int { r.0 } }\nfn main(): int { R[1].read() }",
+            "mod R { pub type R[pub int]\nfn read(r: R): int { r.0 } }\nfn main(): int { R[1].read() }",
             "private item `read`",
         ),
         (

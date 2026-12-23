@@ -1,5 +1,5 @@
 mod Ir {
-    priv fn lower_hash(ref state: Lowerer, ty: chr, value: Value): Value {
+    fn lower_hash(ref state: Lowerer, ty: chr, value: Value): Value {
         let x: Value = value
         if Types.size(ty) < 8 {
             // Match stage 0: int sign-extends; other word values zero-extend
@@ -12,7 +12,7 @@ mod Ir {
         hash_xor_shift(state, x)
     }
 
-    priv fn hash_xor_shift(ref state: Lowerer, x: Value): Value {
+    fn hash_xor_shift(ref state: Lowerer, x: Value): Value {
         let shifted: Value = binary(state, Ops.shr(), 'L', x, constant(33))
         binary(state, Ops.xor(), 'L', x, shifted)
     }

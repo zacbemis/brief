@@ -31,13 +31,13 @@ pub struct TypeParam {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
-    Public,
-    Private(Span),
+    Public(Span),
+    Private,
 }
 
 impl Visibility {
-    pub fn is_private(self) -> bool {
-        matches!(self, Self::Private(_))
+    pub fn is_public(self) -> bool {
+        matches!(self, Self::Public(_))
     }
 }
 

@@ -3,16 +3,16 @@ use Syntax.Ast
 use Syntax.Ast.Kind
 
 mod Sema {
-    priv type LoopFrame [mode: chr, header_diverges: bln, broke: bln]
+    type LoopFrame [mode: chr, header_diverges: bln, broke: bln]
 
-    priv fn check_loop_header(ref state: Checker, id: ulng, node: Ast.Node): Node {
+    fn check_loop_header(ref state: Checker, id: ulng, node: Ast.Node): Node {
         // The header's expressions still belong to the enclosing loop and scope.
         state.loop_headers.add(id)
         let mode: chr = if node.kind == Kind.range_header() { 'r' } else { node.op }
         Node['H', 'u', mode, 0, 0, 0]
     }
 
-    priv fn check_loop_body(ref state: Checker, node: Ast.Node): Node {
+    fn check_loop_body(ref state: Checker, node: Ast.Node): Node {
         let header: Ast.Node = state.syntax.nodes.(state.loop_headers.take())
         let ty: chr = 'u'
         let header_diverges: bln = false
@@ -35,14 +35,14 @@ mod Sema {
         Node['F', ty, node.op, node.left, node.right, slot]
     }
 
-    priv fn check_loop_end(ref state: Checker): Node {
+    fn check_loop_end(ref state: Checker): Node {
         let loop: LoopFrame = state.loops.take()
         let diverges: bln = loop.header_diverges || (loop.mode == 'i' && !loop.broke)
         if diverges { state.scope.mark_diverging() }
         Node['K', if diverges { 'n' } else { 'u' }, '\0', 0, 0, 0]
     }
 
-    priv fn check_loop_jump(ref state: Checker, node: Ast.Node): Node {
+    fn check_loop_jump(ref state: Checker, node: Ast.Node): Node {
         if state.loops.is_empty() {
             let message: Str = if node.op == 'b' { "`break` outside of a loop" } else { "`cont` outside of a loop" }
             state.error = Diag.error(node.span.start, message)
@@ -53,7 +53,7 @@ mod Sema {
         Node['J', 'n', node.op, 0, 0, 0]
     }
 
-    priv fn check_range(ref state: Checker, header: Ast.Node, start: ulng, end: ulng): chr {
+    fn check_range(ref state: Checker, header: Ast.Node, start: ulng, end: ulng): chr {
         if header.op != '\0' {
             let ty: chr = check_type_name(state, state.annotations.(header.left))
             if state.error.message.is_empty() && !Types.is_int(ty) {
@@ -77,5 +77,5 @@ mod Sema {
         ty
     }
 
-    priv fn is_range(mode: chr): bln { mode == 'r' || mode == 'R' }
+    fn is_range(mode: chr): bln { mode == 'r' || mode == 'R' }
 }

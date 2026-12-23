@@ -1,10 +1,10 @@
 use std.Str
 
 mod Syntax {
-    mod Lexer {
+    pub mod Lexer {
         // All users keep the source spelling. This scanner detects the end of
         // a type path without mistaking a runtime argument group for a path.
-        type TypeScan [end: ulng, last: Diag.Span, next: Token, error: Str]
+        pub type TypeScan [pub end: ulng, pub last: Diag.Span, pub next: Token, pub error: Str]
 
         fn within(self: Lexer, span: Diag.Span): Lexer {
             start(self.source.slice(0, span.end), span.start)
@@ -12,7 +12,7 @@ mod Syntax {
 
         // `depth` is the enclosing parser depth; each type argument list adds
         // one level, exactly like stage 0's `parse_type_args`.
-        fn scan_type(ref self: Lexer, first: Token, depth: int): TypeScan {
+        pub fn scan_type(ref self: Lexer, first: Token, depth: int): TypeScan {
             if first.symbol == '[' {
                 let close: Token = self.next()
                 if close.symbol != ']' { ret TypeScan[first.span.end, first.span, close, "expected `]`"] }
@@ -54,7 +54,7 @@ mod Syntax {
             TypeScan[look.span.end, open.span, self.next(), ""]
         }
 
-        fn is_type_syntax(self: Lexer, span: Diag.Span): bln {
+        pub fn is_type_syntax(self: Lexer, span: Diag.Span): bln {
             let lexer: Lexer = self.within(span)
             let first: Token = lexer.next()
             let scanned: TypeScan = scan_type(lexer, first, 0)
