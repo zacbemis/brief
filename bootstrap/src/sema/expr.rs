@@ -261,7 +261,7 @@ impl Checker<'_> {
         let struct_ty = match item {
             DeclItem::Type(id) => id,
             DeclItem::Module(module) => self
-                .module_type(fn_scope.scope, module, path.span)?
+                .module_type(module)
                 .ok_or_else(|| cannot_construct("module"))?,
             DeclItem::ParamModule(_) => return Err(cannot_construct("module")),
             DeclItem::Func(_) => return Err(cannot_construct("function")),

@@ -2,7 +2,7 @@ mod std {
     pub mod Sys {
         pub mod LibC {
             pub type PtrSlot [
-                pub ref ptr: byt
+                ref ptr: byt
             ]
 
             pub extern fn getchar(): int

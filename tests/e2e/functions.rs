@@ -38,7 +38,7 @@ fn main(): int {
 fn grouped_calls_preserve_evaluation_order_and_compose_with_modules() {
     let source = r#"
 mod Box(T: Any) {
-    pub type Box [pub value: T]
+    pub type Box [value: T]
 
     pub fn make(value: T)(): Box { Box[value] }
 

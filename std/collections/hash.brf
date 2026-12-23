@@ -4,7 +4,7 @@ mod std {
     mod HashTable(K: @Hash) {
         // `slots` is an open-addressing index of `slot_count` entries (0 or a power of two)
         // probed linearly. 0 marks an empty slot; otherwise a slot holds a key index + 1.
-        pub type HashTable [
+        type HashTable [
             keys: Vec(K)
             hashes: Vec(ulng)
             ref slots: ulng
@@ -246,7 +246,7 @@ mod std {
 
     pub mod Map(K: @Hash, V: Any): @Index(K, V) {
         // `values` runs parallel to the table's keys.
-        pub type Map [
+        type Map [
             table: HashTable(K)
             values: Vec(V)
         ]
@@ -361,7 +361,7 @@ mod std {
     }
 
     pub mod Set(T: @Hash): @Sequence(T) {
-        pub type Set [
+        type Set [
             table: HashTable(T)
         ]
 

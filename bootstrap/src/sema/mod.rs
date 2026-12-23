@@ -638,15 +638,18 @@ impl<'a> Checker<'a> {
 
         for decl in types {
             self.check_decl_name(module, &decl.name, decl.name_span, DeclKind::Type)?;
-            self.declare_visibility(module, &decl.name, decl.visibility)?;
-            let owner = &self.modules[module.index()];
-            let is_associated = decl.name == owner.name;
+            let is_associated =
+                module != ModuleId::ROOT && decl.name == self.modules[module.index()].name;
             let qualified_name = if is_associated {
-                owner.qualified_name.clone()
+                self.modules[module.index()].qualified_name.clone()
             } else {
+                self.declare_visibility(module, &decl.name, decl.visibility)?;
                 self.qualify_name(module, &decl.name)
             };
-            let id = self.types.add_struct(qualified_name.clone());
+            let fields_private = module != ModuleId::ROOT && !decl.visibility.is_public();
+            let id = self
+                .types
+                .add_struct(qualified_name.clone(), fields_private);
             self.type_owner.insert(id, module);
             let owner = &mut self.modules[module.index()];
             if is_associated {
@@ -1243,7 +1246,7 @@ impl<'a> Checker<'a> {
                     self.reject_item_type_args(qualifier, last, item)?;
                     item
                 };
-                self.type_from_item(scope, item, path, ty.span, "")
+                self.type_from_item(item, path, ty.span, "")
                     .map(TypeResolution::Resolved)
             }
         }

@@ -21,10 +21,10 @@ fn comparison_hash_contracts_and_bounds_match_stage_zero() {
         &library,
         r#"
 mod Key: @Eq & @Ord & @Hash {
-    pub type Key[pub code: int, pub ignored: int]
+    pub type Key[code: int, ignored: int]
 }
 mod Wrapper(T: @Eq & @Ord & @Hash): @Eq & @Ord & @Hash {
-    pub type Wrapper[pub value: T]
+    pub type Wrapper[value: T]
     pub fn @eq(a: Wrapper, b: Wrapper): bln { a.value == b.value }
     pub fn @ord(a: Wrapper, b: Wrapper): int {
         if a.value < b.value { -3 } else if a.value > b.value { 5 } else { 0 }
@@ -80,39 +80,39 @@ fn main(): int {
 
     for (input, diagnostic) in [
         (
-            "mod A: @Eq { pub type A[pub int] }\nfn main(): int { 0 }",
+            "mod A: @Eq { pub type A[int] }\nfn main(): int { 0 }",
             "missing or invalid implementation of contract `@Eq`",
         ),
         (
-            "mod A: @Hash { pub type A[pub int]\npub fn @hash(a: A): ulng { 0 } }\nfn main(): int { 0 }",
+            "mod A: @Hash { pub type A[int]\npub fn @hash(a: A): ulng { 0 } }\nfn main(): int { 0 }",
             "`@Hash` requires `@Eq`",
         ),
         (
-            "mod A: @Eq { pub type A[pub int]\npub fn @eq(ref a: A, b: A): bln { true } }\nfn main(): int { 0 }",
+            "mod A: @Eq { pub type A[int]\npub fn @eq(ref a: A, b: A): bln { true } }\nfn main(): int { 0 }",
             "missing or invalid implementation of contract `@Eq`",
         ),
         (
-            "mod A: @Ord { pub type Other[pub int] }\nfn main(): int { 0 }",
+            "mod A: @Ord { pub type Other[int] }\nfn main(): int { 0 }",
             "contract requires a same-named record type for `@Ord`",
         ),
         (
-            "mod A { pub type A[pub int]\npub fn @eq(a: A, b: A): bln { true } }\nfn main(): int { 0 }",
+            "mod A { pub type A[int]\npub fn @eq(a: A, b: A): bln { true } }\nfn main(): int { 0 }",
             "contract function requires its module to declare `@Eq`",
         ),
         (
-            "mod A: @Eq & @Eq { pub type A[pub int] }\nfn main(): int { 0 }",
+            "mod A: @Eq & @Eq { pub type A[int] }\nfn main(): int { 0 }",
             "duplicate contract `@Eq`",
         ),
         (
-            "mod A: @Eq { pub type A[pub int]\nfn @eq(a: A, b: A): bln { true } }\nfn main(): int { 0 }",
+            "mod A: @Eq { pub type A[int]\nfn @eq(a: A, b: A): bln { true } }\nfn main(): int { 0 }",
             "contract functions must be `pub`",
         ),
         (
-            "mod A: @Index(int) { pub type A[pub int] }\nfn main(): int { 0 }",
+            "mod A: @Index(int) { pub type A[int] }\nfn main(): int { 0 }",
             "wrong number of type arguments for contract `@Index`",
         ),
         (
-            "mod A: @Sequence([]) { pub type A[pub int] }\nfn main(): int { 0 }",
+            "mod A: @Sequence([]) { pub type A[int] }\nfn main(): int { 0 }",
             "`@Sequence` cannot use zero-sized element type `[]`",
         ),
         (

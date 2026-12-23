@@ -88,8 +88,8 @@ mod Std {
 mod Std {
     pub mod Io {
         pub type Buffer [
-            pub ref data: byt
-            pub len: ulng
+            ref data: byt
+            len: ulng
         ]
 
         pub fn make_buffer(len: ulng): Buffer {
@@ -345,8 +345,8 @@ mod std {
         pub extern fn free(ref ptr: byt)
 
         pub type Block [
-            pub ref ptr: byt
-            pub size: ulng
+            ref ptr: byt
+            size: ulng
         ]
 
         pub fn alloc(size: ulng): Block {
@@ -444,8 +444,8 @@ mod NodeA {
     pub extern fn free(ref ptr: byt)
 
     pub type t [
-        pub val: int
-        pub ref next: NB.t
+        val: int
+        ref next: NB.t
     ]
 
     pub fn sum(ref head: t): int {
@@ -470,8 +470,8 @@ mod NodeB {
     pub extern fn free(ref ptr: byt)
 
     pub type t [
-        pub val: int
-        pub ref next: NA.t
+        val: int
+        ref next: NA.t
     ]
 
     pub fn sum(ref head: t): int {

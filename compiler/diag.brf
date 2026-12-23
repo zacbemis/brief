@@ -5,8 +5,8 @@ use std.Ulng
 use std.memory
 
 mod Diag {
-    pub type Span [pub start: ulng, pub end: ulng]
-    pub type Error [offset: ulng, pub message: Str, subject: Str, suffix: Str, subject_ty: chr, expected: chr, converted_to: chr]
+    pub type Span [start: ulng, end: ulng]
+    pub type Error [offset: ulng, message: Str, subject: Str, suffix: Str, subject_ty: chr, expected: chr, converted_to: chr]
 
     pub fn none(): Error {
         error(0, "")

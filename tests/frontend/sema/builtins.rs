@@ -14,8 +14,8 @@ type Pair [
 
 mod Geo {
     pub type Point [
-        pub x: int
-        pub y: int
+        x: int
+        y: int
     ]
 }
 
@@ -445,11 +445,11 @@ fn checks_stack_allocations() {
     compile(
         r#"
 mod Geo {
-    pub type Point[pub x: int, pub y: int]
+    pub type Point[x: int, y: int]
 }
 
 mod Cell(T: Any) {
-    pub type t[pub value: T]
+    pub type t[value: T]
 
     pub fn check(n: ulng): bln {
         @stack(T, n) == null

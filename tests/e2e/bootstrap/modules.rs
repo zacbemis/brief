@@ -19,7 +19,30 @@ fn modules_and_multiple_inputs_match_stage_zero() {
 
     for (first, second, third) in [
         (
-            "type Root[answer: int]\nfn read(r: Root): int { r.answer }\nmod Api { pub type Pair[pub const ref first: int, pub int] }",
+            r#"
+mod Bank {
+    mod Secret {
+        type Secret[count: int]
+        pub fn new(): Secret { Secret[40] }
+        pub fn get(self: Secret): int { self.count }
+    }
+    pub fn open(): Secret { Secret.new() }
+    pub mod Alias = Secret
+}
+"#,
+            "mod Point { pub type Point[x: int, y: int] }\nfn pass(c: Bank.Alias): Bank.Alias { c }",
+            r#"
+fn main(): int {
+    let counter: Bank.Alias = pass(Bank.open())
+    if @size(Bank.Alias) != 4 || @align(Bank.Alias) != 4 { ret 1 }
+    let point: Point = Point[counter.get(), 2]
+    point.x += point.y
+    point.x
+}
+"#,
+        ),
+        (
+            "type Root[answer: int]\nfn read(r: Root): int { r.answer }\nmod Api { pub type Pair[const ref first: int, int] }",
             "mod Lib { pub mod Export = Api\npub fn sum(p: Export.Pair): int { read(Root[p.first + p.1]) } }",
             "fn main(): int { let x: int = 20\nLib.sum(Lib.Export.Pair[x, 22]) }",
         ),
@@ -32,8 +55,8 @@ fn modules_and_multiple_inputs_match_stage_zero() {
             r#"
 mod Lib {
     pub mod Left {
-        pub type Left[value: int]
-        pub type Link[pub ref target: Right]
+        type Left[value: int]
+        pub type Link[ref target: Right]
         pub fn make(value: int): Left { Left[value] }
         fn value(p: Left): int { p.value }
         pub mod Inner {
@@ -52,7 +75,7 @@ mod Lib {
         pub fn sum(p: Chosen): int { Inner.read(p) + Offset.amount() }
     }
     pub mod Right {
-        pub type Right[pub value: int]
+        pub type Right[value: int]
         pub fn even(n: int): bln { if n == 0 { true } else { Left.odd(n - 1) } }
         pub fn main(n: int): int { n }
     }
@@ -128,29 +151,35 @@ mod M {
     }
 
     let root = "`pub` has no effect at the top level";
-    let misplaced = "`pub` is only allowed on module items and type fields";
+    let misplaced = "`pub` is only allowed on module items";
     for (decl, diagnostic) in [
         ("pub fn f() {}", root),
         ("pub extern fn abs(x: int): int", root),
         ("pub mod M {}", root),
         ("mod A {}\npub mod B = A", root),
         ("pub type T[int]", root),
-        ("type T[pub int]", root),
+        ("type T[pub int]", misplaced),
+        ("type T[pub x: int]", misplaced),
+        ("type T[x: pub int]", misplaced),
+        ("type T[const pub x: int]", misplaced),
+        ("type T[ref pub x: int]", misplaced),
         ("mod A {}\npub use A", "remove `pub`"),
         ("pub pub fn f() {}", "duplicate `pub` modifier"),
-        ("type T[pub pub int]", "duplicate `pub` modifier on field"),
+        ("type T[pub pub int]", misplaced),
         ("pub let x: int = 1", "after `pub`"),
         ("mod M { pub use M }", "remove `pub`"),
         ("mod M { pub pub fn f() {} }", "duplicate `pub` modifier"),
         ("mod M { pub }", "after `pub`"),
-        (
-            "mod M { type T[pub pub int] }",
-            "duplicate `pub` modifier on field",
-        ),
-        ("mod M { type T[const pub int] }", "write `pub const`"),
-        ("mod M { type T[ref pub int] }", "write `pub ref`"),
+        ("mod M { type T[pub pub int] }", misplaced),
+        ("mod M { type T[pub x: int] }", misplaced),
+        ("mod M { pub type T[pub const ref x: int] }", misplaced),
+        ("mod M { type T[const pub int] }", misplaced),
+        ("mod M { type T[ref pub int] }", misplaced),
+        ("mod M { type T[const ref pub int] }", misplaced),
         ("fn f(pub x: int) {}", misplaced),
+        ("fn f(x: pub int) {}", misplaced),
         ("fn f() { pub let x: int = 1 }", misplaced),
+        ("fn f() { let x: pub int = 1 }", misplaced),
         (
             "mod Box(T: Any): @Eq { pub type Box[T]\nfn @eq(a: Box, b: Box): bln { true } }",
             "contract functions must be `pub`",
@@ -198,7 +227,17 @@ mod M {
             "private item `Hidden`",
         ),
         (
-            "mod M { pub type M[int]\npub fn new(): M { M[42] } }",
+            "mod M { type M[int]\npub fn new(): M { M[42] } }",
+            "fn main(): int { M[1, 2]\n0 }",
+            "cannot construct type with private fields",
+        ),
+        (
+            "mod M { type M[count: int]\npub fn new(): M { M[42] } }",
+            "fn main(): int { let m: M = M.new()\nm.count += 1\n0 }",
+            "private field `count`",
+        ),
+        (
+            "mod M { type M[int]\npub fn new(): M { M[42] } }",
             "fn main(): int { M.new().0 }",
             "private field",
         ),
@@ -214,24 +253,44 @@ mod M {
             "private item `N`",
         ),
         (
-            "mod M { mod Inner { pub fn value(): int { 42 } } }",
-            "fn main(): int { M.Inner.value() }",
+            "mod M { mod Inner { type Inner[x: int] } }",
+            "fn main(): int { @convert(int, @size(M.Inner)) }",
             "private item `Inner`",
         ),
         (
-            "mod M { pub type M[v: int]\npub fn new(): M { M[42] } }",
+            "mod M { mod Inner { type Inner[x: int] }\nfn read(i: Inner): int { i.x } }",
+            "fn main(): int { 0 }",
+            "private field `x`",
+        ),
+        (
+            "mod M { type M[v: int]\npub fn new(): M { M[42] } }",
             "fn main(): int { M.new().v }",
             "private field `v`",
         ),
         (
-            "mod M { pub type M[v: int] }",
-            "fn main(): int { M[42]\n0 }",
-            "cannot construct type with private field",
+            "mod M { type M[v: int]\npub fn new(): M { M[42] } }",
+            "fn main(): int { let m: M = M.new()\nm.v = 1\n0 }",
+            "private field `v`",
         ),
         (
-            "mod M { type M[pub int] }",
+            "mod M { type M[v: int] }",
             "fn main(): int { M[42]\n0 }",
-            "private type `M`",
+            "cannot construct type with private fields",
+        ),
+        (
+            "mod Token { type Token[] }",
+            "fn main(): int { Token[]\n0 }",
+            "cannot construct type with private fields",
+        ),
+        (
+            "mod M { type Secret[x: int]\npub fn make(): Secret { Secret[1] } }",
+            "fn main(): int { let s: M.Secret = M.make()\n0 }",
+            "private item `Secret`",
+        ),
+        (
+            "mod M { type Secret[x: int]\npub fn make(): Secret { Secret[1] } }",
+            "fn main(): int { M.make().x }",
+            "private field `x`",
         ),
         (
             "mod M { pub fn a(): int { 42 } }\nuse M as Alias",
@@ -269,7 +328,7 @@ mod M {
             "duplicate function `f`",
         ),
         (
-            "mod A { pub type T[pub int] }\nmod B { pub type T[pub int] }",
+            "mod A { pub type T[int] }\nmod B { pub type T[int] }",
             "fn main(): int { let a: A.T = B.T[1]\n0 }",
             "expected `A.T`, found `B.T`",
         ),

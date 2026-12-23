@@ -44,7 +44,7 @@ impl Parser {
                 }
                 TokenKind::Pub => {
                     return Err(CompileError::new(
-                        "`pub` is only allowed on module items and type fields",
+                        "`pub` is only allowed on module items",
                         self.peek().span,
                     ));
                 }

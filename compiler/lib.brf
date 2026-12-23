@@ -6,7 +6,7 @@ use Syntax.Ast
 use Syntax.Parser
 
 mod Compiler {
-    pub type Result [pub error: Diag.Error, pub emitted: bln, pub types: Types.Table]
+    pub type Result [error: Diag.Error, emitted: bln, types: Types.Table]
 
     pub fn compile_to_qbe(ref files: Source.Files, no_std: bln, argv0: Str, first_input: Str): Result {
         compile(files, no_std, argv0, first_input, 'q', false)

@@ -44,8 +44,8 @@ use std.IO
 
 mod Point {
     pub type Point [
-        pub x: int
-        pub y: int
+        x: int
+        y: int
     ]
 
     pub fn scale(ref self: Point, factor: int) {
@@ -86,16 +86,20 @@ its elements, but you cannot resize or free it through that field.
 
 ### Visibility
 
-Inside a module, items and fields are private by default. The declaring module
+Inside a module, items are private by default. The declaring module
 and its descendants can access them, and all instantiations of a parameterized
 module share that access. Write `pub` before `mod`, `type`, `fn`, or `extern fn`
 to expose an item. A nested module split across files must use `pub` in every
 file or in none. To re-export a module, write `pub mod Alias = Path`; `use`
 bindings are file-local and cannot be public.
 
+Visibility applies to the whole struct. Fields can use `const` and `ref`, but
+never `pub`. A type with the same name as its module can be named wherever the
+module is reachable, including through a public alias.
+
 ```text
 mod Counter {
-    pub type Counter [count: int]
+    type Counter [count: int]
 
     pub fn new(): Counter { Counter[0] }
     pub fn tick(ref self: Counter) { self.count += 1 }
@@ -103,10 +107,16 @@ mod Counter {
 }
 ```
 
-Export fields individually (`pub const ref name: T` or `pub T`). Outside the
-module, a private field can't be read or written, and the type can't be built
-with `[...]`, because that sets every field. Contract functions such as
-`pub fn @index` must be public so the compiler can call them from any module.
+Here `Counter` is opaque. Callers can pass and return it, call `Counter.new()`
+and public methods, and use `@size(Counter)` and `@align(Counter)`. They cannot
+read or write `count` or construct `Counter[0]`. This restriction also applies
+to `Token[]` for an opaque type with no fields.
+
+Writing `pub type Counter [count: int]` makes the type transparent: all fields
+and `[...]` construction are public. A differently named `type Helper` inside
+`Counter` is private in both name and fields, even if a public function returns
+one. Use `pub type Helper` to expose `Counter.Helper` and its fields together.
+Contract functions such as `pub fn @index` must be public.
 
 Top-level items and fields of top-level types are visible throughout the
 program. `pub` is rejected there. `priv` is reserved, not a modifier.
@@ -140,7 +150,7 @@ parameters can require these operations with bounds such as `K: @Hash` or
 
 ```text
 mod Point: @Eq & @Hash {
-    pub type Point [pub x: int, pub y: int]
+    pub type Point [x: int, y: int]
 
     pub fn @eq(self: Point, other: Point): bln { self.x == other.x && self.y == other.y }
     pub fn @hash(self: Point): ulng { @hash(self.x) * 31 + @hash(self.y) }
@@ -225,8 +235,9 @@ Stage 1 supports plain `mod` declarations, nested modules, qualified names,
 files; `use` bindings only apply in the file that declares them. A module path
 also names its same-named record, if it has one. Stage 1 supports parameterized
 modules such as `mod Box(T: Any)` and paths like `Box(int).new`. Aliases with
-the same type arguments share an instance. Module items and fields require
-`pub` for outside access; instances share their template's private access.
+the same type arguments share an instance. Stage 1 follows the same
+[visibility rules](#visibility): `type Box` in `mod Box` is opaque, while
+`pub type Box` exposes every field. Instances share their template's private access.
 A dotted call on a value, `value.f(args)`, passes `value` as the first runtime
 argument. The receiver's record module takes precedence over lexical lookup.
 The first parameter determines whether the value is copied or passed by

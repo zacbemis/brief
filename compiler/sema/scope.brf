@@ -3,10 +3,10 @@ use std.Vec
 
 mod Sema {
     mod Scope {
-        pub type Local [pub id: ulng, pub ty: chr]
+        pub type Local [id: ulng, ty: chr]
         type Binding [name: Str, local: Local]
         type Frame [first: ulng, diverges: bln, propagates_divergence: bln]
-        pub type Scope [bindings: Vec(Binding), frames: Vec(Frame), dead_frames: ulng, local_count: ulng]
+        type Scope [bindings: Vec(Binding), frames: Vec(Frame), dead_frames: ulng, local_count: ulng]
 
         pub fn new(): Scope {
             Scope[Vec(Binding).new(), Vec(Frame).new(), 0, 0]

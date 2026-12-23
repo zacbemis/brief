@@ -1,9 +1,9 @@
 mod std {
     pub mod Vec(T: Any): @Sequence(T) & @Index(ulng, T) {
         pub type Vec [
-            pub ref data: T
-            pub length: ulng
-            pub capacity: ulng
+            ref data: T
+            length: ulng
+            capacity: ulng
         ]
 
         pub fn new(): Vec {

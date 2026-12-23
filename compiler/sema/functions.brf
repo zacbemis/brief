@@ -4,9 +4,9 @@ use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    pub type TypedProgram [pub functions: Vec(TypedFunction), pub main: ulng, pub types: Types.Table, pub strings: Vec(Vec(byt)),
-        pub main_args: MainArgsSpec]
-    pub type Result [pub program: TypedProgram, pub error: Diag.Error]
+    pub type TypedProgram [functions: Vec(TypedFunction), main: ulng, types: Types.Table, strings: Vec(Vec(byt)),
+        main_args: MainArgsSpec]
+    pub type Result [program: TypedProgram, error: Diag.Error]
     type CallFrame [callee: ulng, next: ulng, diverges: bln]
 
     pub fn check(source: Arr(byt), program: Ast.Program): Result {

@@ -11,8 +11,8 @@ type Pair [
 
 mod Point: @Eq {
     pub type Point [
-        pub x: int
-        pub y: int
+        x: int
+        y: int
     ]
 
     pub fn new(x: int, y: int): Point {

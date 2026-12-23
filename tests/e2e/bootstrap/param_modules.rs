@@ -29,7 +29,7 @@ mod LibSecret { pub fn offset(): int { 2 } }
 use LibSecret as S
 mod Containers {
     pub mod Box(T: Any) {
-        pub type Box[pub value: T]
+        pub type Box[value: T]
         pub fn wrap(v: T): Box { Box[v] }
         pub fn unwrap_plus(b: Box): int { @convert(int, b.value) + S.offset() }
         pub fn same(U: type)(b: Box)(u: U): U { u }
@@ -37,12 +37,12 @@ mod Containers {
     pub mod IntBox = Box(int)
     pub mod Outer(T: Any) {
         pub mod Inner(U: Any) {
-            pub type Inner[pub left: T, pub right: U]
+            pub type Inner[left: T, right: U]
             pub fn build(a: T, b: U): Inner { Inner[a, b] }
         }
     }
     pub mod Node(T: Any) {
-        pub type Node[pub value: T, pub ref next: Node(T)]
+        pub type Node[value: T, ref next: Node(T)]
         pub fn sum(ref node: Node): int {
             ref p: Node = node
             let n: int = 0
@@ -110,13 +110,13 @@ mod Heap(T: Any) {
     pub fn release(ref slot: T) { free(@cast(byt, slot.adr)) }
 }
 mod A(T: Any) {
-    pub type A[pub data: T]
+    pub type A[data: T]
     pub mod Other = B(T)
     use Other as Hidden
     pub fn read(ref v: Hidden): T { v.data }
 }
 mod B(T: Any) {
-    pub type B[pub data: T]
+    pub type B[data: T]
     pub mod Other = A(T)
 }
 use A(int).Other.Other as SameA
@@ -139,11 +139,11 @@ fn main(): int {
 
     let cache = r#"
 mod Box(T: Any) {
-    pub type Box[value: T]
-    pub fn make(v: T): Box { Box[v] }
-    fn get(b: Box): T { b.value }
+    type Box[value: T, T]
+    pub fn make(v: T): Box { Box[v, v] }
+    fn get(b: Box): T { b.1 }
     pub fn sum(a: Box, b: Box(lng)): int {
-        @convert(int, a.value) + @convert(int, Box(lng).get(b))
+        @convert(int, a.value) + @convert(int, Box(lng).get(Box(lng)[b.value, b.1]))
     }
 }
 mod Same = Box(int)
@@ -168,11 +168,11 @@ fn main(): int {
 
     for (input, expected) in [
         (
-            "mod Box(T: Any) { pub type Box[pub value: T] }\nfn main(): int { @convert(int, @size(Box(int, lng))) }",
+            "mod Box(T: Any) { pub type Box[value: T] }\nfn main(): int { @convert(int, @size(Box(int, lng))) }",
             "wrong number of type arguments for module `Box`",
         ),
         (
-            "mod Box(T: Any) { pub type Box[pub value: T] }\nfn main(): int { @convert(int, @size(Box)) }",
+            "mod Box(T: Any) { pub type Box[value: T] }\nfn main(): int { @convert(int, @size(Box)) }",
             "module requires type arguments",
         ),
         (
@@ -180,23 +180,27 @@ fn main(): int {
             "duplicate type parameter `T`",
         ),
         (
-            "mod Box(T: Any) { pub type T[pub int] }\nfn main(): int { 0 }",
+            "mod Box(T: Any) { pub type T[int] }\nfn main(): int { 0 }",
             "declaration conflicts with type parameter `T`",
         ),
         (
-            "mod Box(T: Any) { pub type Box[value: T] }\nfn main(): int { Box(int)[0].value }",
-            "cannot construct type with private field",
+            "mod Box(T: Any) { type Box[value: T, T] }\nfn main(): int { Box(int)[0, 0].value }",
+            "cannot construct type with private fields",
         ),
         (
-            "mod Cycle(T: Any) { pub type Cycle[pub Cycle(T)] }\nfn main(): int { @convert(int, @size(Cycle(int))) }",
+            "mod Box(T: Any) { type Box[value: T, T]\npub fn make(v: T): Box { Box[v, v] } }\nfn main(): int { Box(int).make(1).value }",
+            "private field `value`",
+        ),
+        (
+            "mod Cycle(T: Any) { pub type Cycle[Cycle(T)] }\nfn main(): int { @convert(int, @size(Cycle(int))) }",
             "has infinite size",
         ),
         (
-            "mod Node(T: Any) { pub type Node[pub ref leaf: T] }\nfn main(): int { @convert(int, @size(Node([]))) }",
+            "mod Node(T: Any) { pub type Node[ref leaf: T] }\nfn main(): int { @convert(int, @size(Node([]))) }",
             "cannot create reference to zero-sized type `[]`",
         ),
         (
-            "mod W(T: Any) { pub type W[pub T] }\nmod N(T: Any) { pub type N[pub ref next: N(W(T))] }\nfn main(): int { @convert(int, @size(N(int))) }",
+            "mod W(T: Any) { pub type W[T] }\nmod N(T: Any) { pub type N[ref next: N(W(T))] }\nfn main(): int { @convert(int, @size(N(int))) }",
             "module instantiation depth limit",
         ),
     ] {

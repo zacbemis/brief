@@ -7,8 +7,8 @@ mod std {
     mod num {
         // Base-10^9 unsigned big integer backed by a fixed limb buffer for exact float formatting.
         pub type BigInt [
-            pub limbs: Arr(ulng)
-            pub len: ulng
+            limbs: Arr(ulng)
+            len: ulng
         ]
 
         pub fn is_digit(b: byt): bln {

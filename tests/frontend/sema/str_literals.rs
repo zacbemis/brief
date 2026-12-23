@@ -8,12 +8,12 @@ fn uses_the_expected_types_owning_module_constructor() {
     compile(
         r#"
 mod Text: @StrLiteral {
-    pub type Text [ pub length: ulng ]
+    pub type Text [ length: ulng ]
     pub fn @str_literal(ref data: byt, length: ulng): Text { Text[length] }
 }
 
 mod str: @StrLiteral {
-    pub type str [ pub ref bytes: byt ]
+    pub type str [ ref bytes: byt ]
     pub fn @str_literal(ref data: byt, length: ulng): str { str[data] }
 }
 
@@ -81,7 +81,7 @@ fn rejects_incompatible_str_literal_signatures() {
         "fn @str_literal(ref data: byt): Text { Text[0] }",
     ] {
         let error = check_err(&format!(
-            "mod Text: @StrLiteral {{ pub type Text[pub length: ulng]\npub {signature} }}\n\
+            "mod Text: @StrLiteral {{ pub type Text[length: ulng]\npub {signature} }}\n\
              fn main(): int {{ 0 }}"
         ));
         assert!(

@@ -17,7 +17,6 @@ struct RawField {
     name: Option<String>,
     ty: TypeId,
     is_const: bool,
-    is_private: bool,
     ty_span: Span,
 }
 
@@ -75,7 +74,6 @@ impl Checker<'_> {
                     name: field_name,
                     ty: field_ty,
                     is_const: field.is_const,
-                    is_private: field.visibility.private_in(scope.module)?,
                     ty_span: field.ty.span,
                 });
             }
@@ -157,7 +155,6 @@ impl Checker<'_> {
                     ty: field.ty,
                     offset,
                     is_const: field.is_const,
-                    is_private: field.is_private,
                 });
                 continue;
             }
@@ -180,7 +177,6 @@ impl Checker<'_> {
                 ty: field.ty,
                 offset: field_offset,
                 is_const: field.is_const,
-                is_private: field.is_private,
             });
         }
 
@@ -230,7 +226,7 @@ impl Checker<'_> {
                     }
                 }
                 let item = self.resolve_type_path_item(scope, path)?;
-                self.type_from_item(scope, item, path, ty.span, "")
+                self.type_from_item(item, path, ty.span, "")
             }
         }
     }
@@ -249,22 +245,12 @@ impl Checker<'_> {
         self.resolve_item_type_args(scope, None, seg, item)
     }
 
-    pub(super) fn module_type(
-        &self,
-        scope: ScopeCtx,
-        module: ModuleId,
-        span: Span,
-    ) -> Result<Option<TypeId>, CompileError> {
-        let owner = &self.modules[module.index()];
-        if owner.associated_type.is_some() {
-            self.check_item_access(scope, module, owner.name, span)?;
-        }
-        Ok(owner.associated_type)
+    pub(super) fn module_type(&self, module: ModuleId) -> Option<TypeId> {
+        self.modules[module.index()].associated_type
     }
 
     pub(super) fn type_from_item(
         &self,
-        scope: ScopeCtx,
         item: DeclItem,
         path: &Path,
         span: Span,
@@ -273,7 +259,7 @@ impl Checker<'_> {
         let kind = match item {
             DeclItem::Type(id) => return Ok(id),
             DeclItem::Module(module) => {
-                if let Some(id) = self.module_type(scope, module, span)? {
+                if let Some(id) = self.module_type(module) {
                     return Ok(id);
                 }
                 "module"
@@ -352,7 +338,7 @@ impl Checker<'_> {
                 found
             }
         };
-        self.check_field_access(scope, ty, &field.to_string(), found.is_private, field_span)?;
+        self.check_field_access(scope, ty, &field.to_string(), st, field_span)?;
         let const_origin = found.is_const.then(|| ConstFieldOrigin {
             struct_name: st.name.clone(),
             field: field.clone(),

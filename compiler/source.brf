@@ -11,8 +11,8 @@ use std.memory
 mod Source {
     extern fn realpath(ref path: byt, ref resolved: byt): ref byt
 
-    pub type Input [pub path: Str, key: Str, owned_key: bln, pub start: ulng, pub end: ulng]
-    pub type Files [pub bytes: Vec(byt), pub inputs: Vec(Input)]
+    pub type Input [path: Str, key: Str, owned_key: bln, start: ulng, end: ulng]
+    pub type Files [bytes: Vec(byt), inputs: Vec(Input)]
 
     pub fn new(): Files { Files[Vec(byt).new(), Vec(Input).new()] }
 

@@ -3,15 +3,15 @@ use std.Vec
 use std.memory
 
 mod Types {
-    pub type Field [pub name: Str, pub ty: chr, pub offset: ulng, pub is_const: bln, pub is_private: bln]
-    pub type Record [pub name: Str, pub fields: Vec(Field), pub size: ulng, pub align: ulng, pub layout: chr, pub owner: ulng]
+    pub type Field [name: Str, ty: chr, offset: ulng, is_const: bln]
+    pub type Record [name: Str, fields: Vec(Field), size: ulng, align: ulng, layout: chr, owner: ulng, fields_private: bln]
 
     pub fn record_id(index: ulng): chr { @convert(chr, @convert(uint, index) + 65536) }
     pub fn record_index(ty: chr): ulng { @convert(ulng, @convert(uint, ty) - 65536) }
     pub fn is_record(ty: chr): bln { ty >= '\u{10000}' && ty < '\u{40000}' }
 
     pub mod Table {
-        pub type Table [pub records: Vec(Record), pub order: Vec(chr)]
+        pub type Table [records: Vec(Record), order: Vec(chr)]
 
         pub fn new(): Table { Table[Vec(Record).new(), Vec(chr).new()] }
 
@@ -25,8 +25,8 @@ mod Types {
             self.order.free()
         }
 
-        pub fn add_record(ref self: Table, name: Str, owner: ulng) {
-            self.records.add(Record[name, Vec(Field).new(), 0, 1, '\0', owner])
+        pub fn add_record(ref self: Table, name: Str, owner: ulng, fields_private: bln) {
+            self.records.add(Record[name, Vec(Field).new(), 0, 1, '\0', owner, fields_private])
         }
 
         pub fn record(self: Table, id: chr): ref Record { self.records.(Types.record_index(id)) }

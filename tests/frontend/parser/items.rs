@@ -618,7 +618,7 @@ mod Empty {}
 mod Outer {
     pub mod Inner {
         pub type t [
-            pub val: int
+            val: int
         ]
 
         pub extern fn abs(n: int): int
@@ -1019,9 +1019,9 @@ use std.Vec(int) as IntVec
 
 mod Vec(T: Any) {
     pub type t [
-        pub ref data: T
-        pub len: ulng
-        pub capacity: ulng
+        ref data: T
+        len: ulng
+        capacity: ulng
     ]
 
     pub fn empty(): t {
@@ -1032,9 +1032,9 @@ mod Vec(T: Any) {
 mod Pair(A: Any, B: @Hash & @Ord) {
     pub mod Inner(C: Any) {
         pub type t [
-            pub a: A
-            pub b: B
-            pub c: C
+            a: A
+            b: B
+            c: C
         ]
     }
 }
@@ -1279,7 +1279,7 @@ fn priv_is_reserved_not_a_modifier() {
 }
 
 #[test]
-fn parses_pub_items_and_fields_and_rejects_misplaced_pub() {
+fn parses_pub_items_and_rejects_misplaced_pub() {
     let program = parse_source(
         "\
 mod Bank {
@@ -1289,9 +1289,9 @@ mod Bank {
     pub type Ledger [count: int]
     type t [
         id: int
-        pub balance: lng
-        pub const ref owner: Ledger
-        pub int
+        balance: lng
+        const ref owner: Ledger
+        int
     ]
     pub extern fn abs(x: int): int
     pub fn fee(): lng { 1 }
@@ -1313,10 +1313,29 @@ fn main(): int { 0 }
     assert_eq!(bank.functions[1].visibility, Visibility::Private);
 
     let fields = &bank.types[1].fields;
-    assert_eq!(fields[0].visibility, Visibility::Private);
-    assert!(fields[1].visibility.is_public() && !fields[1].is_const);
-    assert!(fields[2].visibility.is_public() && fields[2].is_const && fields[2].is_ref);
-    assert!(fields[3].visibility.is_public() && fields[3].name.is_none());
+    assert!(!fields[1].is_const);
+    assert!(fields[2].is_const && fields[2].is_ref);
+    assert!(fields[3].name.is_none());
+
+    let misplaced = "`pub` is only allowed on module items";
+    for field in [
+        "pub x: int",
+        "x: pub int",
+        "pub int",
+        "pub pub int",
+        "const pub x: int",
+        "ref pub x: int",
+        "const ref pub int",
+        "pub const ref x: int",
+    ] {
+        for src in [
+            format!("type T[{field}]"),
+            format!("mod M {{ pub type T[{field}] }}"),
+        ] {
+            let err = parse_source(&src).unwrap_err();
+            assert!(err.contains(misplaced), "{src}: {err}");
+        }
+    }
 
     for (name, src, expected) in [
         (
@@ -1335,29 +1354,14 @@ fn main(): int { 0 }
             "expected `fn`, `extern`, `type`, or `mod` after `pub`, found `let`",
         ),
         (
-            "duplicate_field_pub",
-            "mod M { type t [pub pub x: int] }\nfn main(): int { 0 }",
-            "duplicate `pub` modifier on field",
-        ),
-        (
-            "const_before_pub",
-            "mod M { type t [const pub x: int] }\nfn main(): int { 0 }",
-            "write `pub const` instead of `const pub`",
-        ),
-        (
-            "ref_before_pub",
-            "mod M { type t [ref pub x: int] }\nfn main(): int { 0 }",
-            "write `pub ref` instead of `ref pub`",
-        ),
-        (
             "local_pub",
             "fn main(): int { pub let x: int = 1\n x }",
-            "`pub` is only allowed on module items and type fields",
+            misplaced,
         ),
         (
             "param_pub",
             "fn f(pub x: int): int { x }\nfn main(): int { 0 }",
-            "`pub` is only allowed on module items and type fields",
+            misplaced,
         ),
     ] {
         let err = parse_source(src).unwrap_err();

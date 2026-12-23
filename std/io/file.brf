@@ -8,7 +8,7 @@ use std.Sys.LibC as C
 mod std {
     pub mod File {
         pub type File [
-            pub ref handle: byt
+            ref handle: byt
         ]
 
         pub fn open(path: Str, mode: Str): File {

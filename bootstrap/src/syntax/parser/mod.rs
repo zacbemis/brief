@@ -286,17 +286,6 @@ impl Parser {
 
         let mut fields = Vec::new();
         while self.peek().kind != TokenKind::RBracket {
-            let pub_span = if self.peek().kind == TokenKind::Pub {
-                Some(self.expect(&TokenKind::Pub, "`pub`")?)
-            } else {
-                None
-            };
-            if pub_span.is_some() && self.peek().kind == TokenKind::Pub {
-                return Err(CompileError::new(
-                    "duplicate `pub` modifier on field",
-                    self.peek().span,
-                ));
-            }
             let const_span = if self.peek().kind == TokenKind::Const {
                 Some(self.expect(&TokenKind::Const, "`const`")?)
             } else {
@@ -305,12 +294,6 @@ impl Parser {
             if const_span.is_some() && self.peek().kind == TokenKind::Const {
                 return Err(CompileError::new(
                     "duplicate `const` modifier on field",
-                    self.peek().span,
-                ));
-            }
-            if const_span.is_some() && self.peek().kind == TokenKind::Pub {
-                return Err(CompileError::new(
-                    "write `pub const` instead of `const pub`",
                     self.peek().span,
                 ));
             }
@@ -325,13 +308,7 @@ impl Parser {
                     self.peek().span,
                 ));
             }
-            if ref_span.is_some() && self.peek().kind == TokenKind::Pub {
-                return Err(CompileError::new(
-                    "write `pub ref` instead of `ref pub`",
-                    self.peek().span,
-                ));
-            }
-            let modifier_span = pub_span.or(const_span).or(ref_span);
+            let modifier_span = const_span.or(ref_span);
             let (field_name, ty, start_span) = if matches!(self.peek().kind, TokenKind::Ident(_))
                 && self.peek_at(1).kind == TokenKind::Colon
             {
@@ -350,7 +327,6 @@ impl Parser {
             };
             let field_span = start_span.merge(ty.span);
             fields.push(FieldDecl {
-                visibility: pub_span.map_or(Visibility::Private, Visibility::Public),
                 is_const: const_span.is_some(),
                 is_ref: ref_span.is_some(),
                 name: field_name,
@@ -504,7 +480,7 @@ impl Parser {
                 }
                 if self.peek().kind == TokenKind::Pub {
                     return Err(CompileError::new(
-                        "`pub` is only allowed on module items and type fields",
+                        "`pub` is only allowed on module items",
                         self.peek().span,
                     ));
                 }
@@ -563,6 +539,12 @@ impl Parser {
     }
 
     pub(super) fn parse_type_name(&mut self, expected: &str) -> Result<TypeName, CompileError> {
+        if self.peek().kind == TokenKind::Pub {
+            return Err(CompileError::new(
+                "`pub` is only allowed on module items",
+                self.peek().span,
+            ));
+        }
         if self.peek().kind == TokenKind::LBracket {
             let open = self.expect(&TokenKind::LBracket, "`[`")?;
             let close = self.expect(&TokenKind::RBracket, "`]`")?;

@@ -6,13 +6,13 @@ use std.Vec
 use std.memory
 
 mod Cli {
-    type Options [pub inputs: Vec(ulng), pub output: Str, pub emit_qbe: bln, pub emit_llvm: bln, pub no_std: bln, pub small: bln, pub release: bln]
+    type Options [inputs: Vec(ulng), output: Str, emit_qbe: bln, emit_llvm: bln, no_std: bln, small: bln, release: bln]
     // `error` is '\0' when parsing succeeds: 'o' unknown option with
     // `argument`, 'm' missing `-o` path, 'u' missing inputs, 'c' conflicting
     // options with a diagnostic in `argument`.
-    pub type Result [pub options: Options, pub error: chr, pub argument: Str, pub help: bln]
+    type Result [options: Options, error: chr, argument: Str, help: bln]
 
-    pub fn parse(args: Arr(Str)): Result {
+    fn parse(args: Arr(Str)): Result {
         let inputs: Vec(ulng) = Vec(ulng).new()
         let output: Str = ""
         let emit_qbe: bln = false
@@ -93,130 +93,132 @@ mod Cli {
         }
         Result[options, '\0', "", false]
     }
-}
 
-fn usage(to_stderr: bln) {
-    if to_stderr {
-        IO.eprintln("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--emit-llvm] [--no-std] [--small] [--release]")
-    } else {
-        IO.println("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--emit-llvm] [--no-std] [--small] [--release]")
-    }
-}
-
-fn main(args: Arr(Str)): int {
-    let parsed: Cli.Result = Cli.parse(args)
-    if parsed.help {
-        usage(false)
-        ret 0
-    }
-    if parsed.error != '\0' {
-        if parsed.error == 'o' {
-            IO.eprint("unknown option `")
-            IO.eprint(parsed.argument)
-            IO.eprintln("`")
-        } else if parsed.error == 'm' {
-            IO.eprintln("missing path after `-o`")
-        } else if parsed.error == 'c' {
-            IO.eprint("error: ")
-            IO.eprintln(parsed.argument)
+    fn usage(to_stderr: bln) {
+        if to_stderr {
+            IO.eprintln("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--emit-llvm] [--no-std] [--small] [--release]")
         } else {
-            usage(true)
-        }
-        ret 1
-    }
-    let files: Source.Files = Source.new()
-    let first: Str = ""
-    for i: ulng in 0..parsed.options.inputs.len() {
-        let path: Str = args.(parsed.options.inputs.(i))
-        if first.is_empty() { first = path }
-        let error: Str = Source.read(files, path)
-        if !error.is_empty() {
-            files.free()
-            IO.eprintln(error)
-            memory.free(error.data)
-            ret 1
+            IO.println("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--emit-llvm] [--no-std] [--small] [--release]")
         }
     }
 
-    let llvm_lang: bln = parsed.options.emit_llvm || parsed.options.release || parsed.options.small
-    let emit: bln = parsed.options.emit_qbe || parsed.options.emit_llvm
-    let output: Str = if emit { parsed.options.output }
-        else if !parsed.options.output.is_empty() { parsed.options.output }
-        else { Driver.default_output(args, parsed.options.inputs) }
-    // Emit modes write to the requested file or stdout; linked builds use
-    // unique temp IL files that the selected backend consumes and we unlink.
-    let il: Str = output
-    if !emit {
-        let suffix: Str = if llvm_lang { ".ll" } else { ".ssa" }
-        let temp: Driver.TempResult = Driver.temp_file(output, suffix)
-        if !temp.error.is_empty() {
-            IO.eprintln(temp.error)
-            memory.free(temp.error.data)
-            files.free()
+    pub fn run(args: Arr(Str)): int {
+        let parsed: Result = parse(args)
+        if parsed.help {
+            usage(false)
+            ret 0
+        }
+        if parsed.error != '\0' {
+            if parsed.error == 'o' {
+                IO.eprint("unknown option `")
+                IO.eprint(parsed.argument)
+                IO.eprintln("`")
+            } else if parsed.error == 'm' {
+                IO.eprintln("missing path after `-o`")
+            } else if parsed.error == 'c' {
+                IO.eprint("error: ")
+                IO.eprintln(parsed.argument)
+            } else {
+                usage(true)
+            }
             ret 1
         }
-        il = temp.path
-    }
-    if !il.is_empty() {
-        let failure: Str = Driver.redirect(il)
-        if !failure.is_empty() {
-            IO.eprintln(failure)
-            memory.free(failure.data)
+        let files: Source.Files = Source.new()
+        let first: Str = ""
+        for i: ulng in 0..parsed.options.inputs.len() {
+            let path: Str = args.(parsed.options.inputs.(i))
+            if first.is_empty() { first = path }
+            let error: Str = Source.read(files, path)
+            if !error.is_empty() {
+                files.free()
+                IO.eprintln(error)
+                memory.free(error.data)
+                ret 1
+            }
+        }
+
+        let llvm_lang: bln = parsed.options.emit_llvm || parsed.options.release || parsed.options.small
+        let emit: bln = parsed.options.emit_qbe || parsed.options.emit_llvm
+        let output: Str = if emit { parsed.options.output }
+            else if !parsed.options.output.is_empty() { parsed.options.output }
+            else { Driver.default_output(args, parsed.options.inputs) }
+        // Emit modes write to the requested file or stdout; linked builds use
+        // unique temp IL files that the selected backend consumes and we unlink.
+        let il: Str = output
+        if !emit {
+            let suffix: Str = if llvm_lang { ".ll" } else { ".ssa" }
+            let temp: Driver.TempResult = Driver.temp_file(output, suffix)
+            if !temp.error.is_empty() {
+                IO.eprintln(temp.error)
+                memory.free(temp.error.data)
+                files.free()
+                ret 1
+            }
+            il = temp.path
+        }
+        if !il.is_empty() {
+            let failure: Str = Driver.redirect(il)
+            if !failure.is_empty() {
+                IO.eprintln(failure)
+                memory.free(failure.data)
+                files.free()
+                if !emit { Driver.remove(il) }
+                ret 1
+            }
+        }
+        let result: Compiler.Result = if llvm_lang {
+            Compiler.compile_to_llvm(files, parsed.options.no_std, args.0, first, parsed.options.small)
+        } else {
+            Compiler.compile_to_qbe(files, parsed.options.no_std, args.0, first)
+        }
+        C.fflush(null)
+        if !result.error.message.is_empty() {
+            Diag.report(files, result.types, result.error)
+            result.types.free()
             files.free()
             if !emit { Driver.remove(il) }
             ret 1
         }
-    }
-    let result: Compiler.Result = if llvm_lang {
-        Compiler.compile_to_llvm(files, parsed.options.no_std, args.0, first, parsed.options.small)
-    } else {
-        Compiler.compile_to_qbe(files, parsed.options.no_std, args.0, first)
-    }
-    C.fflush(null)
-    if !result.error.message.is_empty() {
-        Diag.report(files, result.types, result.error)
         result.types.free()
         files.free()
-        if !emit { Driver.remove(il) }
-        ret 1
-    }
-    result.types.free()
-    files.free()
-    if !result.emitted {
-        if llvm_lang {
-            IO.eprintln("error: could not write LLVM output")
-        } else {
-            IO.eprintln("error: could not write QBE output")
+        if !result.emitted {
+            if llvm_lang {
+                IO.eprintln("error: could not write LLVM output")
+            } else {
+                IO.eprintln("error: could not write QBE output")
+            }
+            if !emit { Driver.remove(il) }
+            ret 1
         }
-        if !emit { Driver.remove(il) }
-        ret 1
-    }
-    if emit { ret 0 }
+        if emit { ret 0 }
 
-    if llvm_lang {
-        let failure: Str = Driver.link_llvm(output, il, parsed.options.small)
+        if llvm_lang {
+            let failure: Str = Driver.link_llvm(output, il, parsed.options.small)
+            Driver.remove(il)
+            if !failure.is_empty() {
+                IO.eprintln(failure)
+                ret 1
+            }
+            ret 0
+        }
+
+        let assembly_temp: Driver.TempResult = Driver.temp_file(output, ".s")
+        if !assembly_temp.error.is_empty() {
+            Driver.remove(il)
+            IO.eprintln(assembly_temp.error)
+            memory.free(assembly_temp.error.data)
+            ret 1
+        }
+        let assembly: Str = assembly_temp.path
+        let failure: Str = Driver.link(output, il, assembly)
         Driver.remove(il)
+        Driver.remove(assembly)
         if !failure.is_empty() {
             IO.eprintln(failure)
             ret 1
         }
-        ret 0
+        0
     }
-
-    let assembly_temp: Driver.TempResult = Driver.temp_file(output, ".s")
-    if !assembly_temp.error.is_empty() {
-        Driver.remove(il)
-        IO.eprintln(assembly_temp.error)
-        memory.free(assembly_temp.error.data)
-        ret 1
-    }
-    let assembly: Str = assembly_temp.path
-    let failure: Str = Driver.link(output, il, assembly)
-    Driver.remove(il)
-    Driver.remove(assembly)
-    if !failure.is_empty() {
-        IO.eprintln(failure)
-        ret 1
-    }
-    0
 }
+
+fn main(args: Arr(Str)): int { Cli.run(args) }

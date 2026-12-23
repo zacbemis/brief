@@ -20,7 +20,7 @@ fn dotted_calls_pipe_the_receiver_like_stage_zero() {
     for input in [
         r#"
 mod Counter(T: Any) {
-    pub type Counter[pub value: T]
+    pub type Counter[value: T]
     pub fn make(value: T): Counter { Counter[value] }
     pub fn count(value: Counter): T { value.value }
     pub fn add(ref value: Counter, amount: T) { value.value += amount }
@@ -78,7 +78,7 @@ fn main(): int { ({ ret 42 }).not_found(missing) }
 "#,
         r#"
 mod Cell {
-    pub type Cell[pub const ref slot: int]
+    pub type Cell[const ref slot: int]
     pub fn get(ref c: Cell): ref int { c.slot }
     pub fn make(ref n: int): Cell { Cell[n] }
 }
@@ -127,7 +127,7 @@ fn main(): int {
             "cannot create reference to `const` field",
         ),
         (
-            "mod R { pub type R[pub int]\nfn read(r: R): int { r.0 } }\nfn main(): int { R[1].read() }",
+            "mod R { pub type R[int]\nfn read(r: R): int { r.0 } }\nfn main(): int { R[1].read() }",
             "private item `read`",
         ),
         (

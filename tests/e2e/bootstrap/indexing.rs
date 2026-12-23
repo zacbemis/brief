@@ -17,11 +17,11 @@ fn index_contract_reads_and_places_match_stage_zero() {
 
     let fixture = r#"
 mod Record: @Index(ulng, int) {
-    pub type Record[pub int, pub value: int]
+    pub type Record[int, value: int]
     pub fn @index(r: Record, key: ulng): int { r.value + @convert(int, key) }
 }
 mod Narrow: @Index(byt, int) {
-    pub type Narrow[pub value: int]
+    pub type Narrow[value: int]
     pub fn @index(n: Narrow, key: byt): int { n.value + @convert(int, key) }
 }
 fn make(): Record { Record[1, 40] }
@@ -52,7 +52,7 @@ use std.Arr
 use std.Vec
 use std.Map
 mod Key: @Eq & @Hash {
-    pub type Key[pub n: int]
+    pub type Key[n: int]
     pub fn @eq(a: Key, b: Key): bln { a.n == b.n }
     pub fn @hash(a: Key): ulng { @convert(ulng, a.n) }
 }
@@ -104,11 +104,11 @@ fn main(): int {
 
     let fixture = r#"
 mod Value: @Index(byt, int) {
-    pub type Value[pub stored: int]
+    pub type Value[stored: int]
     pub fn @index(v: Value, index: byt): int { v.stored }
 }
 mod Slot: @Index(ulng, int) {
-    pub type Slot[pub stored: int]
+    pub type Slot[stored: int]
     pub fn @index(ref s: Slot, index: ulng): ref int { s.stored }
 }
 "#;

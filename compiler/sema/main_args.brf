@@ -2,7 +2,7 @@ use std.Vec
 use Syntax.Ast
 
 mod Sema {
-    pub type MainArgsSpec [pub str_ty: chr, pub arr_ty: chr, pub str_from: ulng, pub arr_from: ulng]
+    pub type MainArgsSpec [str_ty: chr, arr_ty: chr, str_from: ulng, arr_from: ulng]
     type MainArgsResult [spec: MainArgsSpec, error: Diag.Error]
 
     fn no_main_args(): MainArgsSpec { MainArgsSpec['\0', '\0', 0, 0] }

@@ -14,7 +14,7 @@ type Aligned[a: byt, b: sht, c: lng, d: byt]
 type Empty[]
 type WrapUnit[u: []]
 type HasUnit[a: int, u: [], b: int]
-mod Str { pub type Str [ pub ref data: byt, pub length: ulng ] }
+mod Str { pub type Str [ ref data: byt, length: ulng ] }
 type WithStr[flag: bln, name: Str, count: int]
 
 fn main(): int {
@@ -270,8 +270,8 @@ type Node [
 
 mod Wrap {
     pub type t [
-        pub int
-        pub Pair
+        int
+        Pair
     ]
 
     pub fn make(a: int, b: int): t {
@@ -449,7 +449,7 @@ type Node [
 
 mod Box(T: Any) {
     pub type Box [
-        pub const value: T
+        const value: T
     ]
 
     pub fn new(v: T): Box { Box[v] }
@@ -599,12 +599,12 @@ fn main(): int {
         ),
         (
             "ref_method_receiver_on_const_field",
-            "mod Counter { pub type Counter [ pub n: int ]\n pub fn inc(ref self: Counter) { self.n += 1 } }\ntype Outer [ const c: Counter ]\nfn main(): int { let o: Outer = Outer[Counter[0]]\n o.c.inc()\n 0 }",
+            "mod Counter { pub type Counter [ n: int ]\n pub fn inc(ref self: Counter) { self.n += 1 } }\ntype Outer [ const c: Counter ]\nfn main(): int { let o: Outer = Outer[Counter[0]]\n o.c.inc()\n 0 }",
             "cannot create reference to `const` field `c` of `Outer`",
         ),
         (
             "ref_index_receiver_on_const_field",
-            "mod Bag: @Index(int, int) { pub type Bag [ pub v: int ]\n pub fn @index(ref self: Bag, i: int): ref int { self.v } }\ntype Outer [ const bag: Bag ]\nfn main(): int { let o: Outer = Outer[Bag[5]]\n o.bag.(0) = 9\n 0 }",
+            "mod Bag: @Index(int, int) { pub type Bag [ v: int ]\n pub fn @index(ref self: Bag, i: int): ref int { self.v } }\ntype Outer [ const bag: Bag ]\nfn main(): int { let o: Outer = Outer[Bag[5]]\n o.bag.(0) = 9\n 0 }",
             "cannot create reference to `const` field `bag` of `Outer`",
         ),
         (
@@ -619,7 +619,7 @@ fn main(): int {
         ),
         (
             "assign_const_field_in_param_module",
-            "mod Box(T: Any) { pub type Box [ pub const value: T ] }\nfn main(): int { let b: Box(int) = Box(int)[1]\n b.value = 2\n 0 }",
+            "mod Box(T: Any) { pub type Box [ const value: T ] }\nfn main(): int { let b: Box(int) = Box(int)[1]\n b.value = 2\n 0 }",
             "cannot modify `const` field `value` of `Box(int)`",
         ),
         (

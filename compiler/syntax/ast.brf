@@ -71,25 +71,25 @@ mod Syntax {
         // preserves evaluation and ABI order across all runtime groups.
         // Layout queries bracket their operand with an unevaluated marker and
         // the builtin node. The marker points forward to that builtin.
-        pub type Node [pub span: Diag.Span, pub kind: chr, pub op: chr, pub left: ulng, pub right: ulng]
-        pub type TypeName [pub span: Diag.Span, pub unit: bln, pub reference: bln]
-        pub type Field [pub name: Diag.Span, pub ty: TypeName, pub is_const: bln, pub is_private: bln]
-        pub type Record [pub name: Diag.Span, pub fields: Vec(Field), pub scope: ulng, pub is_private: bln]
-        pub type Param [pub name: Diag.Span, pub ty: TypeName]
-        pub type ParamGroup [pub count: ulng, pub is_type: bln]
+        pub type Node [span: Diag.Span, kind: chr, op: chr, left: ulng, right: ulng]
+        pub type TypeName [span: Diag.Span, unit: bln, reference: bln]
+        pub type Field [name: Diag.Span, ty: TypeName, is_const: bln]
+        pub type Record [name: Diag.Span, fields: Vec(Field), scope: ulng, is_private: bln]
+        pub type Param [name: Diag.Span, ty: TypeName]
+        pub type ParamGroup [count: ulng, is_type: bln]
         // An extern declaration shares the signature grammar but has no body.
-        pub type Function [pub name: Diag.Span, pub return_ty: TypeName, pub params: Vec(Param), pub type_params: Vec(Diag.Span),
-            pub groups: Vec(ParamGroup), pub nodes: Vec(Node), pub body: ulng, pub scope: ulng, pub is_private: bln, pub is_contract: bln]
+        pub type Function [name: Diag.Span, return_ty: TypeName, params: Vec(Param), type_params: Vec(Diag.Span),
+            groups: Vec(ParamGroup), nodes: Vec(Node), body: ulng, scope: ulng, is_private: bln, is_contract: bln]
         // Roots are per file. Non-root entries are module fragments, which
         // semantic analysis merges by path before resolving declarations.
         // A list begins with its elements in source order, linked through
         // list_arg markers. The final node carries the count and last marker.
-        pub type Contract [pub name: Diag.Span, pub args: Vec(TypeName)]
-        pub type ModuleParam [pub name: Diag.Span, pub bounds: Vec(Contract)]
-        pub type Module [pub name: Diag.Span, pub parent: ulng, pub file: ulng, pub is_private: bln, pub params: Vec(ModuleParam), pub contracts: Vec(Contract)]
-        pub type Import [pub name: Diag.Span, pub path: Diag.Span, pub scope: ulng, pub is_alias: bln, pub is_private: bln]
-        pub type Program [pub functions: Vec(Function), pub records: Vec(Record), pub annotations: Vec(TypeName),
-            pub modules: Vec(Module), pub imports: Vec(Import)]
+        pub type Contract [name: Diag.Span, args: Vec(TypeName)]
+        pub type ModuleParam [name: Diag.Span, bounds: Vec(Contract)]
+        pub type Module [name: Diag.Span, parent: ulng, file: ulng, is_private: bln, params: Vec(ModuleParam), contracts: Vec(Contract)]
+        pub type Import [name: Diag.Span, path: Diag.Span, scope: ulng, is_alias: bln, is_private: bln]
+        pub type Program [functions: Vec(Function), records: Vec(Record), annotations: Vec(TypeName),
+            modules: Vec(Module), imports: Vec(Import)]
 
         pub fn free(ref program: Program) {
             for i: ulng in 0..program.functions.len() {

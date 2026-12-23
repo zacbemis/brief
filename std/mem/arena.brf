@@ -3,13 +3,13 @@ mod std {
         // Chunks are singly linked from newest to oldest. Each header sits at the
         // start of its own allocation, and offsets are measured from that base.
         type chunk [
-            pub ref prev: chunk
-            pub size: ulng
-            pub align: ulng
+            ref prev: chunk
+            size: ulng
+            align: ulng
         ]
 
         // `used` is the next free offset in `head`; it is meaningless while `head` is null.
-        pub type Arena [
+        type Arena [
             ref head: chunk
             used: ulng
         ]

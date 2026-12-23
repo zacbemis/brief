@@ -59,7 +59,7 @@ mod Syntax {
                     let name: Lexer.Token = cursor.lookahead
                     if !cursor.lexer.is_ident(name) {
                         cursor.error = Diag.error(name.span.start, if cursor.lexer.matches(name, "pub") {
-                            "`pub` is only allowed on module items and type fields"
+                            "`pub` is only allowed on module items"
                         } else { "expected parameter name" })
                         break
                     }

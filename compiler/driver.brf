@@ -12,7 +12,7 @@ mod Driver {
     extern fn mkstemps(ref template: byt, suffixlen: int): int
     extern fn close(fd: int): int
 
-    pub type TempResult [pub path: Str, pub error: Str]
+    pub type TempResult [path: Str, error: Str]
 
     // Create an empty unique temp file in `output`'s directory atomically.
     // A short fixed prefix avoids exceeding filename limits on long outputs,

@@ -7,7 +7,7 @@ use Syntax.Lexer
 
 mod Sema {
     mod SpecializationKey: @Eq & @Hash {
-        pub type SpecializationKey [pub decl: ulng, pub args: Arr(chr)]
+        pub type SpecializationKey [decl: ulng, args: Arr(chr)]
 
         pub fn @eq(a: SpecializationKey, b: SpecializationKey): bln {
             if a.decl != b.decl || a.args.len() != b.args.len() { ret false }

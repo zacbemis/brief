@@ -43,7 +43,7 @@ fn compound_assignments_and_contract_intersections() {
         "bitwise_contracts",
         r#"
 mod Mask: @Eq & @Hash {
-    pub type Mask [pub bits: int]
+    pub type Mask [bits: int]
     pub fn @eq(self: Mask, other: Mask): bln { self.bits == other.bits }
     pub fn @hash(self: Mask): ulng { @hash(self.bits) }
 }

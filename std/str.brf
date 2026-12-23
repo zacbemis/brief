@@ -3,8 +3,8 @@ mod std {
         // A borrowed UTF-8 view. The backing bytes must remain alive and unchanged.
         // Empty views always have a null data address.
         pub type Str [
-            pub ref data: byt
-            pub length: ulng
+            ref data: byt
+            length: ulng
         ]
 
         pub fn empty(): Str {

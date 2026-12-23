@@ -30,7 +30,7 @@ mod Balance {
 
 mod BalanceCollection(B: Balance) {
     pub type BalanceCollection[
-        pub values: Vec(B)
+        values: Vec(B)
     ]
 
     pub fn new() -> BalanceCollection[
@@ -49,12 +49,12 @@ mod BalanceCollection(B: Balance) {
 
 mod Account: Balance {
     pub type Account[
-        pub const id: int
-        pub owner: str
-        pub kind: Kind
-        pub balance: lng = 0
-        pub frozen: bln = false
-        pub history: History = #none
+        const id: int
+        owner: str
+        kind: Kind
+        balance: lng = 0
+        frozen: bln = false
+        history: History = #none
     ]
 
     pub fn new(id: int, owner: str, kind: Kind) -> Account[

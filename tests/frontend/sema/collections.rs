@@ -5,7 +5,7 @@ fn uses_the_owning_modules_constructor_and_methods() {
     compile(
         r#"
 mod Custom: @Sequence(int) {
-    pub type Custom [ pub ref data: int, pub count: ulng ]
+    pub type Custom [ ref data: int, count: ulng ]
     pub fn @sequence(ref data: int, count: ulng): Custom { Custom[data, count] }
     pub fn make(): Custom { Custom[null, 0] }
     pub fn count(value: Custom): ulng { value.count }
@@ -37,7 +37,7 @@ fn main(): int {
 fn rejects_invalid_lists_and_receivers() {
     let collection = r#"
 mod Bag: @Sequence(int) {
-    pub type Bag [ pub ref data: int ]
+    pub type Bag [ ref data: int ]
     pub fn from(ref data: int, length: ulng): Bag { Bag[data] }
     pub fn @sequence(ref data: int, length: ulng): Bag { from(data, length) }
     pub fn at(ref bag: Bag, index: ulng): ref int { bag.data.adr + index }
@@ -100,7 +100,7 @@ fn make(): Bag { [] }
         "fn @sequence(ref data: int): Bag { Bag[data] }",
     ] {
         let error = check_err(&format!(
-            "mod Bag: @Sequence(int) {{ pub type Bag [ pub x: int ]\n pub {signature} }}\nfn main(): int {{ 0 }}"
+            "mod Bag: @Sequence(int) {{ pub type Bag [ x: int ]\n pub {signature} }}\nfn main(): int {{ 0 }}"
         ));
         assert!(
             error.contains("module `Bag` contract `@Sequence` requires `pub fn @sequence("),

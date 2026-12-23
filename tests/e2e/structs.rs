@@ -348,8 +348,8 @@ type Node [
 
 mod TupleMod {
     pub type t [
-        pub int
-        pub Pair
+        int
+        Pair
     ]
 
     pub fn make(a: int, b: int, c: int): t {
@@ -523,9 +523,9 @@ use std.Vec
 
 mod Account {
     pub type Account [
-        pub const id: int
-        pub const owner: Str
-        pub balance: lng
+        const id: int
+        const owner: Str
+        balance: lng
     ]
 
     pub fn new(id: int, owner: Str, balance: lng): Account {
@@ -549,7 +549,7 @@ type Node [
 
 mod Box(T: Any) {
     pub type Box [
-        pub const value: T
+        const value: T
     ]
 
     pub fn new(v: T): Box { Box[v] }

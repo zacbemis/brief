@@ -7,18 +7,18 @@ use std.memory
 mod Ir {
     // Constants store bits, including IEEE float bits, in the operand's QBE class.
     // A string operand identifies static bytes instead of a numeric constant.
-    pub type Value [pub is_temp: bln, pub index: ulng, pub constant: ulng, pub string: ulng]
+    pub type Value [is_temp: bln, index: ulng, constant: ulng, string: ulng]
     // Ordered labeled blocks. For arithmetic and comparisons ty is the operand
     // type; for memory instructions it describes the slot's storage type.
     // Record values are addresses of value copies; blits carry byte size in
     // target. Scalar conversions encode the source type in target instead.
     // An op of '\0' marks an instruction removed by a lowering pass.
-    pub type Inst [pub op: chr, pub ty: chr, pub left: Value, pub right: Value, pub target: ulng, pub otherwise: ulng]
-    pub type Argument [pub ty: chr, pub value: Value]
-    pub type Call [pub callee: ulng, pub first: ulng, pub count: ulng]
-    pub type Function [pub instructions: Vec(Inst), pub locals: Vec(chr), pub calls: Vec(Call), pub arguments: Vec(Argument),
-        pub param_count: ulng, pub return_ty: chr, pub extern_name: Str]
-    pub type Program [pub functions: Vec(Function), pub main: ulng, pub types: Types.Table, pub strings: Vec(Str), pub main_args: Sema.MainArgsSpec]
+    pub type Inst [op: chr, ty: chr, left: Value, right: Value, target: ulng, otherwise: ulng]
+    pub type Argument [ty: chr, value: Value]
+    pub type Call [callee: ulng, first: ulng, count: ulng]
+    pub type Function [instructions: Vec(Inst), locals: Vec(chr), calls: Vec(Call), arguments: Vec(Argument),
+        param_count: ulng, return_ty: chr, extern_name: Str]
+    pub type Program [functions: Vec(Function), main: ulng, types: Types.Table, strings: Vec(Str), main_args: Sema.MainArgsSpec]
 
     type LogicalFrame [entered: bln, slot: ulng, join: ulng]
     type Lowerer [

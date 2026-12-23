@@ -17,8 +17,8 @@ type Aligned8 [ a: byt, b: lng ]
 
 mod Geo {
     pub type Point [
-        pub x: int
-        pub y: int
+        x: int
+        y: int
     ]
 }
 

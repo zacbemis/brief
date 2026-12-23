@@ -26,7 +26,7 @@ fn validates_contract_names_arity_and_required_type() {
             "duplicate contract `@Eq` on module `M`",
         ),
         (
-            "mod M: @Eq { pub type t [pub x: int] }",
+            "mod M: @Eq { pub type t [x: int] }",
             "module `M` declaring contract `@Eq` must define `type M`",
         ),
         (
@@ -47,7 +47,7 @@ fn validates_contract_names_arity_and_required_type() {
             "module `M` declaring contract `@Ord` must define `type M`",
         ),
         (
-            "mod M: @Sequence([]) { pub type M[pub x: int] }",
+            "mod M: @Sequence([]) { pub type M[x: int] }",
             "cannot use zero-sized element type `[]`",
         ),
         (
@@ -55,27 +55,27 @@ fn validates_contract_names_arity_and_required_type() {
             "contract function `@eq` must be defined inside a module",
         ),
         (
-            "mod M: @Eq { pub type M[pub x: int]\n pub fn @bogus() {} }",
+            "mod M: @Eq { pub type M[x: int]\n pub fn @bogus() {} }",
             "unknown contract function `@bogus`",
         ),
         (
-            "mod M(T: Any): @Eq { pub type M[pub x: T]\n pub fn @bogus() {} }",
+            "mod M(T: Any): @Eq { pub type M[x: T]\n pub fn @bogus() {} }",
             "unknown contract function `@bogus`",
         ),
         (
-            "mod M: @Eq { pub type M[pub x: int]\n pub fn @eq(a: M, b: M): bln { true }\n pub fn @eq(a: M, b: M): bln { false } }",
+            "mod M: @Eq { pub type M[x: int]\n pub fn @eq(a: M, b: M): bln { true }\n pub fn @eq(a: M, b: M): bln { false } }",
             "duplicate contract function `@eq` in module `M`",
         ),
         (
-            "mod M(T: Any): @Eq { pub type M[pub x: T]\n pub fn @eq(a: M, b: M): bln { true }\n pub fn @eq(a: M, b: M): bln { false } }",
+            "mod M(T: Any): @Eq { pub type M[x: T]\n pub fn @eq(a: M, b: M): bln { true }\n pub fn @eq(a: M, b: M): bln { false } }",
             "duplicate contract function `@eq` in module `M`",
         ),
         (
-            "mod M { pub type M[pub x: int]\n pub fn @eq(a: M, b: M): bln { true } }",
+            "mod M { pub type M[x: int]\n pub fn @eq(a: M, b: M): bln { true } }",
             "contract function `@eq` requires module `M` to declare `@Eq`",
         ),
         (
-            "mod M(T: Any) { pub type M[pub x: T]\n pub fn @ord(a: M, b: M): int { 0 } }",
+            "mod M(T: Any) { pub type M[x: T]\n pub fn @ord(a: M, b: M): int { 0 } }",
             "contract function `@ord` requires module `M` to declare `@Ord`",
         ),
     ] {
@@ -137,7 +137,7 @@ fn validates_required_signatures_even_without_operator_use() {
         }
     }
 
-    let template = "mod M(T: Any): @Index(ulng, T) { pub type M[pub x: int] }";
+    let template = "mod M(T: Any): @Index(ulng, T) { pub type M[x: int] }";
     compile(&format!("{template}\nfn main(): int {{ 0 }}")).unwrap();
     for main in [
         "fn main(): int { let m: M(int) = M(int)[0]\n 0 }",
@@ -157,11 +157,11 @@ fn resolves_merged_contracts_in_the_declaration_files_scope() {
     let mut files = SourceMap::new();
     files.add_file(
         "a.brf",
-        "use Keys.K\nmod M: @Index(K, int) {}\nmod Keys { pub mod K { pub type K[pub n: int] } }",
+        "use Keys.K\nmod M: @Index(K, int) {}\nmod Keys { pub mod K { pub type K[n: int] } }",
     );
     files.add_file(
         "b.brf",
-        "mod M {\n pub type M[pub x: int]\n pub fn @index(self: M, key: Keys.K): int { key.n + self.x }\n}\n\
+        "mod M {\n pub type M[x: int]\n pub fn @index(self: M, key: Keys.K): int { key.n + self.x }\n}\n\
          fn main(): int { let m: M = M[1]\n m.(Keys.K[41]) }",
     );
     check_sources(&files).unwrap();
@@ -179,7 +179,7 @@ fn contract_functions_do_not_collide_with_ordinary_names_or_type_params() {
     compile(
         r#"
 mod M(T: Any): @Sequence(T) & @Index(ulng, T) & @Eq & @Ord {
-    pub type M[pub x: T]
+    pub type M[x: T]
     pub fn sequence(): int { 1 }
     pub fn index(): int { 2 }
     pub fn eq(): int { 3 }
@@ -191,7 +191,7 @@ mod M(T: Any): @Sequence(T) & @Index(ulng, T) & @Eq & @Ord {
 }
 
 mod ParamName(index: Any): @Index(ulng, index) {
-    pub type ParamName[pub x: index]
+    pub type ParamName[x: index]
     pub fn @index(self: ParamName, key: ulng): index { self.x }
 }
 
@@ -213,7 +213,7 @@ fn main(): int {
 fn function_names_alone_do_not_enable_contract_syntax() {
     let module = r#"
 mod M {
-    pub type M[pub x: int]
+    pub type M[x: int]
     pub fn sequence(ref data: int, len: ulng): M { M[42] }
     pub fn str_literal(ref data: byt, len: ulng): M { M[42] }
     pub fn eq(self: M, other: M): bln { true }
@@ -247,8 +247,8 @@ mod M {
 fn index_checks_access_mode_receiver_and_key() {
     let library = format!(
         "{STR}\n\
-         mod Arr: @Index(ulng, int) {{ pub type Arr[pub ref data: int]\n pub fn @index(ref self: Arr, key: ulng): ref int {{ self.data.adr + key }} }}\n\
-         mod Map: @Index(std.Str, int) {{ pub type Map[pub x: int]\n pub fn @index(self: Map, key: std.Str): int {{ self.x }} }}\n\
+         mod Arr: @Index(ulng, int) {{ pub type Arr[ref data: int]\n pub fn @index(ref self: Arr, key: ulng): ref int {{ self.data.adr + key }} }}\n\
+         mod Map: @Index(std.Str, int) {{ pub type Map[x: int]\n pub fn @index(self: Map, key: std.Str): int {{ self.x }} }}\n\
          fn make(): Arr {{ Arr[null] }}"
     );
     let vars = r#"
@@ -282,7 +282,7 @@ fn index_checks_access_mode_receiver_and_key() {
 fn comparisons_infer_literals_on_either_side() {
     let extra = r#"
 mod Bag: @Sequence(int) & @Eq & @Ord {
-    pub type Bag[pub len: ulng]
+    pub type Bag[len: ulng]
     pub fn @sequence(ref data: int, length: ulng): Bag { Bag[length] }
     pub fn @eq(self: Bag, other: Bag): bln { self.len == other.len }
     pub fn @ord(self: Bag, other: Bag): int { @convert(int, self.len) - @convert(int, other.len) }
@@ -315,7 +315,7 @@ fn main(): int {
 #[test]
 fn hash_contract_requires_eq_and_feeds_the_hash_builtin() {
     let err = check_err(
-        "mod M: @Hash { pub type M [pub v: int]\n pub fn @hash(self: M): ulng { 0 } }\nfn main(): int { 0 }",
+        "mod M: @Hash { pub type M [v: int]\n pub fn @hash(self: M): ulng { 0 } }\nfn main(): int { 0 }",
     );
     assert!(
         err.contains("module `M` contract `@Hash` requires `@Eq` as well"),
@@ -325,7 +325,7 @@ fn hash_contract_requires_eq_and_feeds_the_hash_builtin() {
     compile(
         "
 mod Point: @Eq & @Hash {
-    pub type Point [pub x: int, pub y: int]
+    pub type Point [x: int, y: int]
     pub fn @eq(self: Point, other: Point): bln { self.x == other.x && self.y == other.y }
     pub fn @hash(self: Point): ulng { @hash(self.x) * 31 + @hash(self.y) }
 }
@@ -343,7 +343,7 @@ fn type_parameter_bounds_are_checked_at_instantiation() {
 mod Keyed(K: @Hash, V: Any) { pub fn id(key: K): K { key } }
 mod Sorted(T: @Ord & @Eq) { pub fn lt(a: T, b: T): bln { a < b } }
 mod Tagged: @Eq & @Hash {
-    pub type Tagged [pub tag: int]
+    pub type Tagged [tag: int]
     pub fn @eq(self: Tagged, other: Tagged): bln { self.tag == other.tag }
     pub fn @hash(self: Tagged): ulng { @hash(self.tag) }
 }

@@ -6,7 +6,7 @@ use std.memory
 
 mod Sema {
     mod Literals {
-        pub type Result [pub bits: ulng, pub error: Str]
+        pub type Result [bits: ulng, error: Str]
 
         pub fn integer(source: Arr(byt), span: Diag.Span, ty: chr, negative: bln): Result {
             let limit: ulng = Types.int_limit(ty, negative)

@@ -9,9 +9,9 @@ use std.memory as mem
 
 mod Vec(T: Any) {
     pub type Vec [
-        pub ref data: T
-        pub len: ulng
-        pub capacity: ulng
+        ref data: T
+        len: ulng
+        capacity: ulng
     ]
 
     pub fn new(): Vec {
@@ -51,8 +51,8 @@ mod Vec(T: Any) {
 
 mod Point {
     pub type Point [
-        pub x: int
-        pub y: int
+        x: int
+        y: int
     ]
 }
 
@@ -117,8 +117,8 @@ fn multi_param_nested_and_recursive_parameterized_modules() {
     let source = r#"
 mod Pair(A: Any, B: Any) {
     pub type Pair [
-        pub first: A
-        pub second: B
+        first: A
+        second: B
     ]
 
     pub fn make(a: A, b: B): Pair {
@@ -129,8 +129,8 @@ mod Pair(A: Any, B: Any) {
 mod Outer(T: Any) {
     pub mod Inner(U: Any) {
         pub type Inner [
-            pub left: T
-            pub right: U
+            left: T
+            right: U
         ]
 
         pub fn build(a: T, b: U): Inner {
@@ -145,8 +145,8 @@ mod Outer(T: Any) {
 
 mod Node(T: Any) {
     pub type Node [
-        pub value: T
-        pub ref next: Node(T)
+        value: T
+        ref next: Node(T)
     ]
 
     pub fn sum_list(ref head: Node): int {
@@ -217,7 +217,7 @@ use LibSecret as S
 mod Containers {
     pub mod Box(T: Any) {
         pub type Box [
-            pub value: T
+            value: T
         ]
 
         pub fn wrap(v: T): Box {

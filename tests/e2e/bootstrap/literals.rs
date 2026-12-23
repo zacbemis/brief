@@ -60,12 +60,12 @@ fn main(): int {
         r#"
 use std.Arr
 mod Buf: @Sequence(int) & @Index(ulng, int) {
-    pub type Buf[pub ref data: int, pub len: ulng]
+    pub type Buf[ref data: int, len: ulng]
     pub fn @sequence(ref data: int, length: ulng): Buf { Buf[data, length] }
     pub fn @index(self: Buf, i: ulng): ref int { self.data.adr + i }
 }
 mod Rows: @Sequence(Buf) & @Index(ulng, Buf) {
-    pub type Rows[pub ref data: Buf, pub len: ulng]
+    pub type Rows[ref data: Buf, len: ulng]
     pub fn @sequence(ref data: Buf, length: ulng): Rows { Rows[data, length] }
     pub fn @index(self: Rows, i: ulng): ref Buf { self.data.adr + i }
 }

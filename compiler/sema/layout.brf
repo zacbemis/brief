@@ -33,12 +33,7 @@ mod Sema {
         }
         let item: Item = if lookup.item.kind == 'm' { declarations.resolver.modules.(lookup.item.id).associated } else { lookup.item }
         if item.kind == 'y' { ret TypeRef[@convert(chr, @convert(uint, item.id)), Diag.none()] }
-        if item.kind == 't' {
-            if item.is_private && !inside(declarations.resolver, context.module, item.owner) {
-                ret TypeRef['\0', Diag.named(name.span.start, "private type", text, " is not accessible here")]
-            }
-            ret TypeRef[Types.record_id(item.id), Diag.none()]
-        }
+        if item.kind == 't' { ret TypeRef[Types.record_id(item.id), Diag.none()] }
         let message: Str = if lookup.item.kind == '\0' { "unknown type" } else { "not a type:" }
         TypeRef['\0', Diag.named(name.span.start, message, text, "")]
     }
@@ -46,16 +41,16 @@ mod Sema {
     fn declare_record(ref declarations: Catalog, decl: Ast.Record, context: Context): Diag.Error {
         let id: ulng = declarations.records.len()
         if id >= 196608 { ret Diag.error(decl.name.start, "too many type declarations") }
-        let item: Item = Item['t', id, context.module, decl.is_private]
-        let error: Diag.Error = declare_item(declarations.resolver, decl.name, item)
-        if !error.message.is_empty() { ret error }
         let name: Str = spelling(declarations.resolver.source, decl.name)
         let module: Module = declarations.resolver.modules.(context.module)
         let associated: bln = context.module != 0 && name == module.name
+        let item: Item = Item['t', id, context.module, !associated && decl.is_private]
+        let error: Diag.Error = declare_item(declarations.resolver, decl.name, item)
+        if !error.message.is_empty() { ret error }
         if associated { declarations.resolver.modules.(context.module).associated = item }
         let full: Str = if context.module == 0 { name } else { join_name(module.qualified, if associated { "" } else { name }) }
         declarations.records.add(RecordEntry[decl, context])
-        declarations.types.add_record(full, context.module)
+        declarations.types.add_record(full, context.module, decl.is_private)
         Diag.none()
     }
 
@@ -105,7 +100,7 @@ mod Sema {
                 break
             }
             let ty: chr = if field.ty.reference { Types.reference(resolved.ty) } else { resolved.ty }
-            declarations.types.records.(index).fields.add(Types.Field[name, ty, 0, field.is_const, field.is_private])
+            declarations.types.records.(index).fields.add(Types.Field[name, ty, 0, field.is_const])
         }
         seen.free()
         error

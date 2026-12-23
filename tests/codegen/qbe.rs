@@ -379,13 +379,13 @@ fn emits_module_mangled_symbols_and_raw_extern_symbols() {
         "\
 mod A {
     pub type t [
-        pub d: Dep.t
+        d: Dep.t
     ]
     pub type Empty []
 
     pub mod B {
         pub type t [
-            pub v: int
+            v: int
         ]
         pub fn c(): int { 1 }
     }
@@ -395,14 +395,14 @@ mod A {
 
 mod A_B {
     pub type t [
-        pub v: int
+        v: int
     ]
     pub fn c(): int { 3 }
 }
 
 mod Dep {
     pub type t [
-        pub x: int
+        x: int
     ]
 }
 
@@ -669,15 +669,15 @@ fn emits_valid_injective_qbe_symbols_for_parameterized_modules() {
         r#"
 mod Point {
     pub type t [
-        pub x: int
-        pub y: int
+        x: int
+        y: int
     ]
 }
 
 mod Vec(T: Any) {
     pub type t [
-        pub ref data: T
-        pub len: ulng
+        ref data: T
+        len: ulng
     ]
 
     pub fn empty(): t {
@@ -687,8 +687,8 @@ mod Vec(T: Any) {
 
 mod Pair(A: Any, B: Any) {
     pub type t [
-        pub first: A
-        pub second: B
+        first: A
+        second: B
     ]
 
     pub fn make(a: A, b: B): t {

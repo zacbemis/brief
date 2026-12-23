@@ -513,7 +513,7 @@ use std.Vec
 use std.Str
 
 mod Geo {
-    pub type Geo [ pub x: int, pub y: int ]
+    pub type Geo [ x: int, y: int ]
     pub fn new(x: int, y: int): Geo { Geo[x, y] }
     pub fn sum(p: Geo): int { p.x + p.y }
     pub fn scale(ref p: Geo, factor: int) {

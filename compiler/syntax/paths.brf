@@ -4,7 +4,7 @@ mod Syntax {
     pub mod Lexer {
         // All users keep the source spelling. This scanner detects the end of
         // a type path without mistaking a runtime argument group for a path.
-        pub type TypeScan [pub end: ulng, pub last: Diag.Span, pub next: Token, pub error: Str]
+        pub type TypeScan [end: ulng, last: Diag.Span, next: Token, error: Str]
 
         fn within(self: Lexer, span: Diag.Span): Lexer {
             start(self.source.slice(0, span.end), span.start)

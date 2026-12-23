@@ -4,7 +4,7 @@ use super::{check_err, compile};
 fn generic_functions_share_specializations_and_erase_type_arguments() {
     let typed = compile(
         "
-mod Item { pub type Item [pub value: int] }
+mod Item { pub type Item [value: int] }
 mod Alias = Item
 fn identity(T: type)(value: T): T { value }
 fn unused(T: type)(value: T): T { value }
@@ -96,7 +96,7 @@ fn rejects_invalid_parameter_groups_before_instantiation() {
 fn rejects_unbounded_type_expansion_in_generic_recursion() {
     let error = check_err(
         "
-mod Wrapper(T: Any) { pub type Wrapper [pub value: T] }
+mod Wrapper(T: Any) { pub type Wrapper [value: T] }
 fn grow(T: type)(): int { grow(Wrapper(T))() }
 fn main(): int { grow(int)() }
 ",

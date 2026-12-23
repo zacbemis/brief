@@ -1,8 +1,8 @@
 mod std {
     pub mod Arr(T: Any): @Sequence(T) & @Index(ulng, T) {
         pub type Arr [
-            pub ref data: T
-            pub length: ulng
+            ref data: T
+            length: ulng
         ]
 
         pub fn empty(): Arr {

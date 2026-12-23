@@ -15,13 +15,13 @@ fn top_val(): int { 100 }
 
 mod Point {
     pub type t [
-        pub x: int
-        pub y: int
+        x: int
+        y: int
     ]
 
     pub type Pair [
-        pub a: t
-        pub b: Size.t
+        a: t
+        b: Size.t
     ]
 
     pub fn new(x: int, y: int): t {
@@ -39,8 +39,8 @@ mod Point {
 
 mod Size {
     pub type t [
-        pub w: int
-        pub h: int
+        w: int
+        h: int
     ]
 
     pub fn new(w: int, h: int): t {
@@ -54,7 +54,7 @@ mod Size {
 
 mod Outer {
     pub type Box [
-        pub v: int
+        v: int
     ]
 
     pub fn helper(): int { 10 }
@@ -148,7 +148,7 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "mod_nested_mod_and_type",
-            "mod A { pub mod B {}\n pub type B [ pub x: int ] }\nfn main(): int { 0 }",
+            "mod A { pub mod B {}\n pub type B [ x: int ] }\nfn main(): int { 0 }",
             "cannot define type with module name `B`",
         ),
         (
@@ -158,7 +158,7 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "mod_type_and_fn",
-            "mod A { pub type t [ pub x: int ]\n pub fn t(): int { 0 } }\nfn main(): int { 0 }",
+            "mod A { pub type t [ x: int ]\n pub fn t(): int { 0 } }\nfn main(): int { 0 }",
             "cannot define function with type name `t`",
         ),
         (
@@ -168,12 +168,12 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "mod_dup_type",
-            "mod A { pub type t [ pub x: int ]\n pub type t [ pub y: int ] }\nfn main(): int { 0 }",
+            "mod A { pub type t [ x: int ]\n pub type t [ y: int ] }\nfn main(): int { 0 }",
             "duplicate type `t`",
         ),
         (
             "mod_prim_type_name",
-            "mod A { pub type byt [ pub x: int ] }\nfn main(): int { 0 }",
+            "mod A { pub type byt [ x: int ] }\nfn main(): int { 0 }",
             "cannot define type with primitive type name `byt`",
         ),
         (
@@ -209,7 +209,7 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "module_extern_record_by_value",
-            "mod M { pub type t [ pub x: int ]\n pub extern fn bad(p: t): int }\nfn main(): int { 0 }",
+            "mod M { pub type t [ x: int ]\n pub extern fn bad(p: t): int }\nfn main(): int { 0 }",
             "record type `M.t` cannot be passed by value in `extern` function signatures; use `ref M.t` instead",
         ),
         // Sibling modules are NOT searched implicitly; enclosing items do NOT leak through child paths.
@@ -220,7 +220,7 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "sibling_type_not_visible_unqualified",
-            "mod A { pub type t [ pub x: int ] }\nmod B { pub fn g(p: t): int { 0 } }\nfn main(): int { 0 }",
+            "mod A { pub type t [ x: int ] }\nmod B { pub fn g(p: t): int { 0 } }\nfn main(): int { 0 }",
             "unknown type `t`",
         ),
         (
@@ -236,17 +236,17 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         // Nominal type distinctness & cross-module layout errors.
         (
             "distinct_t_types_across_modules",
-            "mod Point { pub type t [ pub x: int ] }\nmod Size { pub type t [ pub x: int ] }\nfn main(): int { let p: Point.t = Size.t[1]\n 0 }",
+            "mod Point { pub type t [ x: int ] }\nmod Size { pub type t [ x: int ] }\nfn main(): int { let p: Point.t = Size.t[1]\n 0 }",
             "expected `Point.t`, found `Size.t`",
         ),
         (
             "cross_module_recursive_value_cycle",
-            "mod A { pub type t [ pub b: B.t ] }\nmod B { pub type t [ pub a: A.t ] }\nfn main(): int { 0 }",
+            "mod A { pub type t [ b: B.t ] }\nmod B { pub type t [ a: A.t ] }\nfn main(): int { 0 }",
             "recursive type `A.t` has infinite size",
         ),
         (
             "cross_module_ref_zero_sized",
-            "mod A { pub type Empty [] }\nmod B { pub type Bad [ pub ref e: A.Empty ] }\nfn main(): int { 0 }",
+            "mod A { pub type Empty [] }\nmod B { pub type Bad [ ref e: A.Empty ] }\nfn main(): int { 0 }",
             "cannot create reference to zero-sized type `A.Empty`",
         ),
         // Invalid path / kind usages.
@@ -267,7 +267,7 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "ordinary_t_does_not_make_a_module_a_type",
-            "mod A { pub type t [pub x: int] }\nfn main(): int { let v: A = A.t[1]\n 0 }",
+            "mod A { pub type t [x: int] }\nfn main(): int { let v: A = A.t[1]\n 0 }",
             "`A` is a module, not a type",
         ),
         (
@@ -312,7 +312,7 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "call_qualified_type",
-            "mod Point { pub type t [ pub x: int ] }\nfn main(): int { Point.t(1)\n 0 }",
+            "mod Point { pub type t [ x: int ] }\nfn main(): int { Point.t(1)\n 0 }",
             "cannot call type `Point.t` as a function; use `Point.t[...]` to construct it",
         ),
         (
@@ -347,12 +347,12 @@ fn rejects_module_namespace_collisions_and_invalid_resolutions() {
         ),
         (
             "local_shadows_module_ctor",
-            "mod A { pub type t [ pub x: int ] }\nfn main(): int { let A: int = 1\n A.t[1]\n 0 }",
+            "mod A { pub type t [ x: int ] }\nfn main(): int { let A: int = 1\n A.t[1]\n 0 }",
             "`A` is a local variable, not a module",
         ),
         (
             "range_loop_var_qualified_non_int",
-            "mod Point { pub type t [ pub x: int ] }\nfn main(): int { for i: Point.t in 0..5 {}\n 0 }",
+            "mod Point { pub type t [ x: int ] }\nfn main(): int { for i: Point.t in 0..5 {}\n 0 }",
             "range loop variable must be an integer type, found `Point.t`",
         ),
     ] {
@@ -378,8 +378,8 @@ use a.b as rev_alias
 mod a {
     pub mod b {
         pub type Pair [
-            pub x: int
-            pub y: int
+            x: int
+            y: int
         ]
 
         pub fn sum(p: Pair): int {
@@ -388,7 +388,7 @@ mod a {
 
         pub mod NestedModule {
             pub type Tag [
-                pub v: int
+                v: int
             ]
 
             pub fn make(v: int): Tag {
@@ -467,12 +467,12 @@ fn rejects_invalid_use_declarations() {
         ),
         (
             "use_type_in_module",
-            "mod a { pub type T [ pub x: int ] }\nuse a.T\nfn main(): int { 0 }",
+            "mod a { pub type T [ x: int ] }\nuse a.T\nfn main(): int { 0 }",
             "cannot `use` type `a.T`; `use` only binds modules",
         ),
         (
             "use_type_with_alias",
-            "mod a { pub type T [ pub x: int ] }\nuse a.T as MyT\nfn main(): int { 0 }",
+            "mod a { pub type T [ x: int ] }\nuse a.T as MyT\nfn main(): int { 0 }",
             "cannot `use` type `a.T`; `use` only binds modules",
         ),
         (
@@ -507,7 +507,7 @@ fn rejects_invalid_use_declarations() {
         ),
         (
             "use_type_as_path_prefix",
-            "mod a { pub type T [ pub x: int ] }\nuse a.T.sub\nfn main(): int { 0 }",
+            "mod a { pub type T [ x: int ] }\nuse a.T.sub\nfn main(): int { 0 }",
             "`a.T` is a type, not a module",
         ),
         (
@@ -597,7 +597,7 @@ fn rejects_invalid_use_declarations() {
         ),
         (
             "use_alias_in_for_loop_non_int_type",
-            "mod a { pub mod b { pub type T [ pub x: int ] } }\nuse a.b as m\nfn main(): int { for i: m.T in 0..5 {}\n 0 }",
+            "mod a { pub mod b { pub type T [ x: int ] } }\nuse a.b as m\nfn main(): int { for i: m.T in 0..5 {}\n 0 }",
             "range loop variable must be an integer type, found `a.b.T`",
         ),
     ] {

@@ -83,11 +83,11 @@ pub struct StructField {
     pub ty: TypeId,
     pub offset: u32,
     pub is_const: bool,
-    pub is_private: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructType {
+    pub fields_private: bool,
     pub name: String,
     pub fields: Vec<StructField>,
     pub size: u32,
@@ -312,9 +312,10 @@ impl TypeTable {
         self.as_ref(id).unwrap_or(id)
     }
 
-    pub fn add_struct(&mut self, name: String) -> TypeId {
+    pub fn add_struct(&mut self, name: String, fields_private: bool) -> TypeId {
         let id = TypeId::new(self.types.len() as u32);
         self.types.push(Type::Struct(StructType {
+            fields_private,
             name,
             fields: Vec::new(),
             size: 0,

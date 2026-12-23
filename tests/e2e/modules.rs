@@ -1,4 +1,4 @@
-use crate::harness::compile_source_and_run;
+use crate::harness::{compile_source_and_run, compile_source_expect_err};
 
 #[test]
 fn modules_basic_nested_lookup_and_cross_module_recursion() {
@@ -14,8 +14,8 @@ fn level(): int { 1000 }
 
 mod Point {
     pub type t [
-        pub x: int
-        pub y: int
+        x: int
+        y: int
     ]
 
     pub fn new(x: int, y: int): t {
@@ -37,8 +37,8 @@ mod Point {
 
 mod Size {
     pub type t [
-        pub w: int
-        pub h: int
+        w: int
+        h: int
     ]
 
     pub fn new(w: int, h: int): t {
@@ -53,8 +53,8 @@ mod Size {
 // Forward declarations & mutual recursion across modules (functions and `ref` structs).
 mod Even {
     pub type Node [
-        pub v: int
-        pub ref next: Odd.Node
+        v: int
+        ref next: Odd.Node
     ]
 
     pub fn is_even(n: int): bln {
@@ -64,8 +64,8 @@ mod Even {
 
 mod Odd {
     pub type Node [
-        pub v: int
-        pub ref next: Even.Node
+        v: int
+        ref next: Even.Node
     ]
 
     pub fn is_odd(n: int): bln {
@@ -77,8 +77,8 @@ mod Odd {
 // 1. Local/param > 2. Current module > 3. Enclosing modules (inner -> outer) > 4. Top-level.
 mod Outer {
     pub type Tag [
-        pub v: int
-        pub extra: int
+        v: int
+        extra: int
     ]
 
     pub fn level(): int { 100 }
@@ -176,16 +176,16 @@ type A_B_t [ v: int ]
 fn A_B_c(): int { 1 }
 
 mod A_B {
-    pub type t [ pub v: int ]
+    pub type t [ v: int ]
     pub fn c(): int { 2 }
 }
 
 mod A {
-    pub type B_t [ pub v: int ]
+    pub type B_t [ v: int ]
     pub fn B_c(): int { 4 }
 
     pub mod B {
-        pub type t [ pub v: int ]
+        pub type t [ v: int ]
         pub fn c(): int { 8 }
     }
 }
@@ -222,8 +222,8 @@ mod BriefMath {
 
 mod Vec2 {
     pub type t [
-        pub x: int
-        pub y: int
+        x: int
+        y: int
     ]
 }
 
@@ -276,14 +276,14 @@ fn module_mangling_collision_resistance_and_nested_main() {
             "\
 // Verify length-prefixed mangling distinguishes underscore boundaries and nested `main`.
 mod a_b {
-    pub type c [ pub v: int ]
+    pub type c [ v: int ]
     pub fn c_fn(): int { 1 }
     pub fn main(): int { 10 }
 }
 
 mod a {
     pub mod b {
-        pub type c [ pub v: int ]
+        pub type c [ v: int ]
         pub fn c_fn(): int { 2 }
     }
 
@@ -332,23 +332,38 @@ fn private_state_is_encapsulated_behind_public_functions() {
             "private_encapsulation",
             "\
 mod Counter {
-    pub type t [count: int, step: int]
+    type Counter [count: int, step: int]
     mod Rules {
         pub fn clamp(value: int): int { if value > 100 { 100 } else { value } }
     }
 
-    pub fn new(step: int): t { t[0, step] }
-    pub fn tick(ref self: t) { self.count = Rules.clamp(self.count + self.step) }
-    pub fn get(self: t): int { self.count }
+    pub fn new(step: int): Counter { Counter[0, step] }
+    pub fn tick(ref self: Counter) { self.count = Rules.clamp(self.count + self.step) }
+    pub fn get(self: Counter): int { self.count }
 }
 
 fn main(): int {
-    let counter: Counter.t = Counter.new(30)
+    let counter: Counter = Counter.new(30)
     for 0..5 { counter.tick() }
     counter.get() - 100
 }
 ",
         ),
         0
+    );
+
+    let map_err = compile_source_expect_err(
+        "std_map_fields_opaque",
+        "use std.Map\nfn main(): int { let m: Map(int, int) = Map(int, int).new()\nm.values.len()\n0 }\n",
+    );
+    assert!(map_err.contains("is private"), "{map_err}");
+
+    let arena_err = compile_source_expect_err(
+        "std_arena_construct_opaque",
+        "use std.Arena\nfn main(): int { let a: Arena = Arena[null, 0]\n0 }\n",
+    );
+    assert!(
+        arena_err.contains("cannot construct `std.Arena` here because its fields are private"),
+        "{arena_err}"
     );
 }

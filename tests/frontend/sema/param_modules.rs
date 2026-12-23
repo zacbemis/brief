@@ -9,9 +9,9 @@ fn checks_valid_parameterized_modules_aliases_and_builtins() {
         r#"
 mod Vec(T: Any) {
     pub type Vec [
-        pub ref data: T
-        pub len: ulng
-        pub capacity: ulng
+        ref data: T
+        len: ulng
+        capacity: ulng
     ]
 
     pub fn empty(): Vec {
@@ -29,7 +29,7 @@ mod Vec(T: Any) {
 
 mod Box(T: Any) {
     pub type Box [
-        pub value: T
+        value: T
     ]
 
     pub fn wrap(v: T): Box {
@@ -39,19 +39,19 @@ mod Box(T: Any) {
 
 mod Node(T: Any) {
     pub type Node [
-        pub value: T
-        pub ref next: Node(T)
+        value: T
+        ref next: Node(T)
     ]
 }
 
 mod Geo {
     pub mod Point {
-        pub type Point [ pub x: int, pub y: int ]
+        pub type Point [ x: int, y: int ]
     }
 }
 mod Outer(T: Any) {
     pub mod Inner(U: Any) {
-        pub type Inner [ pub x: T, pub y: U ]
+        pub type Inner [ x: T, y: U ]
     }
 }
 
@@ -93,8 +93,8 @@ fn same_named_type_keeps_the_module_available_inside_its_body() {
     compile(
         r#"
 mod Box(T: Any) {
-    pub type Box [pub value: T]
-    pub type t [pub other: int]
+    pub type Box [value: T]
+    pub type t [other: int]
     pub mod IntBox = Box(int)
 
     pub fn make(x: T): Box { Box[x] }
@@ -119,17 +119,17 @@ fn rejects_parameterized_module_arity_and_type_arg_errors() {
     for (name, src, expected) in [
         (
             "too_many_type_args",
-            "mod Vec(T: Any) { pub type t [ pub x: T ] }\nfn main(): int { let v: Vec(int, byt).t = Vec(int).t[1]\n 0 }",
+            "mod Vec(T: Any) { pub type t [ x: T ] }\nfn main(): int { let v: Vec(int, byt).t = Vec(int).t[1]\n 0 }",
             "module `Vec` expects 1 type argument(s), got 2",
         ),
         (
             "too_few_type_args",
-            "mod Pair(A: Any, B: Any) { pub type t [ pub a: A, pub b: B ] }\nfn main(): int { let p: Pair(int).t = Pair(int, int).t[1, 2]\n 0 }",
+            "mod Pair(A: Any, B: Any) { pub type t [ a: A, b: B ] }\nfn main(): int { let p: Pair(int).t = Pair(int, int).t[1, 2]\n 0 }",
             "module `Pair` expects 2 type argument(s), got 1",
         ),
         (
             "missing_type_args_in_type",
-            "mod Vec(T: Any) { pub type t [ pub x: T ] }\nfn main(): int { let v: Vec.t = Vec(int).t[1]\n 0 }",
+            "mod Vec(T: Any) { pub type t [ x: T ] }\nfn main(): int { let v: Vec.t = Vec(int).t[1]\n 0 }",
             "module `Vec` requires type arguments",
         ),
         (
@@ -139,7 +139,7 @@ fn rejects_parameterized_module_arity_and_type_arg_errors() {
         ),
         (
             "type_args_on_plain_module",
-            "mod Plain { pub type t [ pub x: int ] }\nfn main(): int { let p: Plain(int).t = Plain.t[1]\n 0 }",
+            "mod Plain { pub type t [ x: int ] }\nfn main(): int { let p: Plain(int).t = Plain.t[1]\n 0 }",
             "module `Plain` does not take type arguments",
         ),
         (
@@ -154,7 +154,7 @@ fn rejects_parameterized_module_arity_and_type_arg_errors() {
         ),
         (
             "ordinary_t_does_not_bind_the_module_name",
-            "mod Vec(T: Any) { pub type t [pub x: T] }\nfn main(): int { let v: Vec(int) = Vec(int).t[1]\n 0 }",
+            "mod Vec(T: Any) { pub type t [x: T] }\nfn main(): int { let v: Vec(int) = Vec(int).t[1]\n 0 }",
             "`Vec(int)` is a module, not a type",
         ),
         (
@@ -164,27 +164,27 @@ fn rejects_parameterized_module_arity_and_type_arg_errors() {
         ),
         (
             "param_module_as_type",
-            "mod Vec(T: Any) { pub type other [ pub x: T ] }\nfn main(): int { let v: Vec(int) = 0\n 0 }",
+            "mod Vec(T: Any) { pub type other [ x: T ] }\nfn main(): int { let v: Vec(int) = 0\n 0 }",
             "`Vec(int)` is a module, not a type",
         ),
         (
             "param_module_called_directly",
-            "mod Vec(T: Any) { pub type t [ pub x: T ] }\nfn main(): int { Vec(int)\n 0 }",
+            "mod Vec(T: Any) { pub type t [ x: T ] }\nfn main(): int { Vec(int)\n 0 }",
             "cannot call module `Vec` as a function",
         ),
         (
             "param_module_as_value",
-            "mod Vec(T: Any) { pub type t [ pub x: T ] }\nfn main(): int { let x: int = Vec\n x }",
+            "mod Vec(T: Any) { pub type t [ x: T ] }\nfn main(): int { let x: int = Vec\n x }",
             "cannot use module `Vec` as a value",
         ),
         (
             "size_of_param_module",
-            "mod Vec(T: Any) { pub type other [ pub x: T ] }\nfn main(): int { @convert(int, @size(Vec(int))) }",
+            "mod Vec(T: Any) { pub type other [ x: T ] }\nfn main(): int { @convert(int, @size(Vec(int))) }",
             "`Vec(int)` is a module, not a type or value",
         ),
         (
             "size_of_invalid_qualified_instantiation",
-            "mod Outer(T: Any) { pub type t [ pub ref x: T ]\n pub mod Inner(U: Any) { pub type t [ pub x: U ] } }\nfn main(): int { @convert(int, @size(Outer([]).Inner(int))) }",
+            "mod Outer(T: Any) { pub type t [ ref x: T ]\n pub mod Inner(U: Any) { pub type t [ x: U ] } }\nfn main(): int { @convert(int, @size(Outer([]).Inner(int))) }",
             "cannot create reference to zero-sized type `[]`",
         ),
         (
@@ -194,7 +194,7 @@ fn rejects_parameterized_module_arity_and_type_arg_errors() {
         ),
         (
             "any_in_use_type_arg",
-            "mod Vec(T: Any) { pub type t [ pub x: T ] }\nuse Vec(Any) as BadVec\nfn main(): int { 0 }",
+            "mod Vec(T: Any) { pub type t [ x: T ] }\nuse Vec(Any) as BadVec\nfn main(): int { 0 }",
             "`Any` can only be used as a type parameter constraint",
         ),
         (
@@ -216,17 +216,17 @@ fn rejects_invalid_type_parameter_declarations() {
     for (name, src, expected) in [
         (
             "duplicate_type_param",
-            "mod Bad(T: Any, T: Any) { pub type t [ pub x: T ] }\nfn main(): int { 0 }",
+            "mod Bad(T: Any, T: Any) { pub type t [ x: T ] }\nfn main(): int { 0 }",
             "duplicate type parameter `T` in module `Bad`",
         ),
         (
             "primitive_type_param",
-            "mod Bad(int: Any) { pub type t [ pub x: int ] }\nfn main(): int { 0 }",
+            "mod Bad(int: Any) { pub type t [ x: int ] }\nfn main(): int { 0 }",
             "cannot name type parameter with primitive type name `int`",
         ),
         (
             "any_type_param_name",
-            "mod Bad(Any: Any) { pub type t [ pub x: int ] }\nfn main(): int { 0 }",
+            "mod Bad(Any: Any) { pub type t [ x: int ] }\nfn main(): int { 0 }",
             "cannot name type parameter with built-in name `Any`",
         ),
         (
@@ -246,7 +246,7 @@ fn rejects_invalid_type_parameter_declarations() {
         ),
         (
             "type_collides_with_param",
-            "mod Bad(T: Any) { pub type T [ pub x: int ] }\nfn main(): int { 0 }",
+            "mod Bad(T: Any) { pub type T [ x: int ] }\nfn main(): int { 0 }",
             "cannot define type with type parameter name `T`",
         ),
         (
@@ -283,22 +283,22 @@ fn rejects_instantiation_semantic_errors() {
     for (name, src, expected) in [
         (
             "zst_ref_in_instantiation",
-            "mod Vec(T: Any) { pub type t [ pub ref data: T, pub len: ulng ] }\nfn main(): int { let v: Vec([]).t = Vec([]).t[null, 0]\n 0 }",
+            "mod Vec(T: Any) { pub type t [ ref data: T, len: ulng ] }\nfn main(): int { let v: Vec([]).t = Vec([]).t[null, 0]\n 0 }",
             "cannot create reference to zero-sized type `[]`",
         ),
         (
             "zst_struct_ref_in_instantiation",
-            "type Empty []\nmod Vec(T: Any) { pub type t [ pub ref data: T ] }\nfn main(): int { let v: Vec(Empty).t = Vec(Empty).t[null]\n 0 }",
+            "type Empty []\nmod Vec(T: Any) { pub type t [ ref data: T ] }\nfn main(): int { let v: Vec(Empty).t = Vec(Empty).t[null]\n 0 }",
             "cannot create reference to zero-sized type `Empty`",
         ),
         (
             "recursive_value_cycle_through_param_module",
-            "mod Box(T: Any) { pub type t [ pub value: T ] }\ntype Loop [ inner: Box(Loop).t ]\nfn main(): int { 0 }",
+            "mod Box(T: Any) { pub type t [ value: T ] }\ntype Loop [ inner: Box(Loop).t ]\nfn main(): int { 0 }",
             "recursive type `Loop` has infinite size",
         ),
         (
             "infinite_instantiation_depth",
-            "mod Inf(T: Any) { pub type t [ pub x: T ]\n pub fn go(): int { Inf(t).go() } }\nfn main(): int { Inf(int).go() }",
+            "mod Inf(T: Any) { pub type t [ x: T ]\n pub fn go(): int { Inf(t).go() } }\nfn main(): int { Inf(int).go() }",
             "module instantiation depth limit (64) exceeded while instantiating `Inf`",
         ),
         (
@@ -340,17 +340,17 @@ fn rejects_invalid_module_aliases() {
         ),
         (
             "duplicate_module_alias",
-            "mod Vec(T: Any) { pub type t [ pub x: T ] }\nmod IntVec = Vec(int)\nmod IntVec = Vec(int)\nfn main(): int { 0 }",
+            "mod Vec(T: Any) { pub type t [ x: T ] }\nmod IntVec = Vec(int)\nmod IntVec = Vec(int)\nfn main(): int { 0 }",
             "duplicate module `IntVec`",
         ),
         (
             "alias_collides_with_type",
-            "mod Vec(T: Any) { pub type t [ pub x: T ] }\nmod IntVec = Vec(int)\ntype IntVec [ x: int ]\nfn main(): int { 0 }",
+            "mod Vec(T: Any) { pub type t [ x: T ] }\nmod IntVec = Vec(int)\ntype IntVec [ x: int ]\nfn main(): int { 0 }",
             "cannot define module with type name `IntVec`",
         ),
         (
             "use_collides_with_module_alias",
-            "mod Vec(T: Any) { pub type t [ pub x: T ] }\nmod IntVec = Vec(int)\nuse Vec(int) as IntVec\nfn main(): int { 0 }",
+            "mod Vec(T: Any) { pub type t [ x: T ] }\nmod IntVec = Vec(int)\nuse Vec(int) as IntVec\nfn main(): int { 0 }",
             "`use` binding `IntVec` conflicts with module `IntVec`",
         ),
         (

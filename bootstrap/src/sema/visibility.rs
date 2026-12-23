@@ -75,12 +75,7 @@ impl Checker<'_> {
         {
             return Ok(());
         }
-        let owner = &self.modules[module.index()];
-        let qualified_name = if owner.name == name && owner.associated_type.is_some() {
-            owner.qualified_name.clone()
-        } else {
-            self.qualify_name(module, name)
-        };
+        let qualified_name = self.qualify_name(module, name);
         Err(CompileError::new(
             format!("`{qualified_name}` is private"),
             span,
@@ -98,10 +93,10 @@ impl Checker<'_> {
         scope: ScopeCtx,
         ty: TypeId,
         field: &str,
-        is_private: bool,
+        st: &StructType,
         span: Span,
     ) -> Result<(), CompileError> {
-        if !is_private || self.can_see_private_fields(scope, ty) {
+        if !st.fields_private || self.can_see_private_fields(scope, ty) {
             return Ok(());
         }
         Err(CompileError::new(
@@ -110,7 +105,6 @@ impl Checker<'_> {
         ))
     }
 
-    /// Construction assigns every field, so it requires access to all of them.
     pub(super) fn check_construction_access(
         &self,
         scope: ScopeCtx,
@@ -118,16 +112,12 @@ impl Checker<'_> {
         st: &StructType,
         span: Span,
     ) -> Result<(), CompileError> {
-        if self.can_see_private_fields(scope, ty) {
+        if !st.fields_private || self.can_see_private_fields(scope, ty) {
             return Ok(());
         }
-        let Some((index, field)) = st.fields.iter().enumerate().find(|(_, f)| f.is_private) else {
-            return Ok(());
-        };
-        let field_name = field.name.clone().unwrap_or_else(|| index.to_string());
         Err(CompileError::new(
             format!(
-                "cannot construct `{}` here because field `{field_name}` is private",
+                "cannot construct `{}` here because its fields are private",
                 self.types.display(ty)
             ),
             span,

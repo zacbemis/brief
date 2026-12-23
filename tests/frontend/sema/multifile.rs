@@ -47,8 +47,8 @@ type Pair [
 mod Std {
     pub mod Math {
         pub type Vec2 [
-            pub x: int
-            pub y: int
+            x: int
+            y: int
         ]
 
         pub fn make(x: int, y: int): Vec2 {
@@ -87,7 +87,7 @@ mod Std {
 mod Std {
     pub mod Io {
         pub type Tag [
-            pub v: int
+            v: int
         ]
 
         pub fn tag_val(t: Tag): int {
@@ -102,8 +102,8 @@ mod Std {
             "\
 mod Even {
     pub type Node [
-        pub val: int
-        pub ref next: Odd.Node
+        val: int
+        ref next: Odd.Node
     ]
 
     pub fn is_even(n: int): bln {
@@ -117,8 +117,8 @@ mod Even {
             "\
 mod Odd {
     pub type Node [
-        pub val: int
-        pub ref next: Even.Node
+        val: int
+        ref next: Even.Node
     ]
 
     pub fn is_odd(n: int): bln {
@@ -435,11 +435,11 @@ mod std {
                 ("main.brf", "fn main(): int { 0 }\n"),
                 (
                     "a.brf",
-                    "use BMod.Sub as BS\nmod AMod {\n    pub type A [ pub b: BS.B ]\n}\n",
+                    "use BMod.Sub as BS\nmod AMod {\n    pub type A [ b: BS.B ]\n}\n",
                 ),
                 (
                     "b.brf",
-                    "use AMod as AM\nmod BMod {\n    pub mod Sub {\n        pub type B [ pub a: AM.A ]\n    }\n}\n",
+                    "use AMod as AM\nmod BMod {\n    pub mod Sub {\n        pub type B [ a: AM.A ]\n    }\n}\n",
                 ),
             ],
             "a.brf:3:14: error:",
@@ -474,11 +474,11 @@ mod std {
         ("only_use.brf", "use std.a as unused_alias\n"),
         (
             "node_a.brf",
-            "use NodeB as NB\nmod NodeA {\n    pub type t [ pub val: int, pub ref next: NB.t ]\n}\n",
+            "use NodeB as NB\nmod NodeA {\n    pub type t [ val: int, ref next: NB.t ]\n}\n",
         ),
         (
             "node_b.brf",
-            "use NodeA as NA\nmod NodeB {\n    pub type t [ pub val: int, pub ref next: NA.t ]\n}\n",
+            "use NodeA as NA\nmod NodeB {\n    pub type t [ val: int, ref next: NA.t ]\n}\n",
         ),
         (
             "main.brf",

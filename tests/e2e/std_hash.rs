@@ -146,7 +146,7 @@ use std.Set
 
 // Case-insensitive ASCII letters: equal keys must hash equally.
 mod Letter: @Eq & @Hash {
-    pub type Letter [pub code: byt]
+    pub type Letter [code: byt]
 
     pub fn lower(self: Letter): byt {
         if self.code >= 65 && self.code <= 90 { self.code + 32 } else { self.code }
@@ -156,7 +156,7 @@ mod Letter: @Eq & @Hash {
 }
 
 mod Point: @Eq & @Hash {
-    pub type Point [pub x: int, pub y: int]
+    pub type Point [x: int, y: int]
 
     pub fn @eq(self: Point, other: Point): bln { self.x == other.x && self.y == other.y }
     pub fn @hash(self: Point): ulng { @hash(self.x) * 31 + @hash(self.y) }
@@ -210,7 +210,7 @@ use std.Set
 use std.Vec
 
 mod Bucketed: @Eq & @Hash {{
-    pub type Bucketed [pub v: int]
+    pub type Bucketed [v: int]
     pub fn @eq(self: Bucketed, other: Bucketed): bln {{ self.v == other.v }}
     pub fn @hash(self: Bucketed): ulng {{ @convert(ulng, self.v % 7) }}
 }}

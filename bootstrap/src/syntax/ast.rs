@@ -121,7 +121,6 @@ pub struct TypeDecl {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldDecl {
-    pub visibility: Visibility,
     pub is_const: bool,
     pub is_ref: bool,
     pub name: Option<(String, Span)>,

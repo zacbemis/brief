@@ -4,8 +4,8 @@ use std.Vec
 
 mod Syntax {
     pub mod Literals {
-        pub type Character [pub end: ulng, pub scalar: ulng, pub error: Str]
-        pub type StringScan [pub end: ulng, pub error: Str]
+        pub type Character [end: ulng, scalar: ulng, error: Str]
+        pub type StringScan [end: ulng, error: Str]
 
         pub fn character(source: Arr(byt), start: ulng): Character {
             let at: ulng = start + 1

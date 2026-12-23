@@ -3,8 +3,8 @@ use std.Str
 
 mod Syntax {
     pub mod Lexer {
-        pub type Lexer [source: Arr(byt), offset: ulng]
-        pub type Token [pub span: Diag.Span, pub literal: chr, pub scalar: ulng, is_word: bln, pub is_assign: bln, pub symbol: chr, pub infix: chr, pub newline_before: bln, pub error: Str]
+        type Lexer [source: Arr(byt), offset: ulng]
+        pub type Token [span: Diag.Span, literal: chr, scalar: ulng, is_word: bln, is_assign: bln, symbol: chr, infix: chr, newline_before: bln, error: Str]
 
         pub fn start(source: Arr(byt), offset: ulng): Lexer {
             Lexer[source, offset]

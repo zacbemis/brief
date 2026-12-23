@@ -19,17 +19,13 @@ mod Sema {
             ret no_value('u')
         }
         let record: Types.Record = state.declarations.types.record(ty)
+        if record.fields_private && !inside(state.declarations.resolver, state.context.module, record.owner) {
+            state.error = Diag.named(node.span.start, "cannot construct type with private fields:", name, "")
+            ret no_value('u')
+        }
         if record.fields.len() != node.left {
             state.error = Diag.named(node.span.start, "wrong number of fields for type", name, "")
             ret no_value('u')
-        }
-        if !inside(state.declarations.resolver, state.context.module, record.owner) {
-            for i: ulng in 0..record.fields.len() {
-                if record.fields.(i).is_private {
-                    state.error = Diag.named(node.span.start, "cannot construct type with private field:", name, "")
-                    ret no_value('u')
-                }
-            }
         }
         let arg: ulng = state.syntax.nodes.(node.right).right
         let i: ulng = record.fields.len()
@@ -108,7 +104,7 @@ mod Sema {
             ret no_value('u')
         }
         let field: Types.Field = record.fields.(index)
-        if field.is_private && !inside(state.declarations.resolver, state.context.module, record.owner) {
+        if record.fields_private && !inside(state.declarations.resolver, state.context.module, record.owner) {
             state.error = Diag.named(node.span.start, "private field", field.name, " is not accessible here")
             ret no_value('u')
         }

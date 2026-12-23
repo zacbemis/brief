@@ -7,7 +7,7 @@ use Syntax.Lexer
 
 mod Syntax {
     pub mod Parser {
-        pub type Result [pub program: Ast.Program, pub error: Diag.Error]
+        pub type Result [program: Ast.Program, error: Diag.Error]
         type Cursor [lexer: Lexer, lookahead: Lexer.Token, error: Diag.Error, nodes: Vec(Ast.Node),
             annotations: Vec(Ast.TypeName), scope: ulng, depth: int, module_depth: int]
 
@@ -79,7 +79,7 @@ mod Syntax {
             for cursor.error.message.is_empty() && cursor.lookahead.symbol != '}' && !at_eof(cursor) {
                 let reference: bln = cursor.lexer.matches(cursor.lookahead, "ref")
                 if cursor.lexer.matches(cursor.lookahead, "pub") {
-                    cursor.error = Diag.error(cursor.lookahead.span.start, "`pub` is only allowed on module items and type fields")
+                    cursor.error = Diag.error(cursor.lookahead.span.start, "`pub` is only allowed on module items")
                 } else if reference || cursor.lexer.matches(cursor.lookahead, "let") {
                     binding(cursor, reference)
                 } else if cursor.lexer.matches(cursor.lookahead, "for") {
@@ -160,6 +160,8 @@ mod Syntax {
                     advance(cursor)
                     span.end = cursor.lookahead.span.end
                     expect(cursor, "]", "expected `]`")
+                } else if cursor.lexer.matches(token, "pub") {
+                    cursor.error = Diag.error(span.start, "`pub` is only allowed on module items")
                 } else if cursor.lexer.is_ident(token) { span = path(cursor).span }
                 else { cursor.error = Diag.error(span.start, "expected a type") }
             }

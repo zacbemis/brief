@@ -73,7 +73,7 @@ uint32_t abi_next_chr(uint32_t c) { return c + 1; }
         &declarations,
         r#"
 mod C {
-    pub type Padded[pub tag: byt, pub val: int, pub flag: bln, pub big: lng]
+    pub type Padded[tag: byt, val: int, flag: bln, big: lng]
     pub extern fn abi_u8(a: uint, b: uint): byt
     pub extern fn abi_i16(a: int, b: int): sht
     pub extern fn abi_u16(a: uint, b: uint): usht

@@ -49,7 +49,7 @@ mod Generic {
     fs::write(
         &source,
         r#"
-mod Record { pub type Record[pub x: int, pub y: int] }
+mod Record { pub type Record[x: int, y: int] }
 use Generic as G
 fn main(): int {
     let x: int = G.identity(int)(20)
@@ -79,7 +79,7 @@ fn main(): int {
     // Matching type IDs, including aliases, must share a concrete body. A
     // different type must not reuse it, and type arguments must not reach QBE.
     let cache = r#"
-mod Box { pub type Box[pub value: int] }
+mod Box { pub type Box[value: int] }
 mod Alias = Box
 fn identity(T: type)(value: T): T { value }
 fn unused(T: type)(value: T): T { missing }

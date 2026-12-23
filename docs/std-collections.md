@@ -9,7 +9,7 @@ In the signatures below, `t` is a placeholder for the collection's own name, e.g
 Query operations take the collection by value (`self: t`); operations that change its header or allocation take `ref self: t`.
 
 ### Core (all collections)
-- A type with the same name as the module, e.g. `pub type Vec` — collection representation
+- A type with the same name as the module — transparent (`pub type Arr`, `pub type Vec`) for views/buffers, or opaque (`type Map`, `type Set`) when invariants depend on private fields
 - `pub fn len(self: t): ulng` — number of stored elements
 - `pub fn is_empty(self: t): bln` — `len(self) == 0`
 
