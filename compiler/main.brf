@@ -6,16 +6,19 @@ use std.Vec
 use std.memory
 
 mod Cli {
-    type Options [inputs: Vec(ulng), output: Str, emit_qbe: bln, no_std: bln, release: bln]
+    type Options [inputs: Vec(ulng), output: Str, emit_qbe: bln, emit_llvm: bln, no_std: bln, small: bln, release: bln]
     // `error` is '\0' when parsing succeeds: 'o' unknown option with
-    // `argument`, 'm' missing `-o` path, 'u' missing inputs.
+    // `argument`, 'm' missing `-o` path, 'u' missing inputs, 'c' conflicting
+    // options with a diagnostic in `argument`.
     type Result [options: Options, error: chr, argument: Str, help: bln]
 
     fn parse(args: Arr(Str)): Result {
         let inputs: Vec(ulng) = Vec(ulng).new()
         let output: Str = ""
         let emit_qbe: bln = false
+        let emit_llvm: bln = false
         let no_std: bln = false
+        let small: bln = false
         let release: bln = false
         let i: ulng = 1
         if args.len() > 1 && args.(1) == "build" { i = 2 }
@@ -31,7 +34,7 @@ mod Cli {
                 if argument == "-o" {
                     i += 1
                     if i >= args.len() {
-                        ret Result[Options[inputs, output, emit_qbe, no_std, release], 'm', argument, false]
+                        ret Result[Options[inputs, output, emit_qbe, emit_llvm, no_std, small, release], 'm', argument, false]
                     }
                     output = args.(i)
                     i += 1
@@ -42,8 +45,18 @@ mod Cli {
                     i += 1
                     cont
                 }
+                if argument == "--emit-llvm" {
+                    emit_llvm = true
+                    i += 1
+                    cont
+                }
                 if argument == "--no-std" {
                     no_std = true
+                    i += 1
+                    cont
+                }
+                if argument == "--small" {
+                    small = true
                     i += 1
                     cont
                 }
@@ -53,27 +66,40 @@ mod Cli {
                     cont
                 }
                 if argument == "-h" || argument == "--help" {
-                    ret Result[Options[inputs, output, emit_qbe, no_std, release], '\0', "", true]
+                    ret Result[Options[inputs, output, emit_qbe, emit_llvm, no_std, small, release], '\0', "", true]
                 }
                 if argument.len() > 1 && argument.byte_at(0) == 45 {
-                    ret Result[Options[inputs, output, emit_qbe, no_std, release], 'o', argument, false]
+                    ret Result[Options[inputs, output, emit_qbe, emit_llvm, no_std, small, release], 'o', argument, false]
                 }
             }
             inputs.add(i)
             i += 1
         }
-        if inputs.is_empty() {
-            ret Result[Options[inputs, output, emit_qbe, no_std, release], 'u', "", false]
+        let options: Options = Options[inputs, output, emit_qbe, emit_llvm, no_std, small, release]
+        if emit_qbe && emit_llvm {
+            ret Result[options, 'c', "conflicting options `--emit-qbe` and `--emit-llvm`", false]
         }
-        Result[Options[inputs, output, emit_qbe, no_std, release], '\0', "", false]
+        if release && small {
+            ret Result[options, 'c', "conflicting options `--release` and `--small`", false]
+        }
+        if emit_qbe && release {
+            ret Result[options, 'c', "conflicting options `--emit-qbe` and `--release`", false]
+        }
+        if emit_qbe && small {
+            ret Result[options, 'c', "conflicting options `--emit-qbe` and `--small`", false]
+        }
+        if inputs.is_empty() {
+            ret Result[options, 'u', "", false]
+        }
+        Result[options, '\0', "", false]
     }
 }
 
 fn usage(to_stderr: bln) {
     if to_stderr {
-        IO.eprintln("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std] [--release]")
+        IO.eprintln("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--emit-llvm] [--no-std] [--small] [--release]")
     } else {
-        IO.println("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std] [--release]")
+        IO.println("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--emit-llvm] [--no-std] [--small] [--release]")
     }
 }
 
@@ -90,6 +116,9 @@ fn main(args: Arr(Str)): int {
             IO.eprintln("`")
         } else if parsed.error == 'm' {
             IO.eprintln("missing path after `-o`")
+        } else if parsed.error == 'c' {
+            IO.eprint("error: ")
+            IO.eprintln(parsed.argument)
         } else {
             usage(true)
         }
@@ -109,40 +138,80 @@ fn main(args: Arr(Str)): int {
         }
     }
 
-    let output: Str = if parsed.options.emit_qbe { parsed.options.output }
+    let llvm_lang: bln = parsed.options.emit_llvm || parsed.options.release || parsed.options.small
+    let emit: bln = parsed.options.emit_qbe || parsed.options.emit_llvm
+    let output: Str = if emit { parsed.options.output }
         else if !parsed.options.output.is_empty() { parsed.options.output }
         else { Driver.default_output(args, parsed.options.inputs) }
-    // Without `--emit-qbe` the IL goes to a temp file that the linker consumes.
-    let il: Str = if parsed.options.emit_qbe { output } else { Driver.concat(output, ".ssa") }
+    // Emit modes write to the requested file or stdout; linked builds use
+    // unique temp IL files that the selected backend consumes and we unlink.
+    let il: Str = output
+    if !emit {
+        let suffix: Str = if llvm_lang { ".ll" } else { ".ssa" }
+        let temp: Driver.TempResult = Driver.temp_file(output, suffix)
+        if !temp.error.is_empty() {
+            IO.eprintln(temp.error)
+            memory.free(temp.error.data)
+            files.free()
+            ret 1
+        }
+        il = temp.path
+    }
     if !il.is_empty() {
         let failure: Str = Driver.redirect(il)
         if !failure.is_empty() {
             IO.eprintln(failure)
             memory.free(failure.data)
             files.free()
+            if !emit { Driver.remove(il) }
             ret 1
         }
     }
-    let result: Compiler.Result = Compiler.compile_to_qbe(files, parsed.options.no_std, args.0, first)
+    let result: Compiler.Result = if llvm_lang {
+        Compiler.compile_to_llvm(files, parsed.options.no_std, args.0, first, parsed.options.small)
+    } else {
+        Compiler.compile_to_qbe(files, parsed.options.no_std, args.0, first)
+    }
     C.fflush(null)
     if !result.error.message.is_empty() {
         Diag.report(files, result.types, result.error)
         result.types.free()
         files.free()
-        if !parsed.options.emit_qbe { Driver.remove(il) }
+        if !emit { Driver.remove(il) }
         ret 1
     }
     result.types.free()
     files.free()
     if !result.emitted {
-        IO.eprintln("error: could not write QBE output")
-        if !parsed.options.emit_qbe { Driver.remove(il) }
+        if llvm_lang {
+            IO.eprintln("error: could not write LLVM output")
+        } else {
+            IO.eprintln("error: could not write QBE output")
+        }
+        if !emit { Driver.remove(il) }
         ret 1
     }
-    if parsed.options.emit_qbe { ret 0 }
+    if emit { ret 0 }
 
-    let assembly: Str = Driver.concat(output, ".s")
-    let failure: Str = Driver.link(output, il, assembly, parsed.options.release)
+    if llvm_lang {
+        let failure: Str = Driver.link_llvm(output, il, parsed.options.small)
+        Driver.remove(il)
+        if !failure.is_empty() {
+            IO.eprintln(failure)
+            ret 1
+        }
+        ret 0
+    }
+
+    let assembly_temp: Driver.TempResult = Driver.temp_file(output, ".s")
+    if !assembly_temp.error.is_empty() {
+        Driver.remove(il)
+        IO.eprintln(assembly_temp.error)
+        memory.free(assembly_temp.error.data)
+        ret 1
+    }
+    let assembly: Str = assembly_temp.path
+    let failure: Str = Driver.link(output, il, assembly)
     Driver.remove(il)
     Driver.remove(assembly)
     if !failure.is_empty() {

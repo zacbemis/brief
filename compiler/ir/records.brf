@@ -40,7 +40,7 @@ mod Ir {
         let address: Value = field_address(state, state.values.(node.left), node.right)
         if node.op == 's' { ret address }
         if (node.value & 1) != 0 {
-            let pointer: Value = load_address(state, 'L', address)
+            let pointer: Value = load_address(state, Types.reference('y'), address)
             if node.op == 'd' { ret pointer }
             address = pointer
         }

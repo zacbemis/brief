@@ -1,6 +1,6 @@
 # Brief
 
-Brief is a compiled programming language. Its stage-0 compiler is written in Rust with no crate dependencies. The `brief` binary bundles [QBE](https://c9x.me/compile/) and the standard library, so compiling programs only requires a system C compiler (`cc`).
+Brief is a compiled programming language. Its stage-0 compiler is written in Rust with no crate dependencies. The `brief` binary bundles [QBE](https://c9x.me/compile/) and the standard library, so compiling programs only requires a system C compiler (`cc`). The stage-1 compiler also has an LLVM backend used by `--release`, `--small`, and `--emit-llvm`; linked `--release`/`--small` builds require Clang (`$CLANG` or `clang` from `PATH`).
 
 ## Setup
 
@@ -34,6 +34,8 @@ brief examples/base.brf --emit-qbe
 ```text
 usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std] [--release]
 ```
+
+Stage 0 `brief` is QBE-only: by default it builds an unstripped executable with QBE (`$QBE` or `qbe` from `PATH`) and the C compiler (`$CC` or `cc`), and `--release` keeps QBE while stripping and passing compact-layout linker flags to `cc`. Stage 1 (`build/brief-stage1`) adds LLVM output and `--small`; see [Bootstrap](#bootstrap) below.
 
 ## Example
 
@@ -271,7 +273,7 @@ function's stack frame and returns `null` for a zero count.
 Stage 1 also supports `@min` and `@max` for numeric types, `@size` and `@align`
 for scalar, record, unit, and `ref` types and unevaluated expressions, `@hash`
 for integers, `bln`, and `chr`, and `@trap()` to halt execution. It emits QBE
-IL to stdout. `extern fn` calls a C symbol by its unmangled name; parameters
+IL with `--emit-qbe` or LLVM IR with `--emit-llvm`. `extern fn` calls a C symbol by its unmangled name; parameters
 and returns can be scalars or references, and a return may be `[]` (C `void`).
 Pass records by reference at the C boundary. Declarations in different modules
 that link to the same C symbol must have matching signatures.
@@ -286,12 +288,32 @@ Identical string literals share one static buffer.
 
 Stage 1 loads the standard library from `$BRIEF_STD` when set, otherwise from
 `std` next to the executable or the first input, and finally from `std` in the
-working directory; `--no-std` disables that. Its command line matches stage 0:
-`[build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std] [--release]`. Without
-`--emit-qbe`, the compiler assembles and links the program, running QBE (from
-`$QBE` or `PATH`) and the C compiler (from `$CC` or `PATH`). `--release` strips symbols
-and, on Linux/ELF, passes compact-layout linker flags (`-z noseparate-code`,
-`--build-id=none`, `--gc-sections`) to the C compiler.
+working directory; `--no-std` disables that. Stage 1 supports both backends:
+its default dev build uses the QBE backend and `$QBE`/`qbe` plus `$CC`/`cc`
+(unstripped, like stage 0), while `--release`, `--small`, and `--emit-llvm` use
+the LLVM backend. Stage 0 (`bootstrap/src/`) remains QBE-only.
+
+Stage 1 (`build/brief-stage1`) command line:
+
+```text
+usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--emit-llvm] [--no-std] [--small] [--release]
+```
+
+- Default dev builds emit QBE IL, assemble/link with `$QBE`/`qbe` and `$CC`/`cc`, and stay unstripped.
+- `--emit-qbe` writes QBE IL to stdout (or the `-o` path) without linking. It cannot be combined with `--emit-llvm`, `--release`, or `--small`.
+- `--emit-llvm` writes LLVM IR to stdout (or the `-o` path) without linking. `--emit-llvm --small` adds `minsize optsize` to every defined function; `--emit-llvm --release` emits the same IR without `minsize optsize` (`--release` only affects linked builds). `--emit-llvm` cannot be combined with `--emit-qbe`.
+- `--release` and `--small` are mutually exclusive. Both emit LLVM IR and invoke Clang (`$CLANG` or `clang`) exactly once with `-O2` or `-Oz`, `-Wno-override-module`, `-s`, and (on Linux/ELF) compact-layout linker flags (`-z noseparate-code`, `--build-id=none`, `--gc-sections`). `--small` also adds `minsize optsize` function attributes to the LLVM IR.
+
+```sh
+make stage1
+build/brief-stage1 --emit-qbe examples/bootstrap.brf
+build/brief-stage1 --emit-llvm examples/bootstrap.brf
+build/brief-stage1 --emit-llvm --small examples/bootstrap.brf
+build/brief-stage1 --emit-llvm --release examples/bootstrap.brf
+build/brief-stage1 examples/bootstrap.brf
+build/brief-stage1 --release examples/bootstrap.brf -o bootstrap-release
+build/brief-stage1 --small examples/bootstrap.brf -o bootstrap-small
+```
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:
@@ -299,13 +321,14 @@ must return `42` under both compilers. To compare their generated QBE IL:
 ```sh
 make stage1
 build/debug/brief examples/bootstrap.brf --emit-qbe
-build/brief-stage1 examples/bootstrap.brf
-# With multiple inputs: build/brief-stage1 main.brf helpers.brf
+build/brief-stage1 --emit-qbe examples/bootstrap.brf
+# With multiple inputs: build/brief-stage1 --emit-qbe main.brf helpers.brf
 ```
 
 The IL need not be identical. `make bootstrap-test` assembles and runs both
-outputs and compares their results. It also keeps `examples/add.brf` as the
-original smoke test (exit status `2`). No separate QBE install is needed.
+outputs and compares their results (requires `clang` and `size` for the stage-1
+LLVM tests; no separate QBE install is needed). It also keeps `examples/add.brf`
+as the original smoke test (exit status `2`).
 
 Stage 1 follows the same pipeline as `bootstrap/src/`:
 
@@ -319,6 +342,7 @@ compiler/
 ├── sema/             validation and typed program
 ├── ir/               lowering to a backend-independent program
 ├── backend/qbe/      QBE IL emission
+├── backend/llvm/     LLVM IR emission
 └── sources.txt       ordered source list shared by the build and tests
 ```
 
@@ -335,7 +359,7 @@ Add new stage-1 source files to `compiler/sources.txt` as the compiler grows.
 ```sh
 make stage0  # build/debug/brief
 make check   # fmt, check, and clippy
-make test    # frontend, codegen, and end-to-end tests
+make test    # frontend, codegen, and end-to-end tests (requires clang and size)
 make bench   # compiler pipeline benchmarks
 ```
 

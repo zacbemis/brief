@@ -75,7 +75,7 @@ mod Ir {
 
     priv fn lower_function(function: Sema.TypedFunction, types: Types.Table): Function {
         if !function.extern_name.is_empty() {
-            ret Function[Vec(Inst).new(), Vec(chr).new(), Vec(Call).new(), Vec(Argument).new(),
+            ret Function[Vec(Inst).new(), function.locals.clone(), Vec(Call).new(), Vec(Argument).new(),
                 function.param_count, function.return_ty, function.extern_name]
         }
         let count: ulng = function.nodes.len()

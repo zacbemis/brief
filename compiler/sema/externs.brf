@@ -55,7 +55,7 @@ mod Sema {
     }
 
     priv fn extern_function(source: Arr(byt), decl: Ast.Function, signature: Signature): TypedFunction {
-        TypedFunction[Vec(Node).new(), Ast.absent(), Vec(chr).new(), signature.params.len(), signature.return_ty,
+        TypedFunction[Vec(Node).new(), Ast.absent(), signature.params.clone(), signature.params.len(), signature.return_ty,
             spelling(source, decl.name)]
     }
 }

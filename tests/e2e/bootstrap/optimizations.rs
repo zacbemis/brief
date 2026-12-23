@@ -279,6 +279,7 @@ fn stage_one_release_builds_smaller_working_binaries() {
             .arg(output)
             .env("BRIEF_STD", Path::new(REPO_ROOT).join("std"))
             .env("QBE", VENDORED_QBE)
+            .env("CLANG", "clang")
             .output()
             .expect("run stage 1 build")
     };
@@ -309,68 +310,20 @@ fn stage_one_release_builds_smaller_working_binaries() {
     }
 
     let help = assert_ok(Command::new(&stage1).arg("--help"));
+    let usage = String::from_utf8_lossy(&help.stdout);
     assert!(
-        String::from_utf8_lossy(&help.stdout).contains("[--release]"),
+        usage.contains("[--release]"),
         "usage should advertise --release"
     );
+    assert!(
+        usage.contains("[--small]"),
+        "usage should advertise --small"
+    );
+    assert!(
+        usage.contains("[--emit-llvm]"),
+        "usage should advertise --emit-llvm"
+    );
     fs::remove_dir_all(&dir).expect("remove release test directory");
-}
-
-#[test]
-#[cfg(unix)]
-fn stage_one_release_invokes_cc_once_and_reports_failure() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let dir = std::env::temp_dir().join(format!("brief_bootstrap_cc_once_{}", std::process::id()));
-    fs::create_dir_all(&dir).expect("create CC test directory");
-    let stage1 = dir.join("brief-stage1");
-    build_stage1(Path::new(REPO_ROOT), &stage1);
-    let source = dir.join("hello.brf");
-    fs::write(&source, "fn main(): int { 42 }\n").expect("write CC test source");
-
-    let log = dir.join("cc.log");
-    let fake_cc = dir.join("fake-cc");
-    fs::write(
-        &fake_cc,
-        format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexit 1\n",
-            log.display()
-        ),
-    )
-    .expect("write fake CC");
-    fs::set_permissions(&fake_cc, fs::Permissions::from_mode(0o755)).expect("chmod fake CC");
-
-    let output = dir.join("out");
-    let result = Command::new(&stage1)
-        .arg("--release")
-        .arg(&source)
-        .arg("-o")
-        .arg(&output)
-        .env("BRIEF_STD", Path::new(REPO_ROOT).join("std"))
-        .env("QBE", VENDORED_QBE)
-        .env("CC", &fake_cc)
-        .output()
-        .expect("run stage 1 with failing CC");
-    assert_eq!(
-        result.status.code(),
-        Some(1),
-        "stderr: {}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    let invocations = fs::read_to_string(&log).expect("read CC log");
-    let lines: Vec<&str> = invocations.lines().collect();
-    assert_eq!(lines.len(), 1, "CC invocations:\n{invocations}");
-    assert!(
-        lines[0].contains("-Wl,--gc-sections,-z,noseparate-code,--build-id=none"),
-        "missing release linker flags in: {}",
-        lines[0]
-    );
-    assert!(
-        String::from_utf8_lossy(&result.stderr).contains("failed to run the C compiler"),
-        "unexpected stderr: {}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    fs::remove_dir_all(&dir).expect("remove CC test directory");
 }
 
 #[test]
@@ -408,6 +361,7 @@ fn main(): int {
         .arg(&stage1_out)
         .env("BRIEF_STD", Path::new(REPO_ROOT).join("std"))
         .env("QBE", VENDORED_QBE)
+        .env("CLANG", "clang")
         .output()
         .expect("run stage 1 undefined symbol link");
 

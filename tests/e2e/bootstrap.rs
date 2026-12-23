@@ -8,6 +8,7 @@ mod functions;
 mod generics;
 mod indexing;
 mod literals;
+mod llvm;
 mod loops;
 mod main_args;
 mod modules;

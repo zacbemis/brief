@@ -1,0 +1,110 @@
+mod Backend {
+    mod Llvm {
+        priv fn is_integer_conv(ty: chr): bln { Types.is_int(ty) || ty == 'c' }
+
+        priv fn source_kind(ty: chr): chr {
+            if Types.is_float(ty) { ret if ty == 'f' { 'f' } else { 'd' } }
+            if t_wide(ty) { ret 'l' }
+            'w'
+        }
+
+        priv fn t_wide(ty: chr): bln { Types.size(ty) == 8 }
+
+        priv fn llvm_conv_type(kind: chr): bln {
+            if kind == 'w' { ret write("i32") }
+            if kind == 'l' { ret write("i64") }
+            if kind == 'f' { ret write("float") }
+            write("double")
+        }
+
+        priv fn emit_conversion(inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
+            let src: chr = @convert(chr, @convert(uint, inst.target))
+            let dst: chr = inst.ty
+            let src_kind: chr = source_kind(src)
+            let src_scratch: ulng = prepare_operand(inst.left, src_kind, state)
+            if !(write("    %t") && emit_number(index) && write(" = ")) { ret false }
+            if is_integer_conv(src) && is_integer_conv(dst) {
+                let src_wide: bln = t_wide(src)
+                let dst_wide: bln = t_wide(dst)
+                if !src_wide && dst_wide {
+                    if Types.is_signed(src) {
+                        if !write("sext i32 ") { ret false }
+                    } else if !write("zext i32 ") { ret false }
+                    if !emit_prepared(inst.left, src_kind, src_scratch) { ret false }
+                    if !write(" to i64\n") { ret false }
+                    state.kinds.(index) = 'l'
+                    ret true
+                }
+                if src_wide && !dst_wide {
+                    if !write("trunc i64 ") { ret false }
+                    if !emit_prepared(inst.left, src_kind, src_scratch) { ret false }
+                    if !write(" to i32\n") { ret false }
+                    state.kinds.(index) = 'w'
+                    ret true
+                }
+                if src_wide && dst_wide {
+                    if !write("add i64 0, ") { ret false }
+                    if !emit_prepared(inst.left, src_kind, src_scratch) { ret false }
+                    if !write("\n") { ret false }
+                    state.kinds.(index) = 'l'
+                    ret true
+                }
+                if !write("add i32 0, ") { ret false }
+                if !emit_prepared(inst.left, src_kind, src_scratch) { ret false }
+                if !write("\n") { ret false }
+                state.kinds.(index) = 'w'
+                ret true
+            }
+            if is_integer_conv(src) && Types.is_float(dst) {
+                let dst_kind: chr = if dst == 'f' { 'f' } else { 'd' }
+                if Types.is_signed(src) {
+                    if !write("sitofp ") { ret false }
+                } else if !write("uitofp ") { ret false }
+                if !llvm_conv_type(src_kind) { ret false }
+                if !write(" ") { ret false }
+                if !emit_prepared(inst.left, src_kind, src_scratch) { ret false }
+                if !write(" to ") { ret false }
+                if !llvm_conv_type(dst_kind) { ret false }
+                if !write("\n") { ret false }
+                state.kinds.(index) = dst_kind
+                ret true
+            }
+            if Types.is_float(src) && is_integer_conv(dst) {
+                let dst_kind: chr = if t_wide(dst) { 'l' } else { 'w' }
+                if Types.is_signed(dst) {
+                    if !write("fptosi ") { ret false }
+                } else if !write("fptoui ") { ret false }
+                if !llvm_conv_type(src_kind) { ret false }
+                if !write(" ") { ret false }
+                if !emit_prepared(inst.left, src_kind, src_scratch) { ret false }
+                if !write(" to ") { ret false }
+                if !llvm_conv_type(dst_kind) { ret false }
+                if !write("\n") { ret false }
+                state.kinds.(index) = dst_kind
+                ret true
+            }
+            if src == 'f' && dst == 'd' {
+                if !(write("fpext float ") && emit_prepared(inst.left, src_kind, src_scratch)
+                    && write(" to double\n")) { ret false }
+                state.kinds.(index) = 'd'
+                ret true
+            }
+            if src == 'd' && dst == 'f' {
+                if !(write("fptrunc double ") && emit_prepared(inst.left, src_kind, src_scratch)
+                    && write(" to float\n")) { ret false }
+                state.kinds.(index) = 'f'
+                ret true
+            }
+            if src == dst {
+                if !write("freeze ") { ret false }
+                if !llvm_conv_type(src_kind) { ret false }
+                if !write(" ") { ret false }
+                if !emit_prepared(inst.left, src_kind, src_scratch) { ret false }
+                if !write("\n") { ret false }
+                state.kinds.(index) = src_kind
+                ret true
+            }
+            @trap()
+        }
+    }
+}

@@ -9,6 +9,44 @@ use std.memory
 
 mod Driver {
     extern fn realpath(ref path: byt, ref resolved: byt): ref byt
+    extern fn mkstemps(ref template: byt, suffixlen: int): int
+    extern fn close(fd: int): int
+
+    type TempResult [path: Str, error: Str]
+
+    // Create an empty unique temp file in `output`'s directory atomically.
+    // A short fixed prefix avoids exceeding filename limits on long outputs,
+    // and keeping the suffix outside the random part lets tools detect type.
+    fn temp_file(output: Str, suffix: Str): TempResult {
+        let prefix: Str = concat(dir_prefix(output), ".brief-XXXXXX")
+        let template: Str = concat(prefix, suffix)
+        memory.free(prefix.data)
+        ref c_path: byt = CString.alloc(template)
+        if c_path.adr == null {
+            let error: Str = Source.write_failure(template, Errno.value())
+            memory.free(template.data)
+            ret TempResult["", error]
+        }
+        let fd: int = mkstemps(c_path, @convert(int, suffix.len()))
+        if fd < 0 {
+            let code: int = Errno.value()
+            memory.free(c_path)
+            let error: Str = Source.write_failure(template, code)
+            memory.free(template.data)
+            ret TempResult["", error]
+        }
+        if close(fd) != 0 {
+            let code: int = Errno.value()
+            C.unlink(c_path)
+            memory.free(c_path)
+            let error: Str = Source.write_failure(template, code)
+            memory.free(template.data)
+            ret TempResult["", error]
+        }
+        let path: Str = Str.from(c_path, C.strlen(c_path))
+        memory.free(template.data)
+        TempResult[path, ""]
+    }
 
     // Emitted IL goes through stdout, so a file target only needs a redirect.
     // Returns "" on success and stage 0's `failed to write` message on failure.
@@ -37,9 +75,9 @@ mod Driver {
         ""
     }
 
-    // Assemble and link the emitted IL the same way stage 0's driver does,
+    // Assemble and link the emitted QBE IL the same way stage 0's driver does,
     // with temp files instead of pipes. Returns "" on success.
-    fn link(output: Str, il: Str, assembly: Str, release: bln): Str {
+    fn link(output: Str, il: Str, assembly: Str): Str {
         let qbe: Str = env("QBE")
         if qbe.is_empty() { qbe = "qbe" }
         if Process.run([qbe, il, "-o", assembly]) != 0 {
@@ -47,14 +85,23 @@ mod Driver {
         }
         let cc: Str = env("CC")
         if cc.is_empty() { cc = "cc" }
-        let status: int = 0
-        if release {
-            status = Process.run([cc, assembly, "-o", output, "-s", "-Wl,--gc-sections,-z,noseparate-code,--build-id=none"])
-        } else {
-            status = Process.run([cc, assembly, "-o", output])
-        }
+        let status: int = Process.run([cc, assembly, "-o", output])
         if status != 0 {
             ret "failed to run the C compiler; install `cc` or set `CC`"
+        }
+        ""
+    }
+
+    // Compile LLVM IR directly with Clang. Release optimizes for speed;
+    // small optimizes for code size; both strip and use compact ELF layout.
+    fn link_llvm(output: Str, il: Str, small: bln): Str {
+        let clang: Str = env("CLANG")
+        if clang.is_empty() { clang = "clang" }
+        let opt: Str = if small { "-Oz" } else { "-O2" }
+        let status: int = Process.run([clang, opt, "-Wno-override-module", il, "-o", output, "-s",
+            "-Wl,--gc-sections,-z,noseparate-code,--build-id=none"])
+        if status != 0 {
+            ret "failed to run the C compiler (clang); install `clang` or set `CLANG`"
         }
         ""
     }
@@ -92,6 +139,15 @@ mod Driver {
             if trimmed == stem || same_file(stem, other) { ret concat(stem, ".out") }
         }
         stem
+    }
+
+    priv fn dir_prefix(path: Str): Str {
+        let i: ulng = path.len()
+        for i > 0 {
+            i -= 1
+            if path.byte_at(i) == 47 { ret path.slice(0, i + 1) }
+        }
+        ""
     }
 
     // Matches Rust's `Path::file_stem`: the last path component without its

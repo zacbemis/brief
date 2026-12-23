@@ -6,69 +6,6 @@ use std.memory
 
 mod Backend {
     mod Qbe {
-        priv fn reachable_functions(program: Ir.Program): Vec(bln) {
-            let reachable: Vec(bln) = Vec(bln).with_capacity(program.functions.len())
-            for 0..program.functions.len() { reachable.add(false) }
-            let work: Vec(ulng) = Vec(ulng).new()
-            if !reachable.(program.main) {
-                reachable.(program.main) = true
-                work.add(program.main)
-            }
-            let spec: Sema.MainArgsSpec = program.main_args
-            if spec.str_ty != '\0' {
-                if !reachable.(spec.str_from) {
-                    reachable.(spec.str_from) = true
-                    work.add(spec.str_from)
-                }
-                if !reachable.(spec.arr_from) {
-                    reachable.(spec.arr_from) = true
-                    work.add(spec.arr_from)
-                }
-            }
-            for work.len() > 0 {
-                let id: ulng = work.take()
-                let function: Ir.Function = program.functions.(id)
-                for i: ulng in 0..function.instructions.len() {
-                    let inst: Ir.Inst = function.instructions.(i)
-                    if inst.op == 'C' {
-                        let call: Ir.Call = function.calls.(inst.target)
-                        let callee: ulng = call.callee
-                        if !reachable.(callee) {
-                            reachable.(callee) = true
-                            work.add(callee)
-                        }
-                    }
-                }
-            }
-            work.free()
-            reachable
-        }
-
-        priv fn mark_string_value(value: Ir.Value, used: Vec(bln)) {
-            if value.string != @max(ulng) {
-                used.(value.string) = true
-            }
-        }
-
-        priv fn used_strings(program: Ir.Program, reachable: Vec(bln)): Vec(bln) {
-            let used: Vec(bln) = Vec(bln).with_capacity(program.strings.len())
-            for 0..program.strings.len() { used.add(false) }
-            for i: ulng in 0..program.functions.len() {
-                if !reachable.(i) { cont }
-                let function: Ir.Function = program.functions.(i)
-                for j: ulng in 0..function.instructions.len() {
-                    let inst: Ir.Inst = function.instructions.(j)
-                    mark_string_value(inst.left, used)
-                    mark_string_value(inst.right, used)
-                }
-                for a: ulng in 0..function.arguments.len() {
-                    let arg: Ir.Argument = function.arguments.(a)
-                    mark_string_value(arg.value, used)
-                }
-            }
-            used
-        }
-
         priv fn emit_program(program: Ir.Program, reachable: Vec(bln), used: Vec(bln)): bln {
             if !emit_records(program.types) { ret false }
             let any_strings: bln = false
@@ -88,8 +25,8 @@ mod Backend {
         }
 
         fn emit(program: Ir.Program): bln {
-            let reachable: Vec(bln) = reachable_functions(program)
-            let used: Vec(bln) = used_strings(program, reachable)
+            let reachable: Vec(bln) = Ir.reachable_functions(program)
+            let used: Vec(bln) = Ir.used_strings(program, reachable)
             let emitted: bln = emit_program(program, reachable, used)
             reachable.free()
             used.free()
