@@ -289,3 +289,61 @@ fn main(args: Arr(Str)): int {
         assert_eq!(out_bad.status.signal(), Some(trap_signal));
     }
 }
+
+#[test]
+fn release_flag_builds_smaller_working_binaries() {
+    let dir = std::env::temp_dir().join(format!("brief_cli_release_{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("create release test directory");
+    let source = dir.join("hello.brf");
+    fs::write(&source, "fn main(): int { 42 }\n").expect("write release source");
+    let dev = dir.join("dev");
+    let release = dir.join("release");
+
+    let dev_build = Command::new(env!("CARGO_BIN_EXE_brief"))
+        .arg(&source)
+        .arg("-o")
+        .arg(&dev)
+        .output()
+        .expect("run stage 0 dev build");
+    assert!(
+        dev_build.status.success(),
+        "stage 0 dev build failed:\n{}",
+        String::from_utf8_lossy(&dev_build.stderr)
+    );
+    let release_build = Command::new(env!("CARGO_BIN_EXE_brief"))
+        .arg("--release")
+        .arg(&source)
+        .arg("-o")
+        .arg(&release)
+        .output()
+        .expect("run stage 0 release build");
+    assert!(
+        release_build.status.success(),
+        "stage 0 release build failed:\n{}",
+        String::from_utf8_lossy(&release_build.stderr)
+    );
+    assert_eq!(Command::new(&dev).output().unwrap().status.code(), Some(42));
+    assert_eq!(
+        Command::new(&release).output().unwrap().status.code(),
+        Some(42)
+    );
+    if cfg!(target_os = "linux") {
+        let dev_size = fs::metadata(&dev).unwrap().len();
+        let release_size = fs::metadata(&release).unwrap().len();
+        assert!(
+            release_size < dev_size,
+            "release ({release_size}) should be smaller than dev ({dev_size})"
+        );
+    }
+
+    let help = Command::new(env!("CARGO_BIN_EXE_brief"))
+        .arg("--help")
+        .output()
+        .expect("run brief --help");
+    assert!(help.status.success());
+    assert!(
+        String::from_utf8_lossy(&help.stdout).contains("[--release]"),
+        "usage should advertise --release"
+    );
+    fs::remove_dir_all(&dir).expect("remove release test directory");
+}

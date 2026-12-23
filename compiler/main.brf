@@ -6,7 +6,7 @@ use std.Vec
 use std.memory
 
 mod Cli {
-    type Options [inputs: Vec(ulng), output: Str, emit_qbe: bln, no_std: bln]
+    type Options [inputs: Vec(ulng), output: Str, emit_qbe: bln, no_std: bln, release: bln]
     // `error` is '\0' when parsing succeeds: 'o' unknown option with
     // `argument`, 'm' missing `-o` path, 'u' missing inputs.
     type Result [options: Options, error: chr, argument: Str, help: bln]
@@ -16,6 +16,7 @@ mod Cli {
         let output: Str = ""
         let emit_qbe: bln = false
         let no_std: bln = false
+        let release: bln = false
         let i: ulng = 1
         if args.len() > 1 && args.(1) == "build" { i = 2 }
         let positional: bln = false
@@ -30,7 +31,7 @@ mod Cli {
                 if argument == "-o" {
                     i += 1
                     if i >= args.len() {
-                        ret Result[Options[inputs, output, emit_qbe, no_std], 'm', argument, false]
+                        ret Result[Options[inputs, output, emit_qbe, no_std, release], 'm', argument, false]
                     }
                     output = args.(i)
                     i += 1
@@ -46,28 +47,33 @@ mod Cli {
                     i += 1
                     cont
                 }
+                if argument == "--release" {
+                    release = true
+                    i += 1
+                    cont
+                }
                 if argument == "-h" || argument == "--help" {
-                    ret Result[Options[inputs, output, emit_qbe, no_std], '\0', "", true]
+                    ret Result[Options[inputs, output, emit_qbe, no_std, release], '\0', "", true]
                 }
                 if argument.len() > 1 && argument.byte_at(0) == 45 {
-                    ret Result[Options[inputs, output, emit_qbe, no_std], 'o', argument, false]
+                    ret Result[Options[inputs, output, emit_qbe, no_std, release], 'o', argument, false]
                 }
             }
             inputs.add(i)
             i += 1
         }
         if inputs.is_empty() {
-            ret Result[Options[inputs, output, emit_qbe, no_std], 'u', "", false]
+            ret Result[Options[inputs, output, emit_qbe, no_std, release], 'u', "", false]
         }
-        Result[Options[inputs, output, emit_qbe, no_std], '\0', "", false]
+        Result[Options[inputs, output, emit_qbe, no_std, release], '\0', "", false]
     }
 }
 
 fn usage(to_stderr: bln) {
     if to_stderr {
-        IO.eprintln("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std]")
+        IO.eprintln("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std] [--release]")
     } else {
-        IO.println("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std]")
+        IO.println("usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std] [--release]")
     }
 }
 
@@ -136,7 +142,7 @@ fn main(args: Arr(Str)): int {
     if parsed.options.emit_qbe { ret 0 }
 
     let assembly: Str = Driver.concat(output, ".s")
-    let failure: Str = Driver.link(output, il, assembly)
+    let failure: Str = Driver.link(output, il, assembly, parsed.options.release)
     Driver.remove(il)
     Driver.remove(assembly)
     if !failure.is_empty() {

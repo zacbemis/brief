@@ -46,6 +46,7 @@ ir/calls.brf
 ir/literal_values.brf
 ir/references.brf
 ir/records.brf
+ir/copies.brf
 ir/conversions.brf
 ir/hash.brf
 ir/conditional.brf

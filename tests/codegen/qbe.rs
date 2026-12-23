@@ -4,12 +4,36 @@ use brief::diag::SourceMap;
 use brief::{compile_sources_to_qbe, compile_to_qbe};
 
 const STR_SOURCE: &str = include_str!("../../std/str.brf");
+const ARR_SOURCE: &str = include_str!("../../std/collections/arr.brf");
+const VEC_SOURCE: &str = include_str!("../../std/collections/vec.brf");
+const MEM_SOURCE: &str = include_str!("../../std/mem/memory.brf");
 
 fn compile_with_str_to_qbe(path: &str, source: &str) -> String {
     let mut sources = SourceMap::new();
     sources.add_file(path, source);
     sources.add_file("std/str.brf", STR_SOURCE);
     compile_sources_to_qbe(&sources).unwrap()
+}
+
+fn compile_with_vec_to_qbe(path: &str, source: &str) -> String {
+    let mut sources = SourceMap::new();
+    sources.add_file(path, source);
+    sources.add_file("std/collections/arr.brf", ARR_SOURCE);
+    sources.add_file("std/collections/vec.brf", VEC_SOURCE);
+    sources.add_file("std/mem/memory.brf", MEM_SOURCE);
+    compile_sources_to_qbe(&sources).unwrap()
+}
+
+fn function_body<'a>(qbe: &'a str, signature: &str) -> &'a str {
+    let start = qbe.find(signature).unwrap_or_else(|| {
+        panic!(
+            "missing `{signature}`:
+{qbe}"
+        )
+    });
+    let rest = &qbe[start..];
+    let end = rest.find("\n}\n").expect("unterminated function");
+    &rest[..end + 3]
 }
 
 #[test]
@@ -218,7 +242,7 @@ fn sum(self: Point): int {
 fn main(): int {
     let p: Point = Point[1, 2]
     let e: Empty = Empty[]
-    sum(p)
+    sum(p) + sum(new(3, 4))
 }
 ",
     );
@@ -276,6 +300,7 @@ fn main(): int {
         ret 1
     }
     let n: Node = Node[x, null]
+    pick(r, r)
     n.val
 }
 ",
@@ -718,6 +743,8 @@ fn emits_c_entry_wrapper_for_main_with_cli_args() {
 use std.Arr
 use std.Str
 
+fn unused(): int { 9 }
+
 fn main(args: Arr(Str)): int {
     @convert(int, args.len())
 }
@@ -736,5 +763,142 @@ fn main(args: Arr(Str)): int {
     assert!(
         qbe.contains("call $__brief_fn_main(:__brief_gty_std_2eArr_28std_2eStr_29 %args)"),
         "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("function :__brief_mty_3std_3Str $__brief_mfn_3std_3Str_4from(l %p0, l %p1)"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains(
+            "function :__brief_gty_std_2eArr_28std_2eStr_29 $__brief_gfn_std_2eArr_28std_2eStr_29_2efrom(l %p0, l %p1)"
+        ),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains("call $__brief_mfn_3std_3Str_4from(l %cstr, l %slen)"),
+        "qbe:\n{qbe}"
+    );
+    assert!(
+        qbe.contains(
+            "call $__brief_gfn_std_2eArr_28std_2eStr_29_2efrom(l %final_buf, l %final_len)"
+        ),
+        "qbe:\n{qbe}"
+    );
+    assert!(!qbe.contains("__brief_fn_unused"), "qbe:\n{qbe}");
+}
+
+#[test]
+fn prunes_unreachable_functions_and_unused_strings() {
+    let qbe = compile_with_str_to_qbe(
+        "dce.brf",
+        r#"
+use std.Str
+
+fn unused(): Str { "dead-string" }
+fn also_unused(): int { @convert(int, unused().len()) }
+
+fn main(): int {
+    let s: Str = "live-string"
+    if s == "live-string" { 0 } else { 1 }
+}
+"#,
+    );
+
+    assert!(!qbe.contains("__brief_fn_unused"), "qbe:\n{qbe}");
+    assert!(!qbe.contains("__brief_fn_also_unused"), "qbe:\n{qbe}");
+    assert!(!qbe.contains("dead-string"), "qbe:\n{qbe}");
+    // Unused strings are skipped without renumbering the live string symbol.
+    assert!(!qbe.contains("$__brief_str_0"), "qbe:\n{qbe}");
+    assert!(
+        qbe.contains("data $__brief_str_1 = align 1 { b \"live-string\", b 0 }"),
+        "qbe:\n{qbe}"
+    );
+    assert!(qbe.contains("$__brief_str_1, l 11"), "qbe:\n{qbe}");
+}
+
+#[test]
+fn elides_redundant_struct_and_parameter_copies() {
+    let qbe = compile_with_vec_to_qbe(
+        "copies.brf",
+        r#"
+use std.Arr
+use std.memory
+use std.Vec
+
+type Point[x: int, y: int]
+
+fn sum(self: Point): int {
+    self.x + self.y
+}
+
+fn mutate(self: Point): int {
+    self.x = 99
+    self.x + self.y
+}
+
+fn main(): int {
+    let v: Vec(int) = Vec(int).new()
+    v.add(1)
+    let n: ulng = v.len()
+    let x: int = v.(0)
+    let p: Point = Point[10, 20]
+    let s: int = sum(p) + mutate(p)
+    @convert(int, n) + x + s
+}
+"#,
+    );
+
+    let sum = function_body(&qbe, "function w $__brief_fn_sum(:__brief_ty_Point %p0) {");
+    assert!(!sum.contains("blit "), "sum:\n{sum}");
+    assert!(!sum.contains("alloc"), "sum:\n{sum}");
+    assert!(sum.contains("loadw %p0"), "sum:\n{sum}");
+    assert!(sum.contains("add %p0, 4"), "sum:\n{sum}");
+
+    let mutate = function_body(
+        &qbe,
+        "function w $__brief_fn_mutate(:__brief_ty_Point %p0) {",
+    );
+    assert!(!mutate.contains("blit "), "mutate:\n{mutate}");
+    assert!(!mutate.contains("alloc"), "mutate:\n{mutate}");
+    // Writes go through the callee-owned QBE parameter storage directly.
+    assert!(mutate.contains("storew 99, %p0"), "mutate:\n{mutate}");
+
+    let len = function_body(
+        &qbe,
+        "function l $__brief_gfn_std_2eVec_28int_29_2elen(:__brief_gty_std_2eVec_28int_29 %p0) {",
+    );
+    assert!(!len.contains("blit "), "len:\n{len}");
+    assert!(!len.contains("alloc8 24"), "len:\n{len}");
+
+    let index = function_body(
+        &qbe,
+        "function l $__brief_gfn_std_2eVec_28int_29_2e_40index(:__brief_gty_std_2eVec_28int_29 %p0, l %p1) {",
+    );
+    assert!(!index.contains("blit "), "index:\n{index}");
+    assert!(!index.contains("alloc8 24"), "index:\n{index}");
+
+    let main = function_body(&qbe, "export function w $main() {");
+    // Only the `let v = Vec.new()` initialization needs a blit; call
+    // arguments, receivers, and indexing use the source address directly.
+    assert_eq!(main.matches("blit ").count(), 1, "main:\n{main}");
+    assert!(
+        main.contains(
+            "call $__brief_gfn_std_2eVec_28int_29_2elen(:__brief_gty_std_2eVec_28int_29 %l0)"
+        ),
+        "main:\n{main}"
+    );
+    assert!(
+        main.contains(
+            "call $__brief_gfn_std_2eVec_28int_29_2e_40index(:__brief_gty_std_2eVec_28int_29 %l0, l 0)"
+        ),
+        "main:\n{main}"
+    );
+    assert!(
+        main.contains("call $__brief_fn_sum(:__brief_ty_Point %l"),
+        "main:\n{main}"
+    );
+    assert!(
+        main.contains("call $__brief_fn_mutate(:__brief_ty_Point %l"),
+        "main:\n{main}"
     );
 }

@@ -2,20 +2,23 @@ mod driver;
 mod inst;
 mod types;
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use crate::backend::qbe::inst::{
     emit_alloc, emit_block_label, emit_func_symbol, emit_inst, emit_value,
 };
 use crate::backend::qbe::types::{emit_struct_type, qbe_abi_type, qbe_store_op};
-use crate::ir::{IrProgram, IrTerminator, IrValue};
+use crate::ir::{IrInst, IrProgram, IrTerminator, IrValue};
 use crate::sema::MainArgsSpec;
-use crate::types::Type;
+use crate::types::{Callee, Type};
 
 pub use driver::compile_to_executable;
 
 pub fn emit(program: &IrProgram) -> String {
     let mut out = String::with_capacity(program.functions.len() * 256 + 128);
+    let reachable = reachable_functions(program);
+    let used_strings = referenced_strings(program, &reachable);
 
     let mut emitted_header = false;
     for &ty_id in program.types.struct_order() {
@@ -29,6 +32,9 @@ pub fn emit(program: &IrProgram) -> String {
         emitted_header = true;
     }
     for (idx, text) in program.strings.iter().enumerate() {
+        if !used_strings[idx] {
+            continue;
+        }
         emit_string_data(&mut out, idx, text);
         emitted_header = true;
     }
@@ -36,10 +42,16 @@ pub fn emit(program: &IrProgram) -> String {
         out.push('\n');
     }
 
+    let mut emitted_functions = false;
     for (idx, func) in program.functions.iter().enumerate() {
-        if idx > 0 {
+        if !reachable[idx] {
+            continue;
+        }
+        if emitted_functions {
             out.push('\n');
         }
+        emitted_functions = true;
+
         let linkage = if func.is_exported { "export " } else { "" };
         if program.types.is_zero_sized(func.return_type) {
             let _ = write!(out, "{linkage}function $");
@@ -58,6 +70,13 @@ pub fn emit(program: &IrProgram) -> String {
         }
         out.push_str(") {\n");
 
+        let mut agg_params = HashMap::new();
+        for (p_idx, param) in func.params.iter().enumerate() {
+            if program.types.is_aggregate(param.ty) {
+                agg_params.insert(param.id, p_idx as u32);
+            }
+        }
+
         for (block_idx, block) in func.blocks.iter().enumerate() {
             out.push('@');
             emit_block_label(&mut out, block.id);
@@ -66,6 +85,9 @@ pub fn emit(program: &IrProgram) -> String {
             // to live in the function's entry block.
             if block_idx == 0 {
                 for param in &func.params {
+                    if program.types.is_aggregate(param.ty) {
+                        continue;
+                    }
                     emit_alloc(&mut out, &program.types, *param);
                 }
                 for local in &func.locals {
@@ -73,12 +95,10 @@ pub fn emit(program: &IrProgram) -> String {
                 }
                 for (p_idx, param) in func.params.iter().enumerate() {
                     if program.types.is_aggregate(param.ty) {
-                        let size = program.types.get(param.ty).size();
-                        let _ = writeln!(out, "    blit %p{p_idx}, %l{}, {size}", param.id.raw());
-                    } else {
-                        let store_op = qbe_store_op(&program.types, param.ty);
-                        let _ = writeln!(out, "    {store_op} %p{p_idx}, %l{}", param.id.raw());
+                        continue;
                     }
+                    let store_op = qbe_store_op(&program.types, param.ty);
+                    let _ = writeln!(out, "    {store_op} %p{p_idx}, %l{}", param.id.raw());
                 }
             }
             for inst in &block.instructions {
@@ -88,6 +108,7 @@ pub fn emit(program: &IrProgram) -> String {
                     &program.extern_functions,
                     &program.functions,
                     inst,
+                    &agg_params,
                 );
             }
             match block.terminator {
@@ -96,7 +117,7 @@ pub fn emit(program: &IrProgram) -> String {
                 }
                 IrTerminator::Ret(value) => {
                     out.push_str("    ret ");
-                    emit_value(&mut out, value);
+                    emit_value(&mut out, value, &agg_params);
                     out.push('\n');
                 }
                 IrTerminator::Jmp(target) => {
@@ -110,7 +131,7 @@ pub fn emit(program: &IrProgram) -> String {
                     else_block,
                 } => {
                     out.push_str("    jnz ");
-                    emit_value(&mut out, cond);
+                    emit_value(&mut out, cond, &agg_params);
                     out.push_str(", @");
                     emit_block_label(&mut out, then_block);
                     out.push_str(", @");
@@ -126,13 +147,102 @@ pub fn emit(program: &IrProgram) -> String {
     }
 
     if let Some(spec) = program.main_args {
-        if !program.functions.is_empty() {
+        if emitted_functions {
             out.push('\n');
         }
         emit_main_args_wrapper(&mut out, program, spec);
     }
 
     out
+}
+
+fn mark_function(idx: usize, reachable: &mut [bool], work: &mut Vec<usize>) {
+    if !reachable[idx] {
+        reachable[idx] = true;
+        work.push(idx);
+    }
+}
+
+fn reachable_functions(program: &IrProgram) -> Vec<bool> {
+    let mut reachable = vec![false; program.functions.len()];
+    let mut work = Vec::new();
+    mark_function(program.main_id.index(), &mut reachable, &mut work);
+    if let Some(spec) = program.main_args {
+        mark_function(spec.str_from.index(), &mut reachable, &mut work);
+        mark_function(spec.arr_from.index(), &mut reachable, &mut work);
+    }
+    for (idx, func) in program.functions.iter().enumerate() {
+        if func.is_exported {
+            mark_function(idx, &mut reachable, &mut work);
+        }
+    }
+    while let Some(idx) = work.pop() {
+        for block in &program.functions[idx].blocks {
+            for inst in &block.instructions {
+                if let IrInst::Call {
+                    callee: Callee::Defined(id),
+                    ..
+                } = inst
+                {
+                    mark_function(id.index(), &mut reachable, &mut work);
+                }
+            }
+        }
+    }
+    reachable
+}
+
+fn mark_value_strings(value: &IrValue, used: &mut [bool]) {
+    if let IrValue::StringAddr(id) = value {
+        used[*id as usize] = true;
+    }
+}
+
+fn mark_inst_strings(inst: &IrInst, used: &mut [bool]) {
+    match inst {
+        IrInst::StackAlloc { size, .. } => mark_value_strings(size, used),
+        IrInst::Load { .. } => {}
+        IrInst::Store { value, .. } => mark_value_strings(value, used),
+        IrInst::FieldAddr { base, .. } => mark_value_strings(base, used),
+        IrInst::LoadPtr { addr, .. } => mark_value_strings(addr, used),
+        IrInst::StorePtr { value, addr, .. } => {
+            mark_value_strings(value, used);
+            mark_value_strings(addr, used);
+        }
+        IrInst::Call { args, .. } => {
+            for (_, value) in args {
+                mark_value_strings(value, used);
+            }
+        }
+        IrInst::Binary { lhs, rhs, .. } => {
+            mark_value_strings(lhs, used);
+            mark_value_strings(rhs, used);
+        }
+        IrInst::Convert { value, .. } => mark_value_strings(value, used),
+        IrInst::Neg { operand, .. } | IrInst::Not { operand, .. } => {
+            mark_value_strings(operand, used);
+        }
+    }
+}
+
+fn referenced_strings(program: &IrProgram, reachable: &[bool]) -> Vec<bool> {
+    let mut used = vec![false; program.strings.len()];
+    for (idx, func) in program.functions.iter().enumerate() {
+        if !reachable[idx] {
+            continue;
+        }
+        for block in &func.blocks {
+            for inst in &block.instructions {
+                mark_inst_strings(inst, &mut used);
+            }
+            match &block.terminator {
+                IrTerminator::Ret(value) => mark_value_strings(value, &mut used),
+                IrTerminator::Jnz { cond, .. } => mark_value_strings(cond, &mut used),
+                IrTerminator::Jmp(_) | IrTerminator::Trap => {}
+            }
+        }
+    }
+    used
 }
 
 fn emit_main_args_wrapper(out: &mut String, program: &IrProgram, spec: MainArgsSpec) {

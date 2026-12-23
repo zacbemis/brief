@@ -3,7 +3,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std]";
+const USAGE: &str =
+    "usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std] [--release]";
 
 enum CliAction {
     Help,
@@ -15,6 +16,7 @@ struct CliOptions {
     output: Option<PathBuf>,
     emit_qbe: bool,
     no_std: bool,
+    release: bool,
 }
 
 fn main() -> ExitCode {
@@ -43,6 +45,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<CliAction, Strin
     let mut output = None;
     let mut emit_qbe = false;
     let mut no_std = false;
+    let mut release = false;
     let mut positional_only = false;
 
     let mut iter = args.into_iter().peekable();
@@ -72,6 +75,10 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<CliAction, Strin
                     no_std = true;
                     continue;
                 }
+                "--release" => {
+                    release = true;
+                    continue;
+                }
                 "-h" | "--help" => {
                     return Ok(CliAction::Help);
                 }
@@ -94,6 +101,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<CliAction, Strin
         output,
         emit_qbe,
         no_std,
+        release,
     }))
 }
 
@@ -119,7 +127,7 @@ fn run(options: &CliOptions) -> Result<(), String> {
         .clone()
         .unwrap_or_else(|| default_output_path(&options.inputs));
 
-    brief::backend::qbe::compile_to_executable(&qbe_ir, &output_path)
+    brief::backend::qbe::compile_to_executable(&qbe_ir, &output_path, options.release)
 }
 
 fn default_output_path(inputs: &[PathBuf]) -> PathBuf {

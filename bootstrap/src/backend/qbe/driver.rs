@@ -13,7 +13,7 @@ const EMBEDDED_QBE_HASH: &str = env!("BRIEF_EMBEDDED_QBE_HASH");
 
 static EXTRACT_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-pub fn compile_to_executable(qbe_ir: &str, output: &Path) -> Result<(), String> {
+pub fn compile_to_executable(qbe_ir: &str, output: &Path, release: bool) -> Result<(), String> {
     let qbe_bin = resolve_qbe_binary()?;
     let qbe_output = run_piped_command(
         qbe_bin.as_os_str(),
@@ -26,13 +26,18 @@ pub fn compile_to_executable(qbe_ir: &str, output: &Path) -> Result<(), String> 
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| OsStr::new("cc").to_os_string());
     let safe_output = safe_cc_output_path(output);
-    let cc_args = [
+    let mut cc_args: Vec<&OsStr> = vec![
         OsStr::new("-x"),
         OsStr::new("assembler"),
         OsStr::new("-"),
         OsStr::new("-o"),
         safe_output.as_os_str(),
     ];
+    if release {
+        for arg in release_link_args() {
+            cc_args.push(OsStr::new(arg));
+        }
+    }
     let _ = run_piped_command(
         &cc_bin,
         &cc_args,
@@ -41,6 +46,16 @@ pub fn compile_to_executable(qbe_ir: &str, output: &Path) -> Result<(), String> 
     )?;
 
     Ok(())
+}
+
+fn release_link_args() -> &'static [&'static str] {
+    if cfg!(target_os = "linux") {
+        &["-s", "-Wl,--gc-sections,-z,noseparate-code,--build-id=none"]
+    } else if cfg!(unix) {
+        &["-s"]
+    } else {
+        &[]
+    }
 }
 
 fn resolve_qbe_binary() -> Result<PathBuf, String> {

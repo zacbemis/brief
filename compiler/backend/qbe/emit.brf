@@ -1,27 +1,105 @@
 use std.Str
 use std.Ulng
+use std.Vec
 use std.Sys.LibC as C
 use std.memory
 
 mod Backend {
     mod Qbe {
-        fn emit(program: Ir.Program): bln {
-            if !emit_records(program.types) { ret false }
-            for i: ulng in 0..program.strings.len() {
-                if !emit_string(program.strings.(i), i) { ret false }
+        priv fn reachable_functions(program: Ir.Program): Vec(bln) {
+            let reachable: Vec(bln) = Vec(bln).with_capacity(program.functions.len())
+            for 0..program.functions.len() { reachable.add(false) }
+            let work: Vec(ulng) = Vec(ulng).new()
+            if !reachable.(program.main) {
+                reachable.(program.main) = true
+                work.add(program.main)
             }
-            if program.strings.len() > 0 && !write("\n") { ret false }
+            let spec: Sema.MainArgsSpec = program.main_args
+            if spec.str_ty != '\0' {
+                if !reachable.(spec.str_from) {
+                    reachable.(spec.str_from) = true
+                    work.add(spec.str_from)
+                }
+                if !reachable.(spec.arr_from) {
+                    reachable.(spec.arr_from) = true
+                    work.add(spec.arr_from)
+                }
+            }
+            for work.len() > 0 {
+                let id: ulng = work.take()
+                let function: Ir.Function = program.functions.(id)
+                for i: ulng in 0..function.instructions.len() {
+                    let inst: Ir.Inst = function.instructions.(i)
+                    if inst.op == 'C' {
+                        let call: Ir.Call = function.calls.(inst.target)
+                        let callee: ulng = call.callee
+                        if !reachable.(callee) {
+                            reachable.(callee) = true
+                            work.add(callee)
+                        }
+                    }
+                }
+            }
+            work.free()
+            reachable
+        }
+
+        priv fn mark_string_value(value: Ir.Value, used: Vec(bln)) {
+            if value.string != @max(ulng) {
+                used.(value.string) = true
+            }
+        }
+
+        priv fn used_strings(program: Ir.Program, reachable: Vec(bln)): Vec(bln) {
+            let used: Vec(bln) = Vec(bln).with_capacity(program.strings.len())
+            for 0..program.strings.len() { used.add(false) }
             for i: ulng in 0..program.functions.len() {
+                if !reachable.(i) { cont }
+                let function: Ir.Function = program.functions.(i)
+                for j: ulng in 0..function.instructions.len() {
+                    let inst: Ir.Inst = function.instructions.(j)
+                    mark_string_value(inst.left, used)
+                    mark_string_value(inst.right, used)
+                }
+                for a: ulng in 0..function.arguments.len() {
+                    let arg: Ir.Argument = function.arguments.(a)
+                    mark_string_value(arg.value, used)
+                }
+            }
+            used
+        }
+
+        priv fn emit_program(program: Ir.Program, reachable: Vec(bln), used: Vec(bln)): bln {
+            if !emit_records(program.types) { ret false }
+            let any_strings: bln = false
+            for i: ulng in 0..program.strings.len() {
+                if !used.(i) { cont }
+                if !emit_string(program.strings.(i), i) { ret false }
+                any_strings = true
+            }
+            if any_strings && !write("\n") { ret false }
+            for i: ulng in 0..program.functions.len() {
+                if !reachable.(i) { cont }
                 if !emit_function(program, i) { ret false }
             }
             if program.main_args.str_ty != '\0' && program.functions.len() > 0 && !write("\n") { ret false }
-            if program.main_args.str_ty != '\0' && !emit_main_args(program) { ret false }
-            C.fflush(null) == 0
+            let emitted: bln = program.main_args.str_ty == '\0' || emit_main_args(program)
+            emitted && C.fflush(null) == 0
+        }
+
+        fn emit(program: Ir.Program): bln {
+            let reachable: Vec(bln) = reachable_functions(program)
+            let used: Vec(bln) = used_strings(program, reachable)
+            let emitted: bln = emit_program(program, reachable, used)
+            reachable.free()
+            used.free()
+            emitted
         }
 
         priv fn emit_inst(program: Ir.Program, function: Ir.Function, index: ulng): bln {
             let types: Types.Table = program.types
             let inst: Ir.Inst = function.instructions.(index)
+            if inst.op == '\0' { ret true }
             if inst.op == 'C' { ret emit_call(program, function, inst, index) }
             if inst.op == 'b' { ret emit_blit(inst.left, inst.right, inst.target) }
             if inst.op == ':' { ret write("@b") && emit_number(inst.target) && write("\n") }
@@ -38,7 +116,7 @@ mod Backend {
             if inst.op == 's' || inst.op == 'M' {
                 let prefix: bln = write("    store") && write(storage(inst.ty)) && write(" ") && emit_value(inst.left)
                 if !prefix || !write(", ") { ret false }
-                let addr: bln = if inst.op == 's' { write("%l") && emit_number(inst.target) } else { emit_value(inst.right) }
+                let addr: bln = if inst.op == 's' { emit_local_ref(types, function, inst.target) } else { emit_value(inst.right) }
                 ret addr && write("\n")
             }
 
@@ -47,10 +125,10 @@ mod Backend {
             if !(write("    %t") && emit_number(index) && write(" =") && write(dst) && write(" ")) { ret false }
             if inst.op == 'l' || inst.op == 'd' {
                 if !(write(load_mnemonic(inst.ty)) && write(" ")) { ret false }
-                let addr: bln = if inst.op == 'l' { write("%l") && emit_number(inst.target) } else { emit_value(inst.left) }
+                let addr: bln = if inst.op == 'l' { emit_local_ref(types, function, inst.target) } else { emit_value(inst.left) }
                 ret addr && write("\n")
             }
-            if inst.op == 'a' { ret write("copy %l") && emit_number(inst.target) && write("\n") }
+            if inst.op == 'a' { ret write("copy ") && emit_local_ref(types, function, inst.target) && write("\n") }
             if inst.op == 'k' {
                 let op: Str = if types.align(Types.pointee(inst.ty)) == 8 { "alloc8 " } else { "alloc4 " }
                 ret write(op) && emit_value(inst.left) && write("\n")

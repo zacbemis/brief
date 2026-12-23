@@ -1,0 +1,148 @@
+use std.Vec
+
+mod Ir {
+    priv type CopyAddr [found: bln, local: ulng, offset: ulng]
+
+    // Resolve a local address temp, optionally offset by constant field adds.
+    priv fn resolve_local(instructions: Vec(Inst), value: Value): CopyAddr {
+        let offset: ulng = 0
+        let current: Value = value
+        for current.is_temp {
+            let idx: ulng = current.index
+            if idx >= instructions.len() { ret CopyAddr[false, 0, 0] }
+            let inst: Inst = instructions.(idx)
+            if inst.op == 'a' { ret CopyAddr[true, inst.target, offset] }
+            if inst.op == '+' && inst.ty == 'L' && !inst.right.is_temp && inst.right.string == @max(ulng) {
+                offset += inst.right.constant
+                current = inst.left
+                cont
+            }
+            ret CopyAddr[false, 0, 0]
+        }
+        CopyAddr[false, 0, 0]
+    }
+
+    priv fn prune_function_copies(ref function: Function) {
+        let n: ulng = function.instructions.len()
+        if n == 0 { ret }
+        let temp_uses: Vec(ulng) = Vec(ulng).with_capacity(n)
+        let arg_uses: Vec(ulng) = Vec(ulng).with_capacity(n)
+        let arg_pos: Vec(ulng) = Vec(ulng).with_capacity(n)
+        for 0..n {
+            temp_uses.add(0)
+            arg_uses.add(0)
+            arg_pos.add(0)
+        }
+        for i: ulng in 0..n {
+            let inst: Inst = function.instructions.(i)
+            if inst.left.is_temp && inst.left.index < n { temp_uses.(inst.left.index) += 1 }
+            if inst.right.is_temp && inst.right.index < n { temp_uses.(inst.right.index) += 1 }
+        }
+        let arg_owner: Vec(ulng) = Vec(ulng).with_capacity(function.arguments.len())
+        for 0..function.arguments.len() { arg_owner.add(@max(ulng)) }
+        for i: ulng in 0..n {
+            let inst: Inst = function.instructions.(i)
+            if inst.op == 'C' {
+                let call: Call = function.calls.(inst.target)
+                for a: ulng in call.first..call.first + call.count {
+                    arg_owner.(a) = i
+                }
+            }
+        }
+        for a: ulng in 0..function.arguments.len() {
+            let arg: Argument = function.arguments.(a)
+            if arg.value.is_temp && arg.value.index < n {
+                temp_uses.(arg.value.index) += 1
+                arg_uses.(arg.value.index) += 1
+                arg_pos.(arg.value.index) = a
+            }
+        }
+
+        // A copied aggregate that only feeds one call argument can pass the
+        // original address when nothing between the copy and call mutates it.
+        // Walk backwards so later argument copies are already removed.
+        let i: ulng = n
+        for i > 0 {
+            i -= 1
+            let inst: Inst = function.instructions.(i)
+            if inst.op != 'b' { cont }
+            if !inst.right.is_temp { cont }
+            let dst: ulng = inst.right.index
+            if dst >= n { cont }
+            let def: Inst = function.instructions.(dst)
+            if def.op != 'a' { cont }
+            if temp_uses.(dst) != 2 || arg_uses.(dst) != 1 { cont }
+            let a: ulng = arg_pos.(dst)
+            if a >= arg_owner.len() { cont }
+            let target: ulng = arg_owner.(a)
+            if target == @max(ulng) || target <= i { cont }
+            if !Types.is_record(function.arguments.(a).ty) { cont }
+
+            let base: CopyAddr = resolve_local(function.instructions, inst.left)
+            let size: ulng = inst.target
+            let safe: bln = true
+            for k: ulng in i + 1..target {
+                let mid: Inst = function.instructions.(k)
+                if mid.op == '\0' { cont }
+                if mid.op == 'C' || mid.op == ':' || mid.op == 'j' || mid.op == '?'
+                    || mid.op == 'r' || mid.op == 'h' {
+                    safe = false
+                    break
+                }
+                if mid.op == 's' || mid.op == 'M' || mid.op == 'b' {
+                    if !base.found {
+                        safe = false
+                        break
+                    }
+                    if mid.op == 'M' {
+                        safe = false
+                        break
+                    }
+                    if mid.op == 's' {
+                        if mid.target == base.local {
+                            let wsize: ulng = Types.size(mid.ty)
+                            if wsize > 0 && base.offset < wsize {
+                                safe = false
+                                break
+                            }
+                        }
+                    } else {
+                        let dest: CopyAddr = resolve_local(function.instructions, mid.right)
+                        if !dest.found {
+                            safe = false
+                            break
+                        }
+                        if dest.local == base.local {
+                            let d0: ulng = dest.offset
+                            let d1: ulng = d0 + mid.target
+                            let s0: ulng = base.offset
+                            let s1: ulng = s0 + size
+                            if s0 < d1 && d0 < s1 {
+                                safe = false
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+            if !safe { cont }
+            function.arguments.(a).value = inst.left
+            function.instructions.(i).op = '\0'
+            if inst.left.is_temp && inst.left.index < n {
+                arg_uses.(inst.left.index) += 1
+                arg_pos.(inst.left.index) = a
+            }
+        }
+        temp_uses.free()
+        arg_uses.free()
+        arg_pos.free()
+        arg_owner.free()
+    }
+
+    priv fn prune_copies(ref functions: Vec(Function)) {
+        for i: ulng in 0..functions.len() {
+            ref function: Function = functions.(i)
+            prune_function_copies(function)
+        }
+    }
+}

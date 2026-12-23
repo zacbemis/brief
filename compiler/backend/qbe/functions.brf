@@ -2,6 +2,18 @@ use std.Str
 
 mod Backend {
     mod Qbe {
+        priv fn direct_record_param(types: Types.Table, function: Ir.Function, index: ulng): bln {
+            index < function.param_count && Types.is_record(function.locals.(index))
+                && types.size(function.locals.(index)) > 0
+        }
+
+        priv fn emit_local_ref(types: Types.Table, function: Ir.Function, index: ulng): bln {
+            if direct_record_param(types, function, index) {
+                ret write("%p") && emit_number(index)
+            }
+            write("%l") && emit_number(index)
+        }
+
         priv fn emit_function(program: Ir.Program, id: ulng): bln {
             let function: Ir.Function = program.functions.(id)
             if !function.extern_name.is_empty() { ret true }
@@ -23,6 +35,8 @@ mod Backend {
                 let ty: chr = function.locals.(i)
                 let size: ulng = types.size(ty)
                 if size == 0 { cont }
+                // Aggregate parameters already point at callee-owned storage.
+                if direct_record_param(types, function, i) { cont }
                 let alloc: Str = if types.align(ty) == 8 { " =l alloc8 " } else { " =l alloc4 " }
                 if !(write("    %l") && emit_number(i) && write(alloc) && emit_number(size) && write("\n")) { ret false }
             }
@@ -30,11 +44,10 @@ mod Backend {
                 let ty: chr = function.locals.(i)
                 let size: ulng = types.size(ty)
                 if size == 0 { cont }
-                // Parameters are mutable by-value locals, initialized on entry.
-                if Types.is_record(ty) {
-                    if !(write("    blit %p") && emit_number(i) && write(", %l") && emit_number(i)
-                        && write(", ") && emit_number(size) && write("\n")) { ret false }
-                } else if !(write("    store") && write(storage(ty)) && write(" %p") && emit_number(i)
+                // Aggregate parameters keep their QBE parameter storage directly;
+                // scalar parameters stay mutable by-value locals copied on entry.
+                if Types.is_record(ty) { cont }
+                if !(write("    store") && write(storage(ty)) && write(" %p") && emit_number(i)
                     && write(", %l") && emit_number(i) && write("\n")) { ret false }
             }
             for i: ulng in 0..function.instructions.len() {

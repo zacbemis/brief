@@ -39,7 +39,7 @@ mod Driver {
 
     // Assemble and link the emitted IL the same way stage 0's driver does,
     // with temp files instead of pipes. Returns "" on success.
-    fn link(output: Str, il: Str, assembly: Str): Str {
+    fn link(output: Str, il: Str, assembly: Str, release: bln): Str {
         let qbe: Str = env("QBE")
         if qbe.is_empty() { qbe = "qbe" }
         if Process.run([qbe, il, "-o", assembly]) != 0 {
@@ -47,7 +47,13 @@ mod Driver {
         }
         let cc: Str = env("CC")
         if cc.is_empty() { cc = "cc" }
-        if Process.run([cc, assembly, "-o", output]) != 0 {
+        let status: int = 0
+        if release {
+            status = Process.run([cc, assembly, "-o", output, "-s", "-Wl,--gc-sections,-z,noseparate-code,--build-id=none"])
+        } else {
+            status = Process.run([cc, assembly, "-o", output])
+        }
+        if status != 0 {
             ret "failed to run the C compiler; install `cc` or set `CC`"
         }
         ""

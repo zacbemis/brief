@@ -1,7 +1,8 @@
 use crate::ir::builder::{FunctionLowerer, dummy_value};
 use crate::ir::inst::{IrBinOp, IrInst, IrTerminator, IrValue};
 use crate::sema::{
-    TypedBinaryOp, TypedExpr, TypedExprKind, TypedLogicalOp, TypedPtrOp, TypedUnaryOp,
+    TypedBinaryOp, TypedBlock, TypedExpr, TypedExprKind, TypedLogicalOp, TypedPlace,
+    TypedPlaceKind, TypedPtrOp, TypedStmt, TypedUnaryOp,
 };
 use crate::types::{Callee, TypeId};
 
@@ -87,9 +88,15 @@ impl FunctionLowerer<'_> {
                 IrValue::Temp(dst)
             }
             TypedExprKind::Call { callee, args } => {
+                let mut later_pure = true;
+                let mut borrow_safe = vec![false; args.len()];
+                for idx in (0..args.len()).rev() {
+                    borrow_safe[idx] = later_pure;
+                    later_pure &= expr_is_pure(&args[idx]);
+                }
                 let mut lowered_args = Vec::new();
                 for (idx, arg) in args.iter().enumerate() {
-                    let value = if idx + 1 == args.len() {
+                    let value = if borrow_safe[idx] {
                         self.lower_expr_no_alias(arg)
                     } else {
                         self.lower_expr(arg)
@@ -682,4 +689,59 @@ impl FunctionLowerer<'_> {
         });
         self.normalize_subword(IrValue::Temp(dst), ty)
     }
+}
+
+fn expr_is_pure(expr: &TypedExpr) -> bool {
+    match &expr.kind {
+        TypedExprKind::IntLit(_)
+        | TypedExprKind::FloatLit(_)
+        | TypedExprKind::CharLit(_)
+        | TypedExprKind::BoolLit(_)
+        | TypedExprKind::UnitLit
+        | TypedExprKind::NullLit
+        | TypedExprKind::Local(_)
+        | TypedExprKind::Trap => true,
+        TypedExprKind::StrLit { .. }
+        | TypedExprKind::Call { .. }
+        | TypedExprKind::ListLit { .. } => false,
+        TypedExprKind::StackAlloc { count, .. } => expr_is_pure(count),
+        TypedExprKind::AddrOf(place) => place_is_pure(place),
+        TypedExprKind::Deref(inner)
+        | TypedExprKind::CastPtr(inner)
+        | TypedExprKind::Cast { expr: inner, .. }
+        | TypedExprKind::Hash(inner)
+        | TypedExprKind::Unary { operand: inner, .. } => expr_is_pure(inner),
+        TypedExprKind::PtrArith { base, offset, .. } => expr_is_pure(base) && expr_is_pure(offset),
+        TypedExprKind::StructLit { fields, .. } => fields.iter().all(expr_is_pure),
+        TypedExprKind::FieldAccess { target, .. } => expr_is_pure(target),
+        TypedExprKind::Binary { lhs, rhs, .. } | TypedExprKind::Logical { lhs, rhs, .. } => {
+            expr_is_pure(lhs) && expr_is_pure(rhs)
+        }
+        TypedExprKind::Block(block) => block_is_pure(block),
+        TypedExprKind::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            expr_is_pure(condition)
+                && block_is_pure(then_branch)
+                && else_branch.as_deref().is_none_or(expr_is_pure)
+        }
+    }
+}
+
+fn place_is_pure(place: &TypedPlace) -> bool {
+    match &place.kind {
+        TypedPlaceKind::Local(_) => true,
+        TypedPlaceKind::Deref(ptr) => expr_is_pure(ptr),
+        TypedPlaceKind::Field { base, .. } => place_is_pure(base),
+    }
+}
+
+fn block_is_pure(block: &TypedBlock) -> bool {
+    block
+        .stmts
+        .iter()
+        .all(|stmt| matches!(stmt, TypedStmt::Expr(expr) if expr_is_pure(expr)))
+        && block.tail.as_deref().is_none_or(expr_is_pure)
 }

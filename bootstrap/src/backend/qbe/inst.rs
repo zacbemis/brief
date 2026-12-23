@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use crate::backend::qbe::types::{
@@ -7,7 +8,7 @@ use crate::backend::qbe::types::{
 use crate::ir::{
     BlockId, IrBinOp, IrConvOp, IrExternFunction, IrFunction, IrInst, IrLocal, IrValue,
 };
-use crate::types::{Callee, Type, TypeTable};
+use crate::types::{Callee, LocalId, Type, TypeTable};
 
 pub(super) fn emit_func_symbol(out: &mut String, func: &IrFunction) {
     if func.is_exported {
@@ -48,64 +49,79 @@ fn qbe_stack_align(align: u32) -> u32 {
     }
 }
 
+pub(super) fn emit_local_ref(out: &mut String, local: LocalId, agg_params: &HashMap<LocalId, u32>) {
+    if let Some(&param_idx) = agg_params.get(&local) {
+        let _ = write!(out, "%p{param_idx}");
+    } else {
+        let _ = write!(out, "%l{}", local.raw());
+    }
+}
+
 pub(super) fn emit_inst(
     out: &mut String,
     types: &TypeTable,
     extern_functions: &[IrExternFunction],
     functions: &[IrFunction],
     inst: &IrInst,
+    agg_params: &HashMap<LocalId, u32>,
 ) {
     match inst {
         IrInst::StackAlloc { dst, align, size } => {
             let align = qbe_stack_align(*align);
             let _ = write!(out, "    %t{} =l alloc{align} ", dst.0);
-            emit_value(out, *size);
+            emit_value(out, *size, agg_params);
             out.push('\n');
         }
         IrInst::Load { dst, ty, local } => {
             let qbe_ty = qbe_base_type(types, *ty);
             let load_op = qbe_load_op(types, *ty);
-            let _ = writeln!(out, "    %t{} ={qbe_ty} {load_op} %l{}", dst.0, local.raw());
+            let _ = write!(out, "    %t{} ={qbe_ty} {load_op} ", dst.0);
+            emit_local_ref(out, *local, agg_params);
+            out.push('\n');
         }
         IrInst::Store { ty, value, local } => {
             if types.is_aggregate(*ty) {
                 let size = types.get(*ty).size();
                 out.push_str("    blit ");
-                emit_value(out, *value);
-                let _ = writeln!(out, ", %l{}, {size}", local.raw());
+                emit_value(out, *value, agg_params);
+                out.push_str(", ");
+                emit_local_ref(out, *local, agg_params);
+                let _ = writeln!(out, ", {size}");
             } else {
                 let store_op = qbe_store_op(types, *ty);
                 let _ = write!(out, "    {store_op} ");
-                emit_value(out, *value);
-                let _ = writeln!(out, ", %l{}", local.raw());
+                emit_value(out, *value, agg_params);
+                out.push_str(", ");
+                emit_local_ref(out, *local, agg_params);
+                out.push('\n');
             }
         }
         IrInst::FieldAddr { dst, base, offset } => {
             let _ = write!(out, "    %t{} =l add ", dst.0);
-            emit_value(out, *base);
+            emit_value(out, *base, agg_params);
             let _ = writeln!(out, ", {offset}");
         }
         IrInst::LoadPtr { dst, ty, addr } => {
             let qbe_ty = qbe_base_type(types, *ty);
             let load_op = qbe_load_op(types, *ty);
             let _ = write!(out, "    %t{} ={qbe_ty} {load_op} ", dst.0);
-            emit_value(out, *addr);
+            emit_value(out, *addr, agg_params);
             out.push('\n');
         }
         IrInst::StorePtr { ty, value, addr } => {
             if types.is_aggregate(*ty) {
                 let size = types.get(*ty).size();
                 out.push_str("    blit ");
-                emit_value(out, *value);
+                emit_value(out, *value, agg_params);
                 out.push_str(", ");
-                emit_value(out, *addr);
+                emit_value(out, *addr, agg_params);
                 let _ = writeln!(out, ", {size}");
             } else {
                 let store_op = qbe_store_op(types, *ty);
                 let _ = write!(out, "    {store_op} ");
-                emit_value(out, *value);
+                emit_value(out, *value, agg_params);
                 out.push_str(", ");
-                emit_value(out, *addr);
+                emit_value(out, *addr, agg_params);
                 out.push('\n');
             }
         }
@@ -143,7 +159,7 @@ pub(super) fn emit_inst(
                 }
                 let arg_qbe_ty = qbe_abi_type(types, *arg_ty);
                 let _ = write!(out, "{arg_qbe_ty} ");
-                emit_value(out, *arg_val);
+                emit_value(out, *arg_val, agg_params);
             }
             out.push_str(")\n");
         }
@@ -158,9 +174,9 @@ pub(super) fn emit_inst(
             let qbe_ty = qbe_base_type(types, *ty);
             let op_name = qbe_binary_op(*op, types.get(*operand_ty));
             let _ = write!(out, "    %t{} ={qbe_ty} {op_name} ", dst.0);
-            emit_value(out, *lhs);
+            emit_value(out, *lhs, agg_params);
             out.push_str(", ");
-            emit_value(out, *rhs);
+            emit_value(out, *rhs, agg_params);
             out.push('\n');
         }
         IrInst::Convert {
@@ -189,19 +205,19 @@ pub(super) fn emit_inst(
                 IrConvOp::DToUi => "dtoui",
             };
             let _ = write!(out, "    %t{} ={qbe_ty} {op_name} ", dst.0);
-            emit_value(out, *value);
+            emit_value(out, *value, agg_params);
             out.push('\n');
         }
         IrInst::Neg { dst, ty, operand } => {
             let qbe_ty = qbe_base_type(types, *ty);
             let _ = write!(out, "    %t{} ={qbe_ty} neg ", dst.0);
-            emit_value(out, *operand);
+            emit_value(out, *operand, agg_params);
             out.push('\n');
         }
         IrInst::Not { dst, ty, operand } => {
             let qbe_ty = qbe_base_type(types, *ty);
             let _ = write!(out, "    %t{} ={qbe_ty} ceqw ", dst.0);
-            emit_value(out, *operand);
+            emit_value(out, *operand, agg_params);
             out.push_str(", 0\n");
         }
     }
@@ -285,7 +301,7 @@ fn qbe_binary_op(op: IrBinOp, operand_ty: &Type) -> &'static str {
     }
 }
 
-pub(super) fn emit_value(out: &mut String, value: IrValue) {
+pub(super) fn emit_value(out: &mut String, value: IrValue, agg_params: &HashMap<LocalId, u32>) {
     match value {
         IrValue::ConstInt(v) => {
             let _ = write!(out, "{v}");
@@ -305,7 +321,7 @@ pub(super) fn emit_value(out: &mut String, value: IrValue) {
             let _ = write!(out, "{}", u8::from(v));
         }
         IrValue::LocalAddr(id) => {
-            let _ = write!(out, "%l{}", id.raw());
+            emit_local_ref(out, id, agg_params);
         }
         IrValue::StringAddr(id) => {
             let _ = write!(out, "$__brief_str_{id}");

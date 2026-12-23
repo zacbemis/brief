@@ -11,6 +11,7 @@ mod literals;
 mod loops;
 mod main_args;
 mod modules;
+mod optimizations;
 mod param_modules;
 mod pipes;
 mod primitives;

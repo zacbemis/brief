@@ -12,6 +12,7 @@ mod Ir {
     // type; for memory instructions it describes the slot's storage type.
     // Record values are addresses of value copies; blits carry byte size in
     // target. Scalar conversions encode the source type in target instead.
+    // An op of '\0' marks an instruction removed by a lowering pass.
     type Inst [op: chr, ty: chr, left: Value, right: Value, target: ulng, otherwise: ulng]
     type Argument [ty: chr, value: Value]
     type Call [callee: ulng, first: ulng, count: ulng]
@@ -42,6 +43,7 @@ mod Ir {
         for i: ulng in 0..program.functions.len() {
             functions.add(lower_function(program.functions.(i), program.types))
         }
+        prune_copies(functions)
         Program[functions, program.main, program.types, copy_strings(program.strings), program.main_args]
     }
 

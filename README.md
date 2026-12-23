@@ -32,7 +32,7 @@ brief examples/base.brf --emit-qbe
 ```
 
 ```text
-usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std]
+usage: brief [build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std] [--release]
 ```
 
 ## Example
@@ -287,9 +287,11 @@ Identical string literals share one static buffer.
 Stage 1 loads the standard library from `$BRIEF_STD` when set, otherwise from
 `std` next to the executable or the first input, and finally from `std` in the
 working directory; `--no-std` disables that. Its command line matches stage 0:
-`[build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std]`. Without
+`[build] <input.brf>... [-o <output>] [--emit-qbe] [--no-std] [--release]`. Without
 `--emit-qbe`, the compiler assembles and links the program, running QBE (from
-`$QBE` or `PATH`) and the C compiler (from `$CC` or `PATH`).
+`$QBE` or `PATH`) and the C compiler (from `$CC` or `PATH`). `--release` strips symbols
+and, on Linux/ELF, passes compact-layout linker flags (`-z noseparate-code`,
+`--build-id=none`, `--gc-sections`) to the C compiler.
 
 [`examples/bootstrap.brf`](examples/bootstrap.brf) grows with stage 1 and
 must return `42` under both compilers. To compare their generated QBE IL:
