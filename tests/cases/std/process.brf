@@ -1,0 +1,14 @@
+// expect-stdout: a b;$*
+
+use std.Arr
+use std.Process
+use std.Str
+
+fn main(): int {
+    if Process.run(["true"]) != 0 || Process.run(["false"]) != 1 { ret 1 }
+    if Process.run(["__brief_missing_executable__"]) != 127 { ret 2 }
+    if Process.run(Arr(Str).empty()) != -1 || Process.run([""]) != -1 { ret 3 }
+    if Process.run(["tr\0ue"]) != -1 || Process.run(["echo", "ok", "bad\0arg"]) != -1 { ret 4 }
+    let wrapped: Str = "[a b;$*]"
+    Process.run(["printf", "%s\n", wrapped.slice(1, 7)])
+}

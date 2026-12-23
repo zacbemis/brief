@@ -1,0 +1,7 @@
+// helper
+
+mod Parity {
+    pub mod Inner {
+        pub fn odd(n: int): bln { !done(n) && even(prev(n)) }
+    }
+}

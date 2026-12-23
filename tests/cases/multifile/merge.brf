@@ -1,0 +1,12 @@
+// extra-file: even.brf
+// extra-file: odd.brf
+
+mod Parity {
+    fn done(n: int): bln { n == 0 }
+}
+
+fn main(): int {
+    if !Parity.Inner.even(42) || Parity.Inner.odd(42) { ret 1 }
+    if Parity.Inner.even(17) || !Parity.Inner.odd(17) { ret 2 }
+    0
+}

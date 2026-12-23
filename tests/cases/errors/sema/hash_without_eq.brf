@@ -1,0 +1,7 @@
+// expect-error: contract `@Hash` requires `@Eq`
+
+mod Key: @Hash {
+    pub type Key [n: int]
+    pub fn @hash(a: Key): ulng { @hash(a.n) }
+}
+fn main(): int { 0 }

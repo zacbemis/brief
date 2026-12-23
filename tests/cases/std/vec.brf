@@ -1,0 +1,37 @@
+use std.Vec(int) as Ints
+
+fn main(): int {
+    let dst: Ints = Ints.with_capacity(1)
+    let src: Ints = [20, 30]
+    dst.add(10)
+    dst.add_all(src)
+    src.free()
+    if dst.len() != 3 || dst.cap() != 4 { ret 1 }
+    dst.add_all(dst)
+    if dst.len() != 6 || dst.cap() != 8 { ret 2 }
+    dst.reserve_exact(6)
+    ref saved: int = dst.first()
+    dst.add_all(dst)
+    if dst.len() != 12 || dst.cap() != 12 || dst.first().adr != saved.adr { ret 3 }
+    for i: ulng in 0..12 {
+        if dst.(i) != (@convert(int, i % 3) + 1) * 10 { ret 4 }
+    }
+    let copy: Ints = dst.clone()
+    copy.values().0 = 99
+    if dst.first() != 10 || copy.cap() != copy.len() { ret 5 }
+    copy.truncate(3)
+    copy.insert(1, 42)
+    if copy.remove(2) != 20 || copy.swap_remove(0) != 99 { ret 6 }
+    copy.reverse()
+    copy.shrink_to_fit()
+    if copy.cap() != 2 || copy.take() != 30 || copy.peek() != 42 { ret 7 }
+    copy.clear()
+    copy.shrink_to_fit()
+    if !copy.is_empty() || copy.cap() != 0 { ret 8 }
+    copy.free()
+    dst.free()
+    for i: int in 0..4096 { dst.add(i) }
+    for i: int in 0..4096 { if dst.take() != 4095 - i { ret 9 } }
+    dst.free()
+    0
+}

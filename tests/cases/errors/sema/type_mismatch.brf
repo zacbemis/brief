@@ -1,0 +1,6 @@
+// expect-error: expected `int`, found `bln`
+
+fn main(): int {
+    let value: int = true
+    value
+}

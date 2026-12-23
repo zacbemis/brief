@@ -1,0 +1,13 @@
+// run-arg: hello world
+// run-arg: $();*
+// run-arg: café
+// run-arg:
+
+use std.Arr
+use std.Str
+
+fn main(args: Arr(Str)): int {
+    if args.len() != 5 || args.0.is_empty() { ret 1 }
+    if args.1 != "hello world" || args.2 != "$();*" || args.3 != "café" || args.4 != "" { ret 2 }
+    0
+}

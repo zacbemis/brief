@@ -1,0 +1,97 @@
+// opt-modes
+// extra-file: ../trap_helper.brf
+
+use std.Arr
+use std.Str
+use std.Vec
+use std.Map
+use std.Set
+use std.Arena
+
+fn main(args: Arr(Str)): int {
+    if args.len() == 1 {
+        ret check_traps(args.0, [
+            "arr-null", "arr-read", "arr-write", "arr-empty", "arr-first", "arr-last", "arr-reverse",
+            "arr-end", "arr-past", "arr-copy", "arr-swap-a", "arr-swap-b", "arr-swap-same",
+            "vec-null", "vec-read", "vec-write", "vec-first", "vec-last", "vec-peek", "vec-take",
+            "vec-insert", "vec-remove", "vec-swap-remove", "vec-swap-a", "vec-swap-b", "vec-swap-same",
+            "vec-slice", "vec-sum", "vec-exact-sum", "vec-grow", "vec-exact-size", "vec-capacity",
+            "map-missing", "map-empty", "map-remove", "map-twice", "map-key", "map-values",
+            "map-reserve", "set-remove", "set-value", "set-null", "set-reserve",
+            "arena-zero", "arena-align", "arena-size", "arena-array", "arena-capacity"])
+    }
+    let name: Str = trap_case(args)
+    let max: ulng = @max(ulng)
+    // Multiplying this count by @size(int) would wrap to four bytes.
+    let count: ulng = 4611686018427387905
+    let empty: Arr(int) = Arr(int).empty()
+    let a: Arr(int) = [42]
+    if name == "arr-null" { Arr(int).from(null, 1) }
+    if name == "arr-read" { a.(a.len()) }
+    if name == "arr-write" { a.1 = 1 }
+    if name == "arr-empty" { empty.0 = 1 }
+    if name == "arr-first" { empty.first() }
+    if name == "arr-last" { empty.last() }
+    if name == "arr-reverse" { a.slice(1, 0) }
+    if name == "arr-end" { a.slice(0, 2) }
+    if name == "arr-past" { a.slice(2, 2) }
+    if name == "arr-copy" { empty.copy_from(a) }
+    if name == "arr-swap-a" { a.swap(1, 0) }
+    if name == "arr-swap-b" { a.swap(0, 1) }
+    if name == "arr-swap-same" { a.swap(1, 1) }
+
+    let none: Vec(int) = Vec(int).new()
+    let v: Vec(int) = Vec(int).with_capacity(3)
+    v.add(42)
+    if name == "vec-null" { Vec(int).from(null, 1) }
+    if name == "vec-read" { v.(v.len()) }
+    if name == "vec-write" { v.1 = 1 }
+    if name == "vec-first" { none.first() }
+    if name == "vec-last" { none.last() }
+    if name == "vec-peek" { none.peek() }
+    if name == "vec-take" { none.take() }
+    if name == "vec-insert" { v.insert(2, 1) }
+    if name == "vec-remove" { v.remove(1) }
+    if name == "vec-swap-remove" { v.swap_remove(1) }
+    if name == "vec-swap-a" { v.swap(1, 0) }
+    if name == "vec-swap-b" { v.swap(0, 1) }
+    if name == "vec-swap-same" { v.swap(1, 1) }
+    if name == "vec-slice" { v.values().slice(0, 2) }
+    if name == "vec-sum" { v.reserve(max) }
+    if name == "vec-exact-sum" { v.reserve_exact(max) }
+    if name == "vec-grow" { none.reserve(max) }
+    if name == "vec-exact-size" { none.reserve_exact(count) }
+    if name == "vec-capacity" { Vec(int).with_capacity(count) }
+    none.free()
+    v.free()
+
+    let map: Map(int, int) = Map(int, int).new()
+    if name == "map-empty" { map.(1) }
+    map.add(1, 10)
+    if name == "map-missing" { map.(2) }
+    if name == "map-remove" { map.remove(2) }
+    if name == "map-twice" {
+        map.remove(1)
+        map.remove(1)
+    }
+    if name == "map-key" { map.key_at(1) }
+    if name == "map-values" { map.values().1 }
+    if name == "map-reserve" { map.reserve(max) }
+    map.free()
+    let set: Set(int) = [1]
+    if name == "set-remove" { set.remove(2) }
+    if name == "set-value" { set.value_at(1) }
+    if name == "set-null" { Set(int).from(null, 1) }
+    if name == "set-reserve" { set.reserve_exact(max) }
+    set.free()
+
+    let arena: Arena = Arena.new()
+    arena.reset()
+    if name == "arena-zero" { arena.alloc(8, 0) }
+    if name == "arena-align" { arena.alloc(8, 12) }
+    if name == "arena-size" { arena.alloc(max, 8) }
+    if name == "arena-array" { arena.alloc_array(int)(count) }
+    if name == "arena-capacity" { Arena.with_capacity(max) }
+    arena.free()
+    0
+}

@@ -1,0 +1,3 @@
+// expect-error: missing `main` function
+
+mod Other { pub fn main(): int { 0 } }

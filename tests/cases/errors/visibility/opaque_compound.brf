@@ -1,0 +1,8 @@
+// extra-file: bank.brf
+// expect-error: private field `balance`
+
+fn main(): int {
+    let account: Bank = Bank.open()
+    account.balance += 1
+    0
+}

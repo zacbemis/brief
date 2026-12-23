@@ -1,0 +1,8 @@
+// expect-error: cannot modify `const` field
+
+type Header [const version: int]
+fn main(): int {
+    let h: Header = Header[1]
+    h.version += 1
+    h.version
+}

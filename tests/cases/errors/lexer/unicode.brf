@@ -1,0 +1,3 @@
+// expect-error: invalid Unicode
+
+fn main(): int { @convert(int, '\u{D800}') }

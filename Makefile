@@ -5,10 +5,11 @@ SEED_IR := bootstrap/brief.ll.gz
 SEED := build/brief-seed
 BRIEF := build/brief
 STAGE2 := build/brief-stage2
+TEST_RUNNER := build/brief-test
 INPUTS := compiler/sources.txt $(SOURCES) $(wildcard std/*.brf std/*/*.brf)
 ENV := BRIEF_STD="$(abspath std)" CLANG="$(CLANG)"
 
-.PHONY: all seed build stage1 release stage2 update-seed clean
+.PHONY: all seed build stage1 release stage2 test check update-seed clean
 .DELETE_ON_ERROR:
 
 all: build
@@ -35,6 +36,15 @@ stage2: $(STAGE2)
 	$(ENV) $(STAGE2) $(SOURCES) --emit-llvm -o build/stage2.ll
 	cmp -s build/stage1.ll build/stage2.ll
 	rm build/stage1.ll build/stage2.ll
+
+$(TEST_RUNNER): tests/runner.brf $(BRIEF)
+	$(ENV) $(BRIEF) $< -o $@
+
+export FILTER
+test: build $(TEST_RUNNER)
+	$(ENV) $(TEST_RUNNER) $(BRIEF) "$$FILTER"
+
+check: stage2 test
 
 update-seed: stage2
 	$(ENV) $(STAGE2) $(SOURCES) --emit-llvm -o build/brief.ll

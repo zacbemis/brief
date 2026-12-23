@@ -1,0 +1,6 @@
+// expect-error: recursive type
+// expect-error: has infinite size
+
+type A [b: B]
+type B [a: A]
+fn main(): int { 0 }

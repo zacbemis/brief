@@ -1,0 +1,9 @@
+// compile-flag: --no-std
+// expect-error: unknown module
+
+use std.Str
+
+fn main(): int {
+    let text: Str = "missing"
+    @convert(int, text.len())
+}

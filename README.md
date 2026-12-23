@@ -318,6 +318,38 @@ compiler/
 └── sources.txt       ordered compiler source list
 ```
 
-Add new compiler sources to `compiler/sources.txt`. Run `make stage2` to
-check self-hosting. For a smoke test, compile and run
-[`examples/bootstrap.brf`](examples/bootstrap.brf); it should exit with status `42`.
+Add new compiler sources to `compiler/sources.txt`.
+
+```sh
+make test                    # build and run the Brief-native suite
+make test FILTER=visibility  # substring of a fixture path or built-in test name
+make stage2                  # compare stage 1 and stage 2 LLVM IR byte for byte
+make check                   # stage2 and test
+```
+
+`tests/runner.brf` builds as `build/brief-test [compiler-path [filter]]`.
+Run it from the repository root; the compiler defaults to `build/brief`.
+For a custom compiler, place `std/` at `../std` relative to its executable
+directory or set `BRIEF_STD`. The `cli/path-std` test deliberately unsets
+`BRIEF_STD`, so it requires the executable-relative layout.
+It tests the CLI and examples, then discovers `.brf` fixtures under
+`tests/cases/{lang,std,multifile,errors}/`. A filter matching no tests fails.
+The runner uses Linux process APIs, `find`, `env`, and `/bin/rm`. The trap
+fixtures expect LLVM's x86-64 `SIGILL` (status 132).
+
+Fixtures compile and run with expected exit status 0 by default. Put directives
+in the initial comment block, for example:
+
+```text
+// opt-modes
+// run-arg: greeting
+// stdin: world
+// expect-stdout: hello world
+```
+
+Each `stdin` or `expect-stdout` line includes a final newline. Repeat
+`expect-stderr-contains` for runtime diagnostics or `expect-error` for required
+compiler errors. Use `compile-flag: --emit-llvm` with `expect-ir-contains` or
+`expect-ir-not-contains` to check IR. `extra-file` paths are relative to the
+fixture; start support files with `// helper`. See [the runner](tests/runner.brf)
+for the complete rules.

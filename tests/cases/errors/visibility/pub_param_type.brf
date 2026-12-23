@@ -1,0 +1,4 @@
+// expect-error: `pub` is only allowed on module items
+
+fn f(x: pub int) {}
+fn main(): int { 0 }

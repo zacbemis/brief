@@ -1,0 +1,7 @@
+// extra-file: bank.brf
+// expect-error: cannot construct type with private fields: `Bank`
+
+fn main(): int {
+    let account: Bank = Bank[1]
+    0
+}

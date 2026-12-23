@@ -1,0 +1,5 @@
+// expect-error: does not satisfy `@Hash`
+
+type Key [n: int]
+mod Hasher(T: @Hash) { pub fn apply(x: T): ulng { @hash(x) } }
+fn main(): int { @convert(int, Hasher(Key).apply(Key[1])) }

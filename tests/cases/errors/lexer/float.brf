@@ -1,0 +1,6 @@
+// expect-error: invalid float literal
+
+fn main(): int {
+    let x: dbl = 1e+
+    0
+}

@@ -1,0 +1,7 @@
+// compile-flag: --emit-llvm
+// expect-ir-contains: define internal i64
+// expect-ir-contains: (i64 %p0)
+// expect-ir-not-contains: %p1
+
+fn id(T: type)(value: T): T { value }
+fn main(): int { @convert(int, id(lng)(42)) }

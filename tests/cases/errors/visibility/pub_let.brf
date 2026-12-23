@@ -1,0 +1,6 @@
+// expect-error: `pub` is only allowed on module items
+
+fn main(): int {
+    pub let x: int = 1
+    x
+}

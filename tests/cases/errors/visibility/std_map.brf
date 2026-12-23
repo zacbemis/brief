@@ -1,0 +1,7 @@
+// expect-error: private field `table`
+
+use std.Map
+fn main(): int {
+    let m: Map(int, int) = Map(int, int).new()
+    @convert(int, m.table.len())
+}

@@ -1,0 +1,70 @@
+use std.Arr
+use std.Byt
+use std.Sht
+use std.Usht
+use std.Int
+use std.Uint
+use std.Lng
+use std.Ulng
+use std.Flt
+use std.Dbl
+use std.Str
+use std.memory
+
+mod std {
+    pub fn big(): bln {
+        let a: num.BigInt = num.BigInt[Arr(ulng).from(@stack(ulng, 48), 48), 0]
+        let b: num.BigInt = num.BigInt[Arr(ulng).from(@stack(ulng, 48), 48), 0]
+        let sum: num.BigInt = num.BigInt[Arr(ulng).from(@stack(ulng, 48), 48), 0]
+        num.big_set_u64(a, @max(ulng))
+        num.big_set_u64(b, 1)
+        num.big_add(sum, a, b)
+        num.big_mul_pow2(b, 64)
+        if num.big_cmp(sum, b) != 0 { ret false }
+        num.big_sub_in_place(sum, a)
+        num.big_mul_pow10(sum, 27)
+        sum.len == 4 && sum.limbs.3 == 1 && sum.limbs.0 == 0
+    }
+}
+
+fn check(actual: Str, expected: Str): bln {
+    let ok: bln = actual == expected
+    memory.free(actual.data)
+    ok
+}
+
+fn round_trip(value: dbl, expected: Str): bln {
+    let text: Str = Dbl.to_str(value)
+    let parsed: dbl = Dbl.parse(text)
+    ref original: ulng = @cast(ulng, value.adr)
+    ref result: ulng = @cast(ulng, parsed.adr)
+    let ok: bln = text == expected && original == result
+    memory.free(text.data)
+    ok
+}
+
+fn main(): int {
+    let wrapped: Str = "xx-0042yy"
+    if Int.parse(wrapped.slice(2, 7)) != -42 || Ulng.parse("+0007") != 7 { ret 1 }
+    if !check(Byt.to_str(@max(byt)), "255") || !check(Sht.to_str(@min(sht)), "-32768") { ret 2 }
+    if !check(Usht.to_str(@max(usht)), "65535") || !check(Int.to_str(@min(int)), "-2147483648") { ret 3 }
+    if !check(Uint.to_str(@max(uint)), "4294967295") || Lng.parse("-9223372036854775808") != @min(lng) { ret 4 }
+    if !check(Lng.to_str(@min(lng)), "-9223372036854775808") { ret 5 }
+    if !check(Ulng.to_str(@max(ulng)), "18446744073709551615") { ret 6 }
+    let x: dbl = Dbl.parse("1.7976931348623157e308")
+    let y: flt = Flt.parse("1.40129846e-45")
+    let a: Str = Dbl.to_str(x)
+    let b: Str = Flt.to_str(y)
+    if Dbl.parse(a) != x || Flt.parse(b) != y || y == 0.0 { ret 7 }
+    memory.free(a.data)
+    memory.free(b.data)
+    if !std.big() { ret 8 }
+    if !round_trip(-0.0, "-0") || !round_trip(0.1 + 0.2, "0.30000000000000004") { ret 9 }
+    if !round_trip(1e-4, "0.0001") || !round_trip(1e-5, "1e-5") { ret 10 }
+    let bits: ulng = 1
+    ref small: dbl = @cast(dbl, bits.adr)
+    if !round_trip(small, "5e-324") { ret 11 }
+    bits = 4503599627370496
+    if !round_trip(small, "2.2250738585072014e-308") { ret 12 }
+    0
+}

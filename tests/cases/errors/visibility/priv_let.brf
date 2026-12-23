@@ -1,0 +1,6 @@
+// expect-error: expected an arithmetic expression
+
+fn main(): int {
+    priv let x: int = 1
+    0
+}

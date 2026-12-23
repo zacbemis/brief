@@ -1,0 +1,24 @@
+mod Counter(T: Any) {
+    pub type Counter [value: T]
+    pub fn make(value: T): Counter { Counter[value] }
+    pub fn count(value: Counter): T { value.value }
+    pub fn add(ref value: Counter, amount: T) { value.value += amount }
+    pub fn get(ref value: Counter): ref T { value.value }
+    pub fn set(U: type)(ref value: Counter)(V: type)(data: U, unused: V): ref T {
+        value.value = @convert(T, data)
+        value.value
+    }
+}
+mod C = Counter(int)
+fn count(n: int): int { n + 100 }
+fn plus(n: int, m: int): int { n + m }
+
+fn main(): int {
+    let Counter: C = C.make(39)
+    Counter.add(1)
+    if Counter.count() != 40 || 1.count() != 101 { ret 1 }
+    Counter.get() += 1
+    if Counter.set(lng)()(bln)(41, false) != 41 { ret 2 }
+    if Counter.count().plus(1).count() != 142 { ret 3 }
+    0
+}

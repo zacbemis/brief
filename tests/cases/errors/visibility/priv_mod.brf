@@ -1,0 +1,4 @@
+// expect-error: expected module name
+
+mod priv {}
+fn main(): int { 0 }

@@ -1,0 +1,3 @@
+// expect-error: expects 1 argument
+
+fn main(): int { @convert(int, @size(int, int)) }

@@ -1,0 +1,34 @@
+use std.Arena
+use std.Arr
+
+type Node [value: lng, ref next: Node]
+
+fn main(): int {
+    let arena: Arena = Arena.new()
+    ref list: Node = null
+    for i: lng in 0..2000 {
+        ref node: Node = arena.create(Node)()
+        node = Node[i, list.adr]
+        list.adr = node.adr
+    }
+    let xs: Arr(int) = arena.alloc_array(int)(5000)
+    for i: ulng in 0..5000 { xs.(i) = @convert(int, i) * 3 }
+    let expected: lng = 1999
+    for list.adr != null {
+        if list.value != expected { ret 1 }
+        expected -= 1
+        list.adr = list.next.adr
+    }
+    if expected != -1 || xs.(4999) != 14997 { ret 2 }
+    arena.reset()
+    ref dirty: byt = arena.alloc(16, 1)
+    dirty = 255
+    if arena.alloc(5, 1).adr != dirty.adr + 16 { ret 3 }
+    arena.reset()
+    ref reused: byt = arena.alloc_zeroed(16, 1)
+    if reused.adr != dirty.adr || reused != 0 { ret 4 }
+    if arena.alloc(0, 8).adr != null || arena.alloc_array(lng)(0).len() != 0 { ret 5 }
+    arena.free()
+    arena.free()
+    0
+}

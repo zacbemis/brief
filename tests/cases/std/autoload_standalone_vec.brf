@@ -1,0 +1,10 @@
+use std.Vec
+
+fn main(): int {
+    let xs: Vec(int) = [1, 2, 3]
+    xs.add(4)
+    xs.values().reverse()
+    if xs.first() != 4 || xs.take() != 1 { ret 1 }
+    xs.free()
+    0
+}

@@ -1,0 +1,4 @@
+// expect-error: expected a type
+
+type T [priv x: int]
+fn main(): int { 0 }

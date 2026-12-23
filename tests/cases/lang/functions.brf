@@ -1,0 +1,17 @@
+// expect-exit: 42
+
+fn fib(n: int): int {
+    if n < 2 { ret n }
+    fib(n - 1) + fib(n - 2)
+}
+
+fn add(ref total: int, n: int) { total += n }
+fn even(n: int): bln { n == 0 || odd(n - 1) }
+fn odd(n: int): bln { n != 0 && even(n - 1) }
+
+fn main(): int {
+    let total: int = 0
+    add(total, fib(8))
+    add(total, fib(7) + fib(6))
+    if even(total) && odd(total - 1) { total } else { 1 }
+}

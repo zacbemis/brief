@@ -1,0 +1,5 @@
+// expect-error: instantiation depth limit
+
+mod Wrap(T: Any) { pub type Wrap [x: T] }
+fn grow(T: type)(): int { grow(Wrap(T))() }
+fn main(): int { grow(int)() }

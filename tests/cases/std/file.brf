@@ -1,0 +1,34 @@
+use std.File
+use std.Arr
+use std.Vec
+use std.Str
+
+fn main(): int {
+    let path: Str = "sample.bin"
+    let w: File = File.open(path, "wb")
+    if !w.is_open() || w.write([65, 66, 0, 67]) != 4 { ret 1 }
+    let extra: Arr(byt) = [99, 68, 69, 99]
+    if w.write(extra.slice(1, 3)) != 2 || w.write_str("!!") != 2 { ret 2 }
+    w.flush()
+    w.close()
+    w.close()
+    if w.is_open() || w.write([1]) != 0 || w.read(extra) != 0 { ret 3 }
+    let a: File = File.open(path, "ab")
+    if a.write([10]) != 1 { ret 4 }
+    a.close()
+    let r: File = File.open(path, "rb")
+    let buf: Arr(byt) = [0, 0, 0, 0, 0]
+    if r.read(buf.slice(0, 4)) != 4 || buf.0 != 65 || buf.2 != 0 || buf.3 != 67 { ret 5 }
+    if r.read(buf) != 5 || buf.0 != 68 || buf.2 != 33 || buf.4 != 10 { ret 6 }
+    if r.read(buf) != 0 || r.has_error() { ret 7 }
+    r.close()
+    let large: File = File.open(path, "ab")
+    for 0..1024 { if large.write_str("01234567") != 8 { ret 8 } }
+    large.close()
+    let again: File = File.open(path, "rb")
+    let all: Vec(byt) = again.read_all()
+    again.close()
+    if all.len() != 8201 || all.2 != 0 || all.8 != 10 || all.last() != 55 { ret 9 }
+    all.free()
+    0
+}

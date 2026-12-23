@@ -1,0 +1,6 @@
+// compile-flag: --emit-llvm
+// compile-flag: --small
+// expect-ir-contains: minsize
+// expect-ir-contains: optsize
+
+fn main(): int { 42 }

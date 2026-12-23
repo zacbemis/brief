@@ -1,0 +1,5 @@
+// expect-error: failed to run the C compiler
+// expect-error: brief_nonexistent_link_symbol_xyz
+
+extern fn brief_nonexistent_link_symbol_xyz(): int
+fn main(): int { brief_nonexistent_link_symbol_xyz() }

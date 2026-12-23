@@ -1,0 +1,38 @@
+// helper
+
+use std.Arr
+use std.Str
+use std.Int
+use std.Process
+use std.IO
+use std.memory
+
+// Avoid generating hundreds of crash reports for intentional LLVM traps.
+extern fn prctl(option: int, a: ulng, b: ulng, c: ulng, d: ulng): int
+
+fn trap_case(args: Arr(Str)): Str {
+    if prctl(4, 0, 0, 0, 0) != 0 { std.Sys.LibC._exit(1) }
+    args.1
+}
+
+fn check_traps(exe: Str, names: Arr(Str)): int {
+    // Run the same child setup without a failing operation first. A trap in
+    // shared initialization must not make every negative test pass.
+    if Process.run([exe, "control"]) != 0 {
+        IO.eprintln("non-trapping control failed")
+        ret 1
+    }
+    for i: ulng in 0..names.len() {
+        let status: int = Process.run([exe, names.(i)])
+        // x86-64 LLVM emits ud2. SIGFPE (136) and SIGSEGV (139) are bugs.
+        if status != 132 {
+            let actual: Str = Int.to_str(status)
+            IO.eprint(names.(i))
+            IO.eprint(": expected 132 (SIGILL), got ")
+            IO.eprintln(actual)
+            memory.free(actual.data)
+            ret 1
+        }
+    }
+    0
+}

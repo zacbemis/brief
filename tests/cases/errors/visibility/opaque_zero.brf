@@ -1,0 +1,7 @@
+// expect-error: cannot construct type with private fields: `Token`
+
+mod Token { type Token [] }
+fn main(): int {
+    let t: Token = Token[]
+    0
+}

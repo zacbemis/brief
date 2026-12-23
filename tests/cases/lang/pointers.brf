@@ -1,0 +1,26 @@
+type Node [value: int, ref next: Node]
+
+fn last(ref n: Node): ref int {
+    if n.next.adr == null { ret n.value }
+    last(n.next)
+}
+
+fn pick(ref a: int, ref b: int): ref int { if a > b { a } else { b } }
+
+fn main(): int {
+    let tail: Node = Node[10, null]
+    let head: Node = Node[7, tail]
+    last(head) += 30
+    pick(head.value, tail.value) = 42
+    if tail.value != 42 || last(head).adr != tail.value.adr { ret 1 }
+    ref cursor: Node = head
+    let sum: int = 0
+    for cursor.adr != null {
+        sum += cursor.value
+        cursor.adr = cursor.next.adr
+    }
+    if sum != 49 || head.next.adr != tail.adr { ret 2 }
+    head.next.adr = null
+    last(head) = 0
+    head.value
+}

@@ -1,0 +1,5 @@
+// expect-error: `use` bindings are already local to their file
+
+mod A {}
+mod B { pub use A }
+fn main(): int { 0 }

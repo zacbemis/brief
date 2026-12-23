@@ -1,0 +1,632 @@
+// brief-test [compiler-path [path-substring]]; run from the repository root.
+// The initial block of // lines is reserved for directives. Separate prose
+// from it with a blank line. A first line of // helper skips discovery.
+// Each stdin: or expect-stdout: adds one literal line, including its LF.
+// No escapes; omit expect-stdout to ignore stdout. Other repeatable values
+// are individual argv entries or literal substrings, not shell expressions.
+// expect-error selects compile-fail; compile-flag: --emit-llvm selects IR; otherwise run
+// (expect-exit defaults to 0). opt-modes repeats a run at O0, O2 and Oz.
+use std.Arena
+use std.Arr
+use std.File
+use std.IO
+use std.Int
+use std.Process
+use std.Str
+use std.Vec
+use std.memory
+use std.Sys.Errno
+use std.Sys.LibC as C
+
+extern fn mkdtemp(ref template: byt): ref byt
+extern fn symlink(ref target: byt, ref path: byt): int
+extern fn alarm(seconds: uint): uint
+extern fn chdir(ref path: byt): int
+extern fn realpath(ref path: byt, ref resolved: byt): ref byt
+extern fn setenv(ref key: byt, ref value: byt, replace: int): int
+extern fn unsetenv(ref key: byt): int
+extern fn open(ref path: byt, flags: int, mode: uint): int
+extern fn dup2(fd: int, target: int): int
+extern fn close(fd: int): int
+
+// All constructed strings are arena-owned and NUL terminated, including
+// copies of slices passed across the C boundary.
+fn join(ref pool: Arena, parts: Arr(Str)): Str {
+    let n: ulng = 0
+    for i: ulng in 0..parts.len() { n += parts.(i).len() }
+    let buf: Arr(byt) = pool.alloc_array(byt)(n + 1)
+    let pos: ulng = 0
+    for i: ulng in 0..parts.len() {
+        let part: Str = parts.(i)
+        buf.slice(pos, pos + part.len()).copy_from(Arr(byt).from(part.data, part.len()))
+        pos += part.len()
+    }
+    buf.(n) = 0
+    Str[buf.data, n]
+}
+
+fn cstr(ref pool: Arena, s: Str): ref byt { join(pool, [s]).data }
+
+fn number(ref pool: Arena, x: int): Str {
+    let digits: Str = Int.to_str(x)
+    let result: Str = join(pool, [digits])
+    memory.free(digits.data)
+    result
+}
+
+fn contains(text: Str, sub: Str): bln {
+    if sub.len() > text.len() { ret false }
+    for i: ulng in 0..=(text.len() - sub.len()) {
+        if text.matches_at(i, sub) { ret true }
+    }
+    false
+}
+
+fn prefix(path: Str): Str {
+    let i: ulng = path.len()
+    for i > 0 && path.byte_at(i - 1) != 47 { i -= 1 }
+    path.slice(0, i)
+}
+
+type Suite [
+    compiler: Str, filter: Str, dir: Str, exe: Str, input: Str, output: Str, error: Str
+    passed: int, failed: int
+]
+
+// Normal exits are 0..255; a negative code encodes a signal. Infrastructure
+// failures are outside both ranges so they never match expected diagnostics.
+type Result [code: int, out: Str, err: Str]
+
+fn failed(message: Str): Result { Result[-256, "", message] }
+
+fn read_file(ref pool: Arena, path: Str, ref text: Str): bln {
+    let file: File = File.open(path, "rb")
+    if !file.is_open() { ret false }
+    let data: Vec(byt) = file.read_all()
+    let ok: bln = !file.has_error()
+    file.close()
+    text = join(pool, [Str[data.values().data, data.len()]])
+    data.free()
+    ok
+}
+
+fn write_file(path: Str, text: Str): bln {
+    let file: File = File.open(path, "wb")
+    let written: ulng = file.write_str(text)
+    file.flush()
+    let ok: bln = file.is_open() && !file.has_error() && written == text.len()
+    file.close()
+    ok
+}
+
+mod Child {
+    fn redirect(path: Str, fd: int) {
+        // Linux O_WRONLY | O_CREAT | O_TRUNC, 0600; stdin already exists.
+        let file: int = open(path.data, if fd == 0 { 0 } else { 577 }, 384)
+        if file < 0 || dup2(file, fd) < 0 { C._exit(126) }
+        if file != fd { close(file) }
+    }
+
+    fn via_path(ref pool: Arena, compiler: Str) {
+        let dir: Str = prefix(compiler)
+        if !dir.is_empty() {
+            ref full: byt = realpath(cstr(pool, dir), null)
+            if full.adr == null { C._exit(126) }
+            ref key: byt = cstr(pool, "PATH")
+            ref old: byt = C.getenv(key)
+            let path: Str = Str[full, C.strlen(full)]
+            if old.adr != null { path = join(pool, [path, ":", Str[old, C.strlen(old)]]) }
+            if setenv(key, cstr(pool, path), 1) != 0 { C._exit(126) }
+            memory.free(full)
+        }
+        if unsetenv(cstr(pool, "BRIEF_STD")) != 0 || chdir(cstr(pool, "/tmp")) != 0 { C._exit(126) }
+    }
+
+    pub fn execute(ref pool: Arena, s: Suite, args: Arr(Str), input: Str, from_path: bln): Result {
+        let cwd: Str = if args.0 == s.exe { s.dir } else { "" }
+        run_in(pool, s, args, input, from_path, cwd)
+    }
+
+    pub fn run_in(ref pool: Arena, s: Suite, args: Arr(Str), input: Str, from_path: bln, cwd: Str): Result {
+        if !write_file(s.input, input) { ret failed("could not write stdin") }
+        let argv: Arr(C.PtrSlot) = pool.alloc_array(C.PtrSlot)(args.len() + 1)
+        for i: ulng in 0..args.len() { argv.(i) = C.PtrSlot[cstr(pool, args.(i))] }
+        argv.(args.len()) = C.PtrSlot[null]
+        C.fflush(null)
+        let pid: int = C.fork()
+        if pid < 0 { ret failed("fork failed") }
+        if pid == 0 {
+            redirect(s.input, 0)
+            redirect(s.output, 1)
+            redirect(s.error, 2)
+            if from_path { via_path(pool, s.compiler) }
+            if !cwd.is_empty() && chdir(cwd.data) != 0 { C._exit(126) }
+            alarm(30)
+            C.execvp(argv.0.ptr, argv.0)
+            IO.eprintln("execvp failed")
+            C._exit(127)
+        }
+        let status: int = 0
+        for C.waitpid(pid, status, 0) < 0 {
+            if !Errno.is_interrupted() { ret failed("waitpid failed") }
+        }
+        let signal: int = status & 127
+        let code: int = if signal == 0 { (status >> 8) & 255 } else { -signal }
+        let result: Result = Result[code, "", ""]
+        if !read_file(pool, s.output, result.out) || !read_file(pool, s.error, result.err) {
+            ret failed("capture failed")
+        }
+        result
+    }
+}
+
+fn failure(ref pool: Arena, name: Str, expected: Str, actual: Result): bln {
+    let status: Str = if actual.code == -256 { "runner error" } else if actual.code < 0 {
+        join(pool, ["signal ", number(pool, -actual.code)])
+    } else { join(pool, ["exit ", number(pool, actual.code)]) }
+    IO.eprintln(join(pool, ["FAIL ", name, ": expected ", expected, "; got ", status,
+        "\nstdout:\n", actual.out, "\nstderr:\n", actual.err]))
+    false
+}
+
+fn record(ref s: Suite, ok: bln) {
+    if ok { s.passed += 1 } else { s.failed += 1 }
+}
+
+type Spec [
+    flags: Vec(Str), extra: Vec(Str), args: Vec(Str), errors: Vec(Str)
+    stderr: Vec(Str), required: Vec(Str), forbidden: Vec(Str)
+    input: Str, stdout: Str, expected_stdout: Str, code: int, ir: bln, modes: bln, explicit_exit: bln
+]
+
+fn spec(): Spec {
+    Spec[Vec(Str).new(), Vec(Str).new(), Vec(Str).new(), Vec(Str).new(),
+        Vec(Str).new(), Vec(Str).new(), Vec(Str).new(), "", "", "", 0, false, false, false]
+}
+
+fn dispose(ref t: Spec) {
+    t.flags.free()
+    t.extra.free()
+    t.args.free()
+    t.errors.free()
+    t.stderr.free()
+    t.required.free()
+    t.forbidden.free()
+}
+
+fn line(text: Str, ref pos: ulng): Str {
+    let start: ulng = pos
+    for pos < text.len() && text.byte_at(pos) != 10 { pos += 1 }
+    let end: ulng = pos
+    if pos < text.len() { pos += 1 }
+    if end > start && text.byte_at(end - 1) == 13 { end -= 1 }
+    text.slice(start, end)
+}
+
+fn misplaced(raw: Str): bln {
+    let i: ulng = 0
+    for i < raw.len() && (raw.byte_at(i) == 32 || raw.byte_at(i) == 9) { i += 1 }
+    if i + 2 > raw.len() || !raw.matches_at(i, "//") { ret false }
+    i += 2
+    for i < raw.len() && (raw.byte_at(i) == 32 || raw.byte_at(i) == 9) { i += 1 }
+    let start: ulng = i
+    for i < raw.len() && raw.byte_at(i) != 58 && raw.byte_at(i) != 32 && raw.byte_at(i) != 9 { i += 1 }
+    let key: Str = raw.slice(start, i)
+    key.starts_with("expect-") || key == "opt-modes" || key == "helper" || key == "compile-flag"
+        || key == "run-arg" || key == "extra-file" || key == "stdin"
+}
+
+fn directive(ref pool: Arena, ref t: Spec, path: Str, raw: Str): bln {
+    if raw == "// opt-modes" {
+        t.modes = true
+        ret true
+    }
+    if !raw.starts_with("// ") { ret false }
+    let i: ulng = 3
+    for i < raw.len() && raw.byte_at(i) != 58 { i += 1 }
+    if i == raw.len() { ret false }
+    let key: Str = raw.slice(3, i)
+    i += 1
+    if i < raw.len() && raw.byte_at(i) == 32 { i += 1 }
+    let value: Str = raw.slice(i, raw.len())
+    if key == "stdin" { t.input = join(pool, [t.input, value, "\n"]) }
+    else if key == "expect-stdout" { t.stdout = join(pool, [t.stdout, value, "\n"]) }
+    else if key == "run-arg" { t.args.add(value) }
+    else if value.is_empty() { ret false }
+    else if key == "expect-exit" && !t.explicit_exit {
+        let code: int = 0
+        for j: ulng in 0..value.len() {
+            let digit: int = @convert(int, value.byte_at(j)) - 48
+            if digit < 0 || digit > 9 { ret false }
+            code = code * 10 + digit
+            if code > 255 { ret false }
+        }
+        t.code = code
+        t.explicit_exit = true
+    }
+    else if key == "compile-flag" {
+        t.flags.add(value)
+        if value == "--emit-llvm" { t.ir = true }
+    }
+    else if key == "extra-file" { t.extra.add(join(pool, [prefix(path), value])) }
+    else if key == "expect-error" { t.errors.add(value) }
+    else if key == "expect-stderr-contains" { t.stderr.add(value) }
+    else if key == "expect-ir-contains" { t.required.add(value) }
+    else if key == "expect-ir-not-contains" { t.forbidden.add(value) }
+    else { ret false }
+    true
+}
+
+fn check_parts(ref pool: Arena, name: Str, r: Result, text: Str, parts: Vec(Str), label: Str, wanted: bln): bln {
+    for i: ulng in 0..parts.len() {
+        if contains(text, parts.(i)) != wanted {
+            ret failure(pool, name, join(pool, [label, parts.(i)]), r)
+        }
+    }
+    true
+}
+
+fn test(ref pool: Arena, s: Suite, path: Str, t: Spec, mode: Str): bln {
+    let name: Str = if mode.is_empty() { path } else { join(pool, [path, " ", mode]) }
+    let cmd: Vec(Str) = [s.compiler, path]
+    cmd.add_all(t.extra)
+    cmd.add_all(t.flags)
+    if !mode.is_empty() { cmd.add(mode) }
+    C.unlink(s.exe.data)
+    if !t.ir {
+        cmd.add("-o")
+        cmd.add(s.exe)
+    }
+    let compile: Result = Child.execute(pool, s, cmd.values(), "", false)
+    cmd.free()
+    if !t.errors.is_empty() {
+        if compile.code <= 0 || compile.code == 126 || compile.code == 127 {
+            ret failure(pool, name, join(pool, ["compile error: ", t.errors.0]), compile)
+        }
+        ret check_parts(pool, name, compile, compile.err, t.errors, "compiler stderr containing ", true)
+    }
+    if compile.code != 0 { ret failure(pool, name, "successful compilation", compile) }
+    if t.ir {
+        if compile.out.is_empty() { ret failure(pool, name, "non-empty LLVM IR", compile) }
+        ret check_parts(pool, name, compile, compile.out, t.required, "IR containing ", true)
+            && check_parts(pool, name, compile, compile.out, t.forbidden, "IR without ", false)
+    }
+    let args: Vec(Str) = [s.exe]
+    args.add_all(t.args)
+    let run: Result = Child.execute(pool, s, args.values(), t.input, false)
+    args.free()
+    if run.code != t.code || (!t.stdout.is_empty() && t.stdout != run.out) {
+        let expected: Str = join(pool, ["exit ", number(pool, t.code)])
+        if !t.stdout.is_empty() { expected = join(pool, [expected, ", stdout:\n", t.stdout]) }
+        ret failure(pool, name, expected, run)
+    }
+    if !t.expected_stdout.is_empty() && !contains(run.out, t.expected_stdout) {
+        ret failure(pool, name, join(pool, ["stdout containing ", t.expected_stdout]), run)
+    }
+    check_parts(pool, name, run, run.err, t.stderr, "stderr containing ", true)
+}
+
+fn fixture(ref pool: Arena, ref s: Suite, path: Str, ref t: Spec) {
+    let src: Str = ""
+    if !read_file(pool, path, src) {
+        IO.eprintln(join(pool, ["FAIL cannot read ", path]))
+        record(s, false)
+        ret
+    }
+    let pos: ulng = 0
+    let helper: bln = false
+    for pos + 2 <= src.len() && src.matches_at(pos, "//") {
+        let first: bln = pos == 0
+        let raw: Str = line(src, pos)
+        if first && raw == "// helper" {
+            helper = true
+            break
+        }
+        if !directive(pool, t, path, raw) {
+            IO.eprintln(join(pool, ["FAIL ", path, ": invalid directive: ", raw]))
+            record(s, false)
+            ret
+        }
+    }
+    for pos < src.len() {
+        let raw: Str = line(src, pos)
+        if misplaced(raw) {
+            IO.eprintln(join(pool, ["FAIL ", path, ": misplaced directive after header: ", raw]))
+            record(s, false)
+            ret
+        }
+    }
+    if helper { ret }
+    if ((!t.ir || !t.errors.is_empty()) && (!t.required.is_empty() || !t.forbidden.is_empty()))
+        || ((t.ir || !t.errors.is_empty()) && (t.modes || !t.stdout.is_empty() || !t.stderr.is_empty()
+            || !t.args.is_empty() || !t.input.is_empty() || t.explicit_exit)) {
+        IO.eprintln(join(pool, ["FAIL ", path, ": incompatible directives"]))
+        record(s, false)
+        ret
+    }
+    record(s, test(pool, s, path, t, ""))
+    if t.modes {
+        record(s, test(pool, s, path, t, "--release"))
+        record(s, test(pool, s, path, t, "--small"))
+    }
+}
+
+fn discover(ref pool: Arena, ref s: Suite) {
+    let found: Result = Child.execute(pool, s, ["find", "tests/cases", "-type", "f", "-name", "*.brf"], "", false)
+    if found.code != 0 {
+        record(s, failure(pool, "discovery", "find exit 0", found))
+        ret
+    }
+    let paths: Vec(Str) = Vec(Str).new()
+    let pos: ulng = 0
+    for pos < found.out.len() {
+        let path: Str = line(found.out, pos)
+        if !contains(path, s.filter) { cont }
+        let i: ulng = paths.len()
+        for i > 0 && paths.(i - 1) > path { i -= 1 }
+        paths.insert(i, path)
+    }
+    let scratch: Arena = Arena.new()
+    for i: ulng in 0..paths.len() {
+        let t: Spec = spec()
+        fixture(scratch, s, paths.(i), t)
+        dispose(t)
+        scratch.reset()
+    }
+    scratch.free()
+    paths.free()
+}
+
+mod CliTests {
+    // Re-exec the runner under a different argv[0] as a transparent CLANG
+    // wrapper. Record complete optimization arguments, not substrings of paths.
+    pub fn probe(ref pool: Arena, args: Arr(Str)): int {
+        ref tool: byt = C.getenv(cstr(pool, "BRIEF_TEST_CC"))
+        if tool.adr == null { ret 1 }
+        // The compiler still has stdout redirected to its LLVM file.
+        let flags: Str = ""
+        for i: ulng in 1..args.len() {
+            if args.(i).starts_with("-O") { flags = join(pool, [flags, args.(i), "\n"]) }
+        }
+        if !write_file(join(pool, [args.0, ".args"]), flags) { ret 1 }
+        args.0 = Str[tool, C.strlen(tool)]
+        Process.run(args)
+    }
+
+    fn optimization(ref pool: Arena, ref s: Suite, mode: Str, expected: Str) {
+        let name: Str = join(pool, ["cli/clang", expected])
+        if !contains(name, s.filter) { ret }
+        let probe_path: Str = join(pool, [s.dir, "/clang-probe"])
+        let log: Str = join(pool, [probe_path, ".args"])
+        C.unlink(log.data)
+        ref exe: byt = realpath(cstr(pool, "/proc/self/exe"), null)
+        if exe.adr == null || symlink(exe, probe_path.data) != 0 {
+            memory.free(exe)
+            record(s, failure(pool, name, "CLANG wrapper", failed("cannot create probe")))
+            ret
+        }
+        memory.free(exe)
+        ref configured: byt = C.getenv(cstr(pool, "CLANG"))
+        let tool: Str = if configured.adr == null || configured == 0 { "clang" }
+            else { Str[configured, C.strlen(configured)] }
+        let cmd: Vec(Str) = ["env", join(pool, ["BRIEF_TEST_CC=", tool]), join(pool, ["CLANG=", probe_path]),
+            s.compiler, "examples/add.brf", "-o", s.exe]
+        if !mode.is_empty() { cmd.add(mode) }
+        let result: Result = Child.execute(pool, s, cmd.values(), "", false)
+        cmd.free()
+        C.unlink(probe_path.data)
+        let flags: Str = ""
+        record(s, (result.code == 0 && read_file(pool, log, flags) && flags == join(pool, [expected, "\n"]))
+            || failure(pool, name, join(pool, ["only CLANG optimization flag ", expected, ", recorded: ", flags]), result))
+    }
+
+    fn default_output(ref pool: Arena, ref s: Suite, input: Str, output: Str) {
+        let name: Str = join(pool, ["cli/default-output/", output])
+        if !contains(name, s.filter) { ret }
+        let path: Str = join(pool, [s.dir, "/", input])
+        let binary: Str = join(pool, [s.dir, "/", output])
+        let source: Str = "fn main(): int { 42 }\n"
+        C.unlink(binary.data)
+        if !write_file(path, source) {
+            record(s, failure(pool, name, "input file", failed("cannot write input")))
+            ret
+        }
+        let compiler: Str = s.compiler
+        if contains(compiler, "/") {
+            ref absolute: byt = realpath(cstr(pool, compiler), null)
+            if absolute.adr == null {
+                record(s, failure(pool, name, "compiler", failed("cannot resolve compiler path")))
+                ret
+            }
+            compiler = join(pool, [Str[absolute, C.strlen(absolute)]])
+            memory.free(absolute)
+        }
+        let compile: Result = Child.run_in(pool, s, [compiler, input], "", false, s.dir)
+        let after: Str = ""
+        if compile.code != 0 || !read_file(pool, path, after) || after != source {
+            record(s, failure(pool, name, "successful build and unchanged input", compile))
+            ret
+        }
+        let run: Result = Child.run_in(pool, s, [binary], "", false, s.dir)
+        record(s, run.code == 42 || failure(pool, name, join(pool, [output, " to exit 42"]), run))
+    }
+
+    fn check(ref pool: Arena, ref s: Suite, name: Str, args: Arr(Str), code: int, message: Str) {
+        if !contains(name, s.filter) { ret }
+        let r: Result = Child.execute(pool, s, args, "", false)
+        let text: Str = if code == 0 { r.out } else { r.err }
+        record(s, (r.code == code && contains(text, message))
+            || failure(pool, name, join(pool, ["exit ", number(pool, code), " containing ", message]), r))
+    }
+
+    fn build(ref pool: Arena, s: Suite, name: Str, args: Arr(Str), path: bln): bln {
+        C.unlink(s.exe.data)
+        let r: Result = Child.execute(pool, s, args, "", path)
+        if r.code != 0 { ret failure(pool, name, "successful build", r) }
+        let run: Result = Child.execute(pool, s, [s.exe], "", false)
+        if path {
+            ret (run.code == 0 && run.out == "inline\n") || failure(pool, name, "exit 0 and inline", run)
+        }
+        run.code == 2 || failure(pool, name, "exit 2", run)
+    }
+
+    pub fn run(ref pool: Arena, ref s: Suite) {
+        let c: Str = s.compiler
+        let src: Str = "examples/add.brf"
+        check(pool, s, "cli/help-short", [c, "-h"], 0, "usage: brief")
+        check(pool, s, "cli/help", [c, "--help"], 0, "usage: brief")
+        check(pool, s, "cli/unknown", [c, "--bogus"], 1, "unknown option `--bogus`")
+        check(pool, s, "cli/missing-output", [c, src, "-o"], 1, "missing path after `-o`")
+        check(pool, s, "cli/no-input", [c], 1, "usage: brief")
+        check(pool, s, "cli/missing-input", [c, "missing.brf"], 1, "failed to read `missing.brf`")
+        check(pool, s, "cli/conflict-small", [c, src, "--release", "--small"], 1,
+            "conflicting options `--release` and `--small`")
+        check(pool, s, "cli/conflict-llvm", [c, src, "--emit-llvm", "--release"], 1,
+            "conflicting options `--emit-llvm` and `--release`")
+        check(pool, s, "cli/llvm-stdout", [c, src, "--emit-llvm"], 0, "define i32 @main")
+        check(pool, s, "cli/llvm-small", [c, src, "--emit-llvm", "--small"], 0, "minsize optsize")
+        optimization(pool, s, "", "-O0")
+        optimization(pool, s, "--release", "-O2")
+        optimization(pool, s, "--small", "-Oz")
+        default_output(pool, s, "hello.brf", "hello")
+        default_output(pool, s, "hello", "hello.out")
+        if contains("cli/llvm-file", s.filter) {
+            C.unlink(s.exe.data)
+            let r: Result = Child.execute(pool, s, [c, src, "--emit-llvm", "-o", s.exe], "", false)
+            let ir: Str = ""
+            record(s, (r.code == 0 && r.out.is_empty() && read_file(pool, s.exe, ir) && contains(ir, "define i32 @main"))
+                || failure(pool, "cli/llvm-file", "main in file and empty stdout", r))
+        }
+        if contains("cli/build", s.filter) {
+            record(s, build(pool, s, "cli/build", [c, "build", src, "-o", s.exe], false))
+        }
+        if contains("cli/path-std", s.filter) {
+            // Keep both cwd and the first input outside the repository so
+            // neither can provide the compiler's fallback std directory.
+            let source: Str = join(pool, [s.dir, "/path.brf"])
+            if !write_file(source, "fn main(): int {\n    std.IO.println(\"inline\")\n    0\n}\n") {
+                IO.eprintln("FAIL cli/path-std: cannot write input")
+                record(s, false)
+                ret
+            }
+            let base: Str = c.slice(prefix(c).len(), c.len())
+            record(s, build(pool, s, "cli/path-std", [base, source, "-o", s.exe], true))
+            C.unlink(source.data)
+        }
+    }
+}
+
+mod ExamplesTests {
+    fn example(ref pool: Arena, ref s: Suite, name: Str, code: int, input: Str) {
+        let path: Str = join(pool, ["examples/", name, ".brf"])
+        if !contains(path, s.filter) { ret }
+        let t: Spec = spec()
+        t.code = code
+        t.input = input
+        if name == "tic_tac_toe" { t.expected_stdout = "It's a tie!" }
+        record(s, test(pool, s, path, t, ""))
+        dispose(t)
+    }
+
+    pub fn run(ref pool: Arena, ref s: Suite) {
+        example(pool, s, "add", 2, "")
+        example(pool, s, "arr_algorithms", 0, "")
+        example(pool, s, "arr_heap", 0, "")
+        example(pool, s, "arr_stack", 0, "")
+        example(pool, s, "base", 0, "")
+        example(pool, s, "bitwise", 42, "")
+        example(pool, s, "bootstrap", 42, "")
+        example(pool, s, "showcase", 42, "")
+        example(pool, s, "tic_tac_toe", 0, "x\n1\n9\n8\n3\n4\n")
+    }
+}
+
+fn run_suite(ref pool: Arena, args: Arr(Str), dir: Str): int {
+    let compiler: Str = if args.len() > 1 { args.1 } else { "build/brief" }
+    let filter: Str = if args.len() > 2 { args.2 } else { "" }
+    let s: Suite = Suite[compiler, filter, dir, join(pool, [dir, "/program"]), join(pool, [dir, "/in"]),
+        join(pool, [dir, "/out"]), join(pool, [dir, "/err"]), 0, 0]
+    CliTests.run(pool, s)
+    ExamplesTests.run(pool, s)
+    discover(pool, s)
+    let temps: Result = Child.execute(pool, s, ["find", dir, "-name", ".brief-*"], "", false)
+    if temps.code != 0 || !temps.out.is_empty() {
+        record(s, failure(pool, "driver temps", "no .brief-* files", temps))
+    }
+    if s.passed == 0 && s.failed == 0 {
+        IO.eprintln(join(pool, ["no tests match \"", filter, "\""]))
+    }
+    IO.println(join(pool, [number(pool, s.passed), " passed, ", number(pool, s.failed), " failed"]))
+    if s.failed == 0 && s.passed > 0 { 0 } else { 1 }
+}
+
+mod Workspace {
+    extern fn sigemptyset(ref mask: ulng): int
+    extern fn sigaddset(ref mask: ulng, sig: int): int
+    extern fn sigprocmask(how: int, ref mask: ulng, ref old: ulng): int
+    extern fn sigwait(ref mask: ulng, ref sig: int): int
+    extern fn setpgid(pid: int, group: int): int
+    extern fn kill(pid: int, sig: int): int
+
+    // The supervisor owns the directory. Wait synchronously for SIGHUP,
+    // SIGINT, SIGQUIT, SIGTERM or SIGCHLD so cleanup never runs in an async
+    // signal handler.
+    fn supervise(pid: int, ref mask: ulng): int {
+        let sig: int = 0
+        let status: int = 0
+        for {
+            if sigwait(mask, sig) != 0 { sig = 15 }
+            if sig != 17 {
+                // Include grandchildren (clang, self-executing trap cases).
+                // Also cover an interrupt before the worker calls setpgid.
+                kill(-pid, 9)
+                kill(pid, 9)
+                C.waitpid(pid, status, 0)
+                ret 128 + sig
+            }
+            let done: int = C.waitpid(pid, status, 1)
+            if done == 0 { cont }
+            // Reap any orphaned grandchildren (e.g. from a timed-out fixture).
+            kill(-pid, 9)
+            if done < 0 { ret 1 }
+            if (status & 127) != 0 { ret 128 + (status & 127) }
+            ret (status >> 8) & 255
+        }
+    }
+
+    pub fn run(ref pool: Arena, args: Arr(Str)): int {
+        // Linux libc sigset_t is a 1024-bit set. Block before mkdtemp so
+        // there is no window in which an interrupt can orphan the directory.
+        ref mask: ulng = @stack(ulng, 16)
+        if sigemptyset(mask) != 0 || sigaddset(mask, 1) != 0 || sigaddset(mask, 2) != 0
+            || sigaddset(mask, 3) != 0 || sigaddset(mask, 15) != 0
+            || sigaddset(mask, 17) != 0 || sigprocmask(0, mask, null) != 0 {
+            IO.eprintln("cannot block runner signals")
+            ret 1
+        }
+        let dir: Str = join(pool, ["/tmp/brief-test-XXXXXX"])
+        if mkdtemp(dir.data).adr == null || !dir.starts_with("/tmp/brief-test-") {
+            IO.eprintln("cannot create test workspace")
+            ret 1
+        }
+        let pid: int = C.fork()
+        if pid == 0 {
+            if setpgid(0, 0) != 0 || sigprocmask(1, mask, null) != 0 { ret 1 }
+            ret run_suite(pool, args, dir)
+        }
+        let code: int = if pid < 0 { 1 } else { supervise(pid, mask) }
+        if Process.run(["/bin/rm", "-rf", "--", dir]) != 0 {
+            IO.eprintln(join(pool, ["cannot clean up ", dir]))
+            ret 1
+        }
+        code
+    }
+}
+
+fn main(args: Arr(Str)): int {
+    let pool: Arena = Arena.new()
+    let code: int = if args.0.ends_with("/clang-probe") { CliTests.probe(pool, args) }
+        else { Workspace.run(pool, args) }
+    pool.free()
+    code
+}

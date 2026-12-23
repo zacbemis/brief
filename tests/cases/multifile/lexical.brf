@@ -1,0 +1,12 @@
+// extra-file: lexical_lib.brf
+// expect-exit: 42
+
+mod A { pub fn number(): int { 40 } }
+use A as Local
+mod Shared {
+    pub fn first(): int { Local.number() }
+}
+
+fn main(): int {
+    Shared.first() + Shared.other(int)()
+}

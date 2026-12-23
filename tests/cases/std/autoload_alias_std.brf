@@ -1,0 +1,12 @@
+mod S = std
+mod Nested {
+    mod Local = std
+    pub fn count(s: Local.Str): ulng { s.count() }
+}
+
+fn main(): int {
+    let xs: S.Vec(S.Str) = ["café"]
+    let n: ulng = Nested.count(xs.first())
+    xs.free()
+    if n == 4 { 0 } else { 1 }
+}

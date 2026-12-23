@@ -1,0 +1,4 @@
+// extra-file: lexical_lib.brf
+// expect-error: unknown module `Local`
+
+fn main(): int { Local.number() }

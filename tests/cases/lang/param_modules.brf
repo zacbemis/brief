@@ -1,0 +1,21 @@
+mod Box(T: Any) {
+    type Box [value: T, T]
+    pub fn make(value: T): Box { Box[value, value] }
+    pub fn get(self: Box): T { self.1 }
+    fn helper(self: Box): T { self.value }
+    pub fn cross(): int { Box(int).make(5).helper() }
+    pub fn other(boxed: Box(lng)): lng { boxed.value }
+}
+mod Match(K: @Eq & @Ord) {
+    pub fn check(a: K, b: K): bln { a < b && a != b }
+}
+mod Numbers = Box(int)
+use Box(lng) as Wide
+
+fn main(): int {
+    let boxed: Numbers = Box(int).make(3)
+    let w: Wide.Box = Wide.make(4294967296)
+    if boxed.get() != 3 || Box(bln).cross() != 5 { ret 1 }
+    if Numbers.other(w) != 4294967296 || !Match(lng).check(2, w.get()) { ret 2 }
+    0
+}

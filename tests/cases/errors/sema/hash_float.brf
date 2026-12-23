@@ -1,0 +1,3 @@
+// expect-error: cannot hash `dbl`
+
+fn main(): int { @convert(int, @hash(1.25)) }

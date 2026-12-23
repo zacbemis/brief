@@ -1,0 +1,4 @@
+// expect-error: `pub` has no effect at the top level
+
+pub mod A {}
+fn main(): int { 0 }

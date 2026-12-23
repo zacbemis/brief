@@ -1,0 +1,5 @@
+// extra-file: bank.brf
+// expect-error: private item `fee` is not accessible here
+
+mod Sibling { pub fn peek(): int { Bank.fee() } }
+fn main(): int { Sibling.peek() }

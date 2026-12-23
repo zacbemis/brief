@@ -1,0 +1,57 @@
+use std.Map
+use std.Set
+use std.Str
+
+// Force every probe through the same collision chain, even after resizing.
+mod Key: @Eq & @Hash {
+    pub type Key [id: int, ignored: int]
+    pub fn @eq(a: Key, b: Key): bln { a.id == b.id }
+    pub fn @hash(a: Key): ulng { 7 }
+}
+
+fn main(): int {
+    let ages: Map(Str, int) = Map(Str, int).new()
+    ages.add("ann", 31)
+    ages.add("bob", 42)
+    ages.add("cat", 7)
+    ages.add("ann", 32)
+    ages.("bob") += 1
+    if ages.len() != 3 || ages.values().1 != 43 || ages.has("") { ret 1 }
+    if ages.remove("ann") != 32 || ages.key_at(0) != "cat" || ages.values().0 != 7 { ret 2 }
+    ages.values().0 *= 2
+    if ages.("cat") != 14 || ages.has("ann") { ret 3 }
+    ages.free()
+
+    let seen: Set(Key) = [Key[0, 2], Key[0, 3]]
+    if seen.len() != 1 || seen.remove(Key[0, 4]).ignored != 2 { ret 4 }
+    let grid: Map(Key, int) = Map(Key, int).new()
+    for i: int in 0..200 {
+        seen.add(Key[i, 1])
+        grid.add(Key[i, 1], i * 3)
+    }
+    let old: Map(Key, int) = grid.clone()
+    let all: Set(Key) = seen.clone()
+    for i: int in 0..200 {
+        if i % 3 == 0 {
+            if seen.remove(Key[i, 0]).id != i || grid.remove(Key[i, 0]) != i * 3 { ret 5 }
+        }
+    }
+    grid.shrink_to_fit()
+    seen.shrink_to_fit()
+    for i: int in 0..200 {
+        let k: Key = Key[i, 2]
+        if seen.has(k) != (i % 3 != 0) || grid.has(k) != seen.has(k) { ret 6 }
+        if !all.has(k) || old.(k) != i * 3 { ret 7 }
+        if grid.has(k) && grid.(k) != old.(k) { ret 8 }
+    }
+    seen.add_all(all)
+    grid.add_all(old)
+    if grid.len() != 200 || seen.len() != 200 { ret 9 }
+    grid.clear()
+    if !grid.is_empty() || grid.has(Key[1, 1]) { ret 10 }
+    grid.free()
+    old.free()
+    seen.free()
+    all.free()
+    0
+}

@@ -1,0 +1,4 @@
+// extra-file: bank.brf
+// expect-error: private field
+
+fn main(): int { Bank.open().1 }

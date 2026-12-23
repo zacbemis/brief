@@ -1,0 +1,43 @@
+// expect-exit: 42
+
+mod Generic {
+    pub fn identity(T: type)(x: T): T { x }
+    pub fn swap(T: type)(ref a: T, ref b: T) {
+        let temp: T = a
+        a = b
+        b = temp
+    }
+    pub fn pass(T: type)(ref value: T)(n: int): ref T {
+        if n == 0 { ret value }
+        relay(T)(value)(n - 1)
+    }
+    fn relay(T: type)(ref value: T)(n: int): ref T { pass(T)(value)(n) }
+    pub fn replace(A: type)(ref a: A)(B: type)(b: B)(flag: bln): ref A {
+        if flag { a = @convert(A, b) }
+        a
+    }
+    pub fn choose(A: type, B: type)(a: A, b: B): B { b }
+    pub fn layout(T: type): ulng { @size(T) }
+    pub fn unused(T: type)(value: T): int { missing }
+}
+
+mod Record { pub type Record[x: int, y: int] }
+use Generic as G
+
+fn main(): int {
+    let x: int = G.identity(int)(20)
+    let y: int = G.identity(int)(21)
+    G.swap(int)(if true { x } else { y }, y)
+    if x != 21 || y != 20 { ret 1 }
+    let a: Record = G.identity(Record)(Record[20, 0])
+    let b: Record = G.identity(Record.Record)(Record[21, 1])
+    G.swap(Record)(a, b)
+    if a.x != 21 || b.x != 20 || a.y != 1 { ret 2 }
+    G.pass(Record)(a)(5).y += 21
+    G.identity([])([])
+    if G.layout(Record) != 8 || G.layout([]) != 0 { ret 3 }
+    if G.choose(int, lng)(0, 4294967296) != 4294967296 || G.choose(lng, int)(0, 7) != 7 { ret 4 }
+    let saved: int = G.replace(int)(x)(lng)(40)(true)
+    if saved != 40 || x != 40 || a.y != 22 { ret 5 }
+    b.x + a.y
+}

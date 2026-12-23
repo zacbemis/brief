@@ -1,0 +1,4 @@
+// expect-error: duplicate `pub` modifier
+
+mod A { pub pub fn f() {} }
+fn main(): int { 0 }

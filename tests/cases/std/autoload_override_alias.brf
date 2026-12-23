@@ -1,0 +1,8 @@
+mod Foo { pub type Foo [answer: int] }
+mod std { pub mod Str = Foo }
+use std.Str
+
+fn main(): int {
+    let s: Str = Str[42]
+    s.answer - 42
+}

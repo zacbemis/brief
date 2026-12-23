@@ -1,0 +1,24 @@
+use std.Arr
+use std.Arr(int) as Ints
+
+fn main(): int {
+    let xs: Ints = [1, 2, 3, 4, 5, 6]
+    xs.slice(1, 6).copy_from(xs.slice(0, 5))
+    if xs.0 != 1 || xs.1 != 1 || xs.5 != 5 { ret 1 }
+    xs.slice(0, 5).copy_from(xs.slice(1, 6))
+    xs.copy_from(xs)
+    xs.slice(1, 4).reverse()
+    if xs.1 != 4 || xs.2 != 3 || xs.3 != 2 || xs.4 != 5 { ret 2 }
+    xs.first() += 9
+    xs.last() = 20
+    xs.swap(0, 5)
+    if xs.0 != 20 || xs.5 != 10 { ret 3 }
+    let empty: Ints = xs.slice(6, 6)
+    empty.reverse()
+    if !empty.is_empty() || empty.data.adr != null { ret 4 }
+    let buf: Ints = Ints.from(@stack(int, xs.len()), xs.len())
+    buf.copy_from(xs)
+    buf.slice(1, 5).fill(42)
+    if buf.1 != 42 || buf.4 != 42 || buf.5 != 10 || xs.1 != 4 { ret 5 }
+    0
+}

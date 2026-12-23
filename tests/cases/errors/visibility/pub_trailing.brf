@@ -1,0 +1,4 @@
+// expect-error: expected `fn`, `extern`, `type`, or `mod` after `pub`
+
+fn main(): int { 0 }
+pub

@@ -1,0 +1,78 @@
+// opt-modes
+// extra-file: ../trap_helper.brf
+
+use std.Arr
+use std.Str
+
+fn main(args: Arr(Str)): int {
+    if args.len() == 1 {
+        ret check_traps(args.0, [
+            "trap", "div", "rem", "byt-div", "byt-rem", "ulng-div", "ulng-rem",
+            "int-min-div", "int-min-rem", "lng-min-div", "lng-min-rem", "sht-min-div", "sht-min-rem",
+            "left-neg", "right-neg", "left-wide", "right-wide", "byt-shift", "lng-shift",
+            "left-truncated", "right-truncated", "byt-high", "byt-neg", "sht-low", "sht-high",
+            "usht-neg", "usht-high", "uint-neg", "int-high", "lng-high", "ulng-neg",
+            "surrogate-low", "surrogate-high", "above-unicode", "nan", "infinity", "dbl-int-low",
+            "dbl-uint-high", "dbl-ulng-neg", "dbl-ulng-high", "flt-int-high", "flt-lng-high",
+            "stack-literal", "stack-folded", "stack-runtime", "stack-size"])
+    }
+    let name: Str = trap_case(args)
+    let zero: int = @convert(int, args.len()) - 2
+    let neg: int = zero - 1
+    let small: sht = @convert(sht, neg)
+    let wide: lng = @convert(lng, neg)
+    let b: byt = @convert(byt, zero)
+    let u: ulng = @convert(ulng, zero)
+    if name == "trap" { @trap() }
+    if name == "div" { 10 / zero }
+    if name == "rem" { 10 % zero }
+    if name == "byt-div" { @max(byt) / b }
+    if name == "byt-rem" { @max(byt) % b }
+    if name == "ulng-div" { @max(ulng) / u }
+    if name == "ulng-rem" { @max(ulng) % u }
+    if name == "int-min-div" { @min(int) / neg }
+    if name == "int-min-rem" { @min(int) % neg }
+    if name == "lng-min-div" { @min(lng) / wide }
+    if name == "lng-min-rem" { @min(lng) % wide }
+    if name == "sht-min-div" { @min(sht) / small }
+    if name == "sht-min-rem" { @min(sht) % small }
+    // byt is unsigned: its all-ones divisor is 255, not -1.
+    if b / @max(byt) != 0 || b % @max(byt) != 0 { ret 1 }
+    if name == "left-neg" { 1 << neg }
+    if name == "right-neg" { small >>= small }
+    if name == "left-wide" { 1 << (zero + 32) }
+    if name == "right-wide" { 1 >> (zero + 32) }
+    if name == "byt-shift" { b <<= zero + 8 }
+    if name == "lng-shift" { u >>= zero + 64 }
+    if name == "left-truncated" { 1 << (u + 4294967297) }
+    if name == "right-truncated" { 1 >> (wide - 4294967294) }
+    if name == "byt-high" { @convert(byt, zero + 256) }
+    if name == "byt-neg" { @convert(byt, neg) }
+    if name == "sht-low" { @convert(sht, neg - 32768) }
+    if name == "sht-high" { @convert(sht, zero + 32768) }
+    if name == "usht-neg" { @convert(usht, neg) }
+    if name == "usht-high" { @convert(usht, zero + 65536) }
+    if name == "uint-neg" { @convert(uint, neg) }
+    if name == "int-high" { @convert(int, u + 2147483648) }
+    if name == "lng-high" { @convert(lng, u - 1) }
+    if name == "ulng-neg" { @convert(ulng, wide) }
+    let code: uint = @convert(uint, zero)
+    if name == "surrogate-low" { @convert(chr, code + 55296) }
+    if name == "surrogate-high" { @convert(chr, code + 57343) }
+    if name == "above-unicode" { @convert(chr, code + 1114112) }
+    let d: dbl = @convert(dbl, zero)
+    let f: flt = @convert(flt, zero)
+    if name == "nan" { @convert(int, d / d) }
+    if name == "infinity" { @convert(uint, 1.0 / d) }
+    if name == "dbl-int-low" { @convert(int, d - 2147483649.0) }
+    if name == "dbl-uint-high" { @convert(uint, d + 4294967296.0) }
+    if name == "dbl-ulng-neg" { @convert(ulng, d - 1.0) }
+    if name == "dbl-ulng-high" { @convert(ulng, d + 18446744073709551616.0) }
+    if name == "flt-int-high" { @convert(int, f + 2147483648.0) }
+    if name == "flt-lng-high" { @convert(lng, f + 9223372036854775808.0) }
+    if name == "stack-literal" { @stack(byt, 2147483632) }
+    if name == "stack-folded" { @stack(byt, 2147483631 + 1) }
+    if name == "stack-runtime" { @stack(int, u - 1) }
+    if name == "stack-size" { @stack(lng, u + 268435454) }
+    0
+}

@@ -1,0 +1,4 @@
+// extra-file: bank.brf
+// expect-error: private item `Vault` is not accessible here
+
+fn main(): int { Bank.Vault(int).open() }

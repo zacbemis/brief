@@ -1,0 +1,94 @@
+// opt-modes
+// extra-file: ../trap_helper.brf
+
+use std.Arr
+use std.Str
+use std.Int
+use std.Lng
+use std.Ulng
+use std.Byt
+use std.Flt
+use std.Dbl
+
+fn decode(raw: Arr(byt)) {
+    Str.from(raw.0, raw.len())
+    []
+}
+
+mod std {
+    pub fn limb_bounds(name: Str) {
+        let n: num.BigInt = num.BigInt[[999999999], 1]
+        if name == "big-set" { num.big_set_u64(n, 1000000000) }
+        if name == "big-carry" { num.big_mul_small(n, 2) }
+        if name == "big-shift" { num.big_mul_pow10(n, 9) }
+    }
+}
+
+fn main(args: Arr(Str)): int {
+    if args.len() == 1 {
+        ret check_traps(args.0, [
+            "null", "byte", "scalar", "index", "past-end", "reversed", "split-start", "split-end",
+            "split-empty", "overlong2", "overlong3", "overlong4", "surrogate", "above-max", "lead",
+            "stray", "second", "third", "fourth", "truncated", "truncated-prefix", "empty", "minus",
+            "plus", "leading", "trailing", "alpha", "int-high", "int-low", "int-wrap", "byt-neg",
+            "byt-high", "ulng-neg-zero", "ulng-high", "lng-high", "lng-low", "dbl-empty", "dot",
+            "exp", "space", "garbage", "hex", "inf", "nan", "dbl-high", "flt-high", "flt-hex",
+            "flt-space", "big-set", "big-carry", "big-shift"])
+    }
+    let name: Str = trap_case(args)
+    let text: Str = "café"
+    if name == "null" { Str.from(null, 1) }
+    if name == "byte" { text.byte_at(5) }
+    if name == "scalar" { text.at(4) }
+    if name == "index" { text.(4) }
+    if name == "past-end" { text.slice(0, 6) }
+    if name == "reversed" { text.slice(3, 2) }
+    if name == "split-start" { text.slice(4, 5) }
+    if name == "split-end" { text.slice(0, 4) }
+    if name == "split-empty" { text.slice(4, 4) }
+    if name == "overlong2" { decode([192, 128]) }
+    if name == "overlong3" { decode([224, 128, 128]) }
+    if name == "overlong4" { decode([240, 143, 191, 191]) }
+    if name == "surrogate" { decode([237, 160, 128]) }
+    if name == "above-max" { decode([244, 144, 128, 128]) }
+    if name == "lead" { decode([245, 128, 128, 128]) }
+    if name == "stray" { decode([128]) }
+    if name == "second" { decode([194, 65]) }
+    if name == "third" { decode([226, 130, 65]) }
+    if name == "fourth" { decode([240, 144, 128, 65]) }
+    if name == "truncated" { decode([65, 240, 159, 154]) }
+    if name == "truncated-prefix" {
+        let raw: Arr(byt) = [65, 240, 159, 154, 128]
+        Str.from(raw.0, 4)
+    }
+
+    if name == "empty" { Int.parse("") }
+    if name == "minus" { Int.parse("-") }
+    if name == "plus" { Int.parse("+") }
+    if name == "leading" { Int.parse(" 1") }
+    if name == "trailing" { Int.parse("1 ") }
+    if name == "alpha" { Int.parse("12a") }
+    if name == "int-high" { Int.parse("2147483648") }
+    if name == "int-low" { Int.parse("-2147483649") }
+    if name == "int-wrap" { Int.parse("18446744073709551617") }
+    if name == "byt-neg" { Byt.parse("-1") }
+    if name == "byt-high" { Byt.parse("256") }
+    if name == "ulng-neg-zero" { Ulng.parse("-0") }
+    if name == "ulng-high" { Ulng.parse("18446744073709551616") }
+    if name == "lng-high" { Lng.parse("9223372036854775808") }
+    if name == "lng-low" { Lng.parse("-9223372036854775809") }
+    if name == "dbl-empty" { Dbl.parse("") }
+    if name == "dot" { Dbl.parse(".") }
+    if name == "exp" { Dbl.parse("1e+") }
+    if name == "space" { Dbl.parse(" 1.5") }
+    if name == "garbage" { Dbl.parse("1.5x") }
+    if name == "hex" { Dbl.parse("0x1p4") }
+    if name == "inf" { Dbl.parse("inf") }
+    if name == "nan" { Dbl.parse("NaN") }
+    if name == "dbl-high" { Dbl.parse("1e400") }
+    if name == "flt-high" { Flt.parse("1e40") }
+    if name == "flt-hex" { Flt.parse("0x1p4") }
+    if name == "flt-space" { Flt.parse(" 1.5") }
+    std.limb_bounds(name)
+    0
+}

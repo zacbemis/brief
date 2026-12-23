@@ -1,0 +1,4 @@
+// expect-error: expected module item
+
+mod A { priv fn f() {} }
+fn main(): int { 0 }

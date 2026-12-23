@@ -1,0 +1,10 @@
+use std.Arena
+
+fn main(): int {
+    let pool: Arena = Arena.new()
+    ref x: int = pool.create(int)()
+    x = 42
+    if pool.alloc_array(int)(3).len() != 3 || x != 42 { ret 1 }
+    pool.free()
+    0
+}

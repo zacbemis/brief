@@ -1,0 +1,28 @@
+use std.memory as mem
+
+fn main(): int {
+    if mem.alloc(0).adr != null || mem.alloc_zeroed(8, 0).adr != null { ret 1 }
+    let count: ulng = 9223372036854775809
+    if mem.alloc_zeroed(count, 2).adr != null || mem.alloc_array(count, 2).adr != null { ret 2 }
+    ref ptr: byt = mem.alloc_zeroed(4, 8)
+    if ptr.adr == null { ret 3 }
+    for i: ulng in 0..32 {
+        ref b: byt = ptr.adr + i
+        if b != 0 { ret 4 }
+        b = @convert(byt, i + 1)
+    }
+    if mem.realloc_array(ptr, count, 2).adr != null || ptr != 1 { ret 5 }
+    ptr.adr = mem.realloc_array(ptr, 1024, 8).adr
+    for i: ulng in 0..32 {
+        ref b: byt = ptr.adr + i
+        if b != @convert(byt, i + 1) { ret 6 }
+    }
+    mem.free(ptr)
+    mem.free(null)
+    if mem.alloc_aligned(64, 3).adr != null { ret 7 }
+    ref aligned: byt = mem.alloc_aligned(65, 64)
+    if aligned.adr == null { ret 8 }
+    aligned = 42
+    mem.free(aligned)
+    0
+}

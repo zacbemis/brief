@@ -1,0 +1,6 @@
+// expect-error: expected `)` after index
+
+fn main(): int {
+    let xs: std.Arr(int) = [1, 2]
+    xs.(1
+}

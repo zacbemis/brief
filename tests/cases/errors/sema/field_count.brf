@@ -1,0 +1,4 @@
+// expect-error: wrong number of fields for type `Point`
+
+type Point [x: int, y: int]
+fn main(): int { Point[1].x }

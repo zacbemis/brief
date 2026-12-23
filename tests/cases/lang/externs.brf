@@ -1,0 +1,12 @@
+type Time [seconds: lng, nanos: lng]
+extern fn clock_gettime(clock: int, ref value: Time): int
+extern fn abs(x: int): int
+extern fn strlen(ref data: byt): ulng
+
+fn main(): int {
+    let now: Time = Time[-1, -1]
+    if clock_gettime(1, now) != 0 || now.seconds < 0 || now.nanos < 0 || now.nanos >= 1000000000 { ret 1 }
+    let text: std.Str = "hello\0world"
+    if strlen(text.data) != 5 || abs(-42) != 42 { ret 2 }
+    0
+}

@@ -1,0 +1,4 @@
+// extra-file: bank.brf
+// expect-error: private field `count`
+
+fn main(): int { Bank.make().count }

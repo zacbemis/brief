@@ -1,0 +1,12 @@
+use std.Map
+use std.Set
+
+fn main(): int {
+    let counts: Map(int, int) = Map(int, int).new()
+    let keys: Set(int) = [2, 2, 4]
+    for i: ulng in 0..keys.len() { counts.add(keys.value_at(i), 1) }
+    if counts.len() != 2 || counts.(4) != 1 { ret 1 }
+    counts.free()
+    keys.free()
+    0
+}

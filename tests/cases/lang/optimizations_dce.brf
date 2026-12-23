@@ -1,0 +1,7 @@
+// compile-flag: --emit-llvm
+// expect-ir-contains: define i32 @main
+// expect-ir-not-contains: dead_function
+// expect-ir-not-contains: 987654321
+
+fn dead_function(): int { 987654321 }
+fn main(): int { 42 }

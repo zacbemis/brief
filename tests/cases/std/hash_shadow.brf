@@ -1,0 +1,54 @@
+use std.Map
+use std.Set
+use std.Arr
+
+mod Bucketed: @Eq & @Hash {
+    pub type Bucketed [v: int]
+    pub fn @eq(a: Bucketed, b: Bucketed): bln { a.v == b.v }
+    pub fn @hash(key: Bucketed): ulng { @convert(ulng, key.v % 7) }
+}
+
+fn main(): int {
+    let map: Map(Bucketed, int) = Map(Bucketed, int).new()
+    let set: Set(Bucketed) = Set(Bucketed).new()
+    let shadow: Arr(int) = Arr(int).from(@stack(int, 300), 300)
+    shadow.fill(-1)
+    let count: ulng = 0
+    let seed: ulng = 12345
+    for step: int in 0..40000 {
+        seed = seed * 6364136223846793005 + 1442695040888963407
+        let r: ulng = seed / 4294967296
+        let slot: ulng = r % 300
+        let key: Bucketed = Bucketed[@convert(int, slot)]
+        let op: ulng = (r / 4096) % 10
+        // Alternate growth and removal phases so probe chains repeatedly change.
+        if op < 5 || ((step / 5000) % 2 == 0 && op < 8) {
+            map.add(key, step)
+            set.add(key)
+            if shadow.(slot) == -1 { count += 1 }
+            shadow.(slot) = step
+        } else if op < 9 && shadow.(slot) != -1 {
+            if map.remove(key) != shadow.(slot) || set.remove(key) != key { ret 1 }
+            shadow.(slot) = -1
+            count -= 1
+        }
+        if map.has(key) != (shadow.(slot) != -1) || set.has(key) != map.has(key) { ret 2 }
+        if map.len() != count || set.len() != count || map.len() > map.cap() { ret 3 }
+        if step % 9973 == 0 {
+            map.shrink_to_fit()
+            set.shrink_to_fit()
+        }
+    }
+    for i: ulng in 0..shadow.len() {
+        let key: Bucketed = Bucketed[@convert(int, i)]
+        if map.has(key) != (shadow.(i) != -1) || set.has(key) != map.has(key) { ret 4 }
+        if map.has(key) && map.(key) != shadow.(i) { ret 5 }
+    }
+    for i: ulng in 0..map.len() {
+        let slot: ulng = @convert(ulng, map.key_at(i).v)
+        if shadow.(slot) == -1 || map.values().(i) != shadow.(slot) { ret 6 }
+    }
+    map.free()
+    set.free()
+    0
+}

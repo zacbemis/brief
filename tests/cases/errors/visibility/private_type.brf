@@ -1,0 +1,7 @@
+// extra-file: bank.brf
+// expect-error: private item `Ledger`
+
+fn main(): int {
+    let x: Bank.Ledger = Bank.make()
+    0
+}

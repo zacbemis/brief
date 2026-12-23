@@ -1,0 +1,3 @@
+// expect-error: `pub` has no effect at the top level
+
+pub fn main(): int { 0 }

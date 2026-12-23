@@ -1,0 +1,11 @@
+// expect-stdout: inline
+
+fn main(): int {
+    let label: std.Str = "inline"
+    let xs: std.Vec(int) = [1, 2]
+    xs.add(3)
+    if xs.take() != 3 { ret 1 }
+    xs.free()
+    std.IO.println(label)
+    0
+}

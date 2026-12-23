@@ -1,0 +1,4 @@
+// expect-error: expected parameter name
+
+fn f(priv: int) {}
+fn main(): int { 0 }

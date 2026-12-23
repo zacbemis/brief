@@ -1,0 +1,7 @@
+// helper
+
+mod B { pub fn number(): int { 2 } }
+use B as Local
+mod Shared {
+    pub fn other(T: type)(): int { Local.number() }
+}

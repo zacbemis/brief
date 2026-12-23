@@ -1,0 +1,8 @@
+// expect-error: cannot construct type with private fields
+// expect-error: Arena
+
+use std.Arena
+fn main(): int {
+    let a: Arena = Arena[null, 0]
+    0
+}

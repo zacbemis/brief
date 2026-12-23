@@ -1,0 +1,36 @@
+fn main(): int {
+    let exclusive: int = 0
+    let inclusive: int = 0
+    let negative: int = 0
+    for i: int in 0..5 { exclusive += i }
+    for i: int in 0..=5 { inclusive += i }
+    for i: int in -3..=3 { negative += i }
+    for 5..5 { ret 1 }
+    for 5..=4 { ret 1 }
+    let visits: int = 0
+    let limit: ulng = 3
+    for 0..limit { for 0..=2 { visits += 1 } }
+    if exclusive != 10 || inclusive != 15 || negative != 0 || visits != 9 { ret 2 }
+    let checks: int = 0
+    let n: int = 0
+    for ({
+        checks += 1
+        n < 10
+    }) {
+        n += 1
+        if n % 2 == 0 { cont }
+        visits += 1
+    }
+    if checks != 11 || visits != 14 { ret 3 }
+    for {
+        for 0..3 { break }
+        n -= 1
+        if n == 0 { break }
+    }
+    for i: byt in 254..=255 {
+        n += 1
+        if n > 2 { ret 4 }
+        cont
+    }
+    n - 2
+}

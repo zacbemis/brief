@@ -1,0 +1,10 @@
+// helper
+
+mod Bank {
+    type Bank [balance: int, int]
+    type Ledger [count: int]
+    mod Vault(T: Any) { pub fn open(): int { 0 } }
+    fn fee(): int { 7 }
+    pub fn open(): Bank { Bank[10, 20] }
+    pub fn make(): Ledger { Ledger[1] }
+}

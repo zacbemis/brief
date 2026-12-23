@@ -1,0 +1,10 @@
+// compile-flag: --no-std
+
+type Inner [Str: int]
+type Outer [std: Inner]
+
+fn main(): int {
+    let foo: Outer = Outer[Inner[41]]
+    foo.std.Str += 1
+    foo.std.Str - 42
+}

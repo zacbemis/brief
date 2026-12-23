@@ -1,0 +1,32 @@
+// opt-modes
+
+mod Bank {
+    mod Secret {
+        type Secret [count: int]
+        pub fn new(): Secret { Secret[40] }
+        pub fn get(self: Secret): int { self.count }
+        pub type Open [n: int]
+    }
+    pub fn open(): Secret { Secret.new() }
+    pub fn transparent(): Secret.Open { Secret.Open[2] }
+    pub mod Alias = Secret
+}
+mod A {
+    pub mod B { pub fn value(): int { 4 } }
+    pub fn B_value(): int { 5 }
+}
+mod A_B { pub fn value(): int { 6 } }
+use A.B as Local
+mod Nested {
+    use A_B as Local
+    pub fn value(): int { Local.value() }
+}
+
+fn main(): int {
+    let counter: Bank.Alias = Bank.open()
+    if counter.get() + Bank.transparent().n != 42 { ret 1 }
+    let exposed: Bank.Alias.Open = Bank.Alias.Open[1]
+    exposed.n += 1
+    if exposed.n != 2 || Local.value() != 4 || A.B_value() != 5 || Nested.value() != 6 { ret 2 }
+    0
+}

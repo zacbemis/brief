@@ -1,0 +1,7 @@
+// expect-error: missing or invalid implementation of contract `@Eq`
+
+mod Key: @Eq {
+    pub type Key [n: int]
+    pub fn @eq(a: Key, b: Key): int { a.n - b.n }
+}
+fn main(): int { 0 }

@@ -1,0 +1,19 @@
+// opt-modes
+
+type Outer [const tag: byt, Pair, point: Point]
+type Pair [int, lng]
+type Point [x: int, y: int]
+type Empty []
+
+fn copy(v: Outer): Outer { v }
+
+fn main(): int {
+    let p: Outer = Outer[7, Pair[1, 4294967296], Point[3, 4]]
+    let q: Outer = copy(p)
+    q.1.0 += 4
+    q.point.x = q.1.0
+    if p.point.x != 3 || q.point.x != 5 || p.1.0 != 1 || q.1.1 != 4294967296 { ret 1 }
+    if p.tag != 7 || q.tag != 7 || @size(Empty) != 0 { ret 2 }
+    if @align(Outer) != 8 || @size(Pair) != 16 || @size(Outer) != 32 { ret 3 }
+    0
+}

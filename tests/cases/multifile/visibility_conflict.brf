@@ -1,0 +1,7 @@
+// extra-file: even.brf
+// expect-error: conflicting visibility for module `Inner`
+
+mod Parity {
+    mod Inner {}
+}
+fn main(): int { 0 }

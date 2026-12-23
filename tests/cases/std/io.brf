@@ -1,0 +1,25 @@
+// stdin: hello
+// expect-stdout: hello world
+// expect-stdout: café 🚀
+// expect-stderr-contains: err: failed
+// expect-stderr-contains: café 🚀
+
+use std.IO
+use std.Sys.LibC as C
+
+fn main(): int {
+    for 0..5 {
+        let c: int = C.getchar()
+        if c < 0 || C.putchar(c) != c { ret 1 }
+    }
+    if C.getchar() != 10 || C.getchar() != -1 { ret 2 }
+    IO.print("")
+    IO.print(" ")
+    IO.println("world")
+    IO.println("café 🚀")
+    IO.eprint("err")
+    IO.eprintln(": failed")
+    IO.eprintln("café 🚀")
+    IO.flush()
+    0
+}

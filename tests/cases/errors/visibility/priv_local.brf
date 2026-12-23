@@ -1,0 +1,6 @@
+// expect-error: expected variable name
+
+fn main(): int {
+    let priv: int = 0
+    0
+}

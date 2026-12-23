@@ -1,0 +1,7 @@
+// expect-error: contract functions must be `pub`
+
+mod Key: @Eq {
+    pub type Key [n: int]
+    fn @eq(a: Key, b: Key): bln { a.n == b.n }
+}
+fn main(): int { 0 }
