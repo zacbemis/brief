@@ -1,0 +1,32 @@
+// opt-modes
+
+use std.Str
+
+type Pair [a: int, b: int]
+
+fn count(s: Str): ulng {
+    s.length
+}
+
+fn len_of(ref s: Str): ulng {
+    count(s)
+}
+
+fn get_pair(ref p: Pair): Pair {
+    p
+}
+
+fn main(): int {
+    let text: Str = "abc"
+    let first: ulng = len_of(text)
+    text = "abcdef"
+    let second: ulng = len_of(text)
+    if first != 3 || second != 6 { ret 1 }
+    let pair: Pair = Pair[3, 4]
+    let first_pair: Pair = get_pair(pair)
+    pair = Pair[7, 8]
+    let second_pair: Pair = get_pair(pair)
+    if first_pair.a != 3 || first_pair.b != 4 { ret 2 }
+    if second_pair.a != 7 || second_pair.b != 8 { ret 3 }
+    0
+}

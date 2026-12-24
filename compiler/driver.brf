@@ -198,14 +198,15 @@ mod Driver {
     // Compile LLVM IR directly with Clang. Release optimizes for speed;
     // small optimizes for code size; both strip and use compact ELF layout.
     pub fn link_llvm(output: Str, il: Str, release: bln, small: bln, static_link: bln,
-        target: Str, cpu: Str, objects: Arr(Str), libs: Arr(Str), lib_dirs: Arr(Str), debug: bln): Str {
+        target: Str, cpu: Str, objects: Arr(Str), libs: Arr(Str), lib_dirs: Arr(Str), debug: bln,
+        compile_only: bln, sanitize_address: bln, lto: bln): Str {
         let clang: Str = env("CLANG")
         if clang.is_empty() { clang = "clang" }
         let linker: Str = resolve_linker()
         let configured: Str = env("BRIEF_LD")
         let linker_name: Str = if linker.is_empty() { "" } else { basename(linker) }
         let linker_is_lld: bln = !linker.is_empty() && is_lld(linker_name)
-        let args: Vec(Str) = Vec(Str).with_capacity(16 + objects.len() + libs.len() + lib_dirs.len())
+        let args: Vec(Str) = Vec(Str).with_capacity(20 + objects.len() + libs.len() + lib_dirs.len())
         let owned: Vec(Str) = Vec(Str).new()
         args.add(clang)
         if release || small {
@@ -214,19 +215,25 @@ mod Driver {
             args.add(il)
             args.add("-o")
             args.add(output)
-            if !debug { args.add("-s") }
-            args.add("-Wl,--gc-sections,-z,noseparate-code,--build-id=none")
+            if compile_only {
+                args.add("-c")
+            } else {
+                if !debug { args.add("-s") }
+                args.add("-Wl,--gc-sections,-z,noseparate-code,--build-id=none")
+            }
             args.add("-ffunction-sections")
             args.add("-fdata-sections")
             args.add("-fno-unwind-tables")
             args.add("-fno-asynchronous-unwind-tables")
             args.add("-fno-ident")
             args.add("-fno-plt")
-            if configured.is_empty() && !linker.is_empty() {
-                args.add("-fuse-ld=lld")
-            }
-            if small && linker_is_lld {
-                args.add("-Wl,--icf=safe")
+            if !compile_only {
+                if configured.is_empty() && !linker.is_empty() {
+                    args.add("-fuse-ld=lld")
+                }
+                if small && linker_is_lld {
+                    args.add("-Wl,--icf=safe")
+                }
             }
         } else {
             args.add("-O0")
@@ -234,13 +241,21 @@ mod Driver {
             args.add(il)
             args.add("-o")
             args.add(output)
+            if compile_only { args.add("-c") }
         }
-        if !configured.is_empty() && !linker.is_empty() {
-            let flag: Str = concat("--ld-path=", linker)
-            owned.add(flag)
-            args.add(flag)
+        if lto { args.add("-flto=thin") }
+        if sanitize_address {
+            args.add("-fsanitize=address")
+            args.add("-fno-omit-frame-pointer")
         }
-        if static_link { args.add("-static") }
+        if !compile_only {
+            if !configured.is_empty() && !linker.is_empty() {
+                let flag: Str = concat("--ld-path=", linker)
+                owned.add(flag)
+                args.add(flag)
+            }
+            if static_link { args.add("-static") }
+        }
         if !target.is_empty() {
             let flag: Str = concat("--target=", target)
             owned.add(flag)
@@ -251,25 +266,27 @@ mod Driver {
             owned.add(flag)
             args.add(flag)
         }
-        for i: ulng in 0..objects.len() {
-            let obj: Str = objects.(i)
-            if obj.starts_with("-") || obj.starts_with("@") {
-                let prefixed: Str = concat("./", obj)
-                owned.add(prefixed)
-                args.add(prefixed)
-            } else {
-                args.add(obj)
+        if !compile_only {
+            for i: ulng in 0..objects.len() {
+                let obj: Str = objects.(i)
+                if obj.starts_with("-") || obj.starts_with("@") {
+                    let prefixed: Str = concat("./", obj)
+                    owned.add(prefixed)
+                    args.add(prefixed)
+                } else {
+                    args.add(obj)
+                }
             }
-        }
-        for i: ulng in 0..lib_dirs.len() {
-            let flag: Str = concat("-L", lib_dirs.(i))
-            owned.add(flag)
-            args.add(flag)
-        }
-        for i: ulng in 0..libs.len() {
-            let flag: Str = concat("-l", libs.(i))
-            owned.add(flag)
-            args.add(flag)
+            for i: ulng in 0..lib_dirs.len() {
+                let flag: Str = concat("-L", lib_dirs.(i))
+                owned.add(flag)
+                args.add(flag)
+            }
+            for i: ulng in 0..libs.len() {
+                let flag: Str = concat("-l", libs.(i))
+                owned.add(flag)
+                args.add(flag)
+            }
         }
         let status: int = Process.run(args.values())
         for i: ulng in 0..owned.len() { memory.free(owned.(i).data) }
@@ -305,15 +322,36 @@ mod Driver {
     // The first input's file stem, with `.out` appended when that collides
     // with an input path. Mirrors stage 0's `same_path_in_cwd`, which also
     // compares canonicalized paths so `dir/../name.brf` cannot overwrite itself.
-    pub fn default_output(args: Arr(Str), inputs: Vec(ulng)): Str {
+    type DefaultPath [path: Str, owned: bln]
+
+    fn default_path(args: Arr(Str), inputs: Vec(ulng)): DefaultPath {
         let path: Str = args.(inputs.(0))
         let stem: Str = file_stem(path)
         for i: ulng in 0..inputs.len() {
             let other: Str = args.(inputs.(i))
             let trimmed: Str = if other.starts_with("./") { other.slice(2, other.len()) } else { other }
-            if trimmed == stem || same_file(stem, other) { ret concat(stem, ".out") }
+            if trimmed == stem || same_file(stem, other) { ret DefaultPath[concat(stem, ".out"), true] }
         }
-        stem
+        DefaultPath[stem, false]
+    }
+
+    pub fn default_output(args: Arr(Str), inputs: Vec(ulng)): Str {
+        default_path(args, inputs).path
+    }
+
+    pub fn default_object_output(args: Arr(Str), inputs: Vec(ulng)): Str {
+        let path: Str = args.(inputs.(0))
+        let stem: Str = file_stem(path)
+        let candidate: Str = concat(stem, ".o")
+        for i: ulng in 0..inputs.len() {
+            let other: Str = args.(inputs.(i))
+            let trimmed: Str = if other.starts_with("./") { other.slice(2, other.len()) } else { other }
+            if trimmed == candidate || same_file(candidate, other) {
+                memory.free(candidate.data)
+                ret concat(stem, ".out.o")
+            }
+        }
+        candidate
     }
 
     fn dir_prefix(path: Str): Str {

@@ -1,0 +1,21 @@
+// opt-modes
+// extra-file: ../trap_helper.brf
+
+use std.Arr
+use std.Str
+
+fn ignored_trap(x: int): int {
+    if x != 0 { @trap() }
+    x
+}
+
+fn main(args: Arr(Str)): int {
+    if args.len() == 1 {
+        ret check_traps(args.0, ["ignored-return"])
+    }
+    if trap_case(args) == "ignored-return" {
+        ignored_trap(@convert(int, args.len()) - 1)
+        ret 0
+    }
+    0
+}

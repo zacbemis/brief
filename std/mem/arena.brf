@@ -51,9 +51,8 @@ mod std {
 
         pub fn alloc_zeroed(ref self: Arena, size: ulng, align: ulng): ref byt {
             ref raw: byt = alloc(self, size, align)
-            for i: ulng in 0..size {
-                ref slot: byt = raw.adr + i
-                slot = 0
+            if raw.adr != null && size > 0 {
+                memory.set(raw, 0, size)
             }
             raw
         }

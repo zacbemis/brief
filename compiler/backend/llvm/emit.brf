@@ -7,31 +7,114 @@ use std.memory
 mod Backend {
     pub mod Llvm {
         type EmitState [kinds: Vec(chr), next_scratch: ulng, terminated: bln, failed: bln,
-            debug: bln, loc: ulng, trap_msg: ulng, trap_len: ulng]
+            debug: bln, loc: ulng, trap_msg: ulng, trap_len: ulng, cold_true: ulng, cold_false: ulng]
+        type ProfInfo [cold_true: ulng, cold_false: ulng, need_true: bln, need_false: bln]
         type Writer [ref data: byt, used: ulng, capacity: ulng, failed: bln]
 
-        pub fn emit(program: Ir.Program, files: Source.Files, small: bln, debug: bln): bln {
+        pub fn emit(program: Ir.Program, files: Source.Files, small: bln, debug: bln,
+            sanitize_address: bln): bln {
             let reachable: Vec(bln) = Ir.reachable_functions(program)
             let used: Vec(bln) = Ir.used_strings(program, reachable)
             let mutates: Vec(bln) = function_mutations(program)
+            let effects: Vec(chr) = function_effects(program)
             let dbg: DebugInfo = prepare_debug(program, files, reachable, debug)
+            let prof: ProfInfo = prepare_prof(program, reachable, dbg)
             ref buffer: byt = memory.alloc(32768)
             if buffer.adr == null {
                 free_debug(dbg)
                 reachable.free()
                 used.free()
                 mutates.free()
+                effects.free()
                 ret false
             }
             let out: Writer = Writer[buffer, 0, 32768, false]
-            let ok: bln = emit_program(out, program, files, reachable, used, small, mutates, dbg)
+            let ok: bln = emit_program(out, program, files, reachable, used, small, mutates, effects, prof, dbg,
+                sanitize_address)
             if ok && !flush(out) { ok = false }
             memory.free(buffer)
             free_debug(dbg)
             reachable.free()
             used.free()
             mutates.free()
+            effects.free()
             ok
+        }
+
+        fn trap_blocks_of(function: Ir.Function): Vec(bln) {
+            let count: ulng = function.instructions.len()
+            let size: ulng = 0
+            for i: ulng in 0..count {
+                let inst: Ir.Inst = function.instructions.(i)
+                if inst.op == ':' || inst.op == 'j' {
+                    if inst.target >= size { size = inst.target + 1 }
+                } else if inst.op == '?' {
+                    if inst.target >= size { size = inst.target + 1 }
+                    if inst.otherwise >= size { size = inst.otherwise + 1 }
+                }
+            }
+            let blocks: Vec(bln) = Vec(bln).with_capacity(size)
+            for 0..size { blocks.add(false) }
+            for i: ulng in 0..count {
+                let inst: Ir.Inst = function.instructions.(i)
+                if inst.op != ':' { cont }
+                let j: ulng = i + 1
+                for {
+                    if j >= count { break }
+                    let op: chr = function.instructions.(j).op
+                    if op != ':' && op != '\0' { break }
+                    j += 1
+                }
+                if j < count && function.instructions.(j).op == 'x' {
+                    if inst.target < blocks.len() { blocks.(inst.target) = true }
+                }
+            }
+            blocks
+        }
+
+        fn prepare_prof(program: Ir.Program, reachable: Vec(bln), dbg: DebugInfo): ProfInfo {
+            let need_true: bln = false
+            let need_false: bln = false
+            for i: ulng in 0..program.functions.len() {
+                if !reachable.(i) { cont }
+                let function: Ir.Function = program.functions.(i)
+                if !function.extern_name.is_empty() { cont }
+                let blocks: Vec(bln) = trap_blocks_of(function)
+                for j: ulng in 0..function.instructions.len() {
+                    let inst: Ir.Inst = function.instructions.(j)
+                    if inst.op != '?' { cont }
+                    let target_trap: bln = inst.target < blocks.len() && blocks.(inst.target)
+                    let other_trap: bln = inst.otherwise < blocks.len() && blocks.(inst.otherwise)
+                    if target_trap && !other_trap { need_true = true }
+                    else if !target_trap && other_trap { need_false = true }
+                }
+                blocks.free()
+                if need_true && need_false { break }
+            }
+            let next: ulng = if dbg.enabled { dbg.next_meta + 2 } else { 0 }
+            let cold_true: ulng = @max(ulng)
+            let cold_false: ulng = @max(ulng)
+            if need_true {
+                cold_true = next
+                next += 1
+            }
+            if need_false {
+                cold_false = next
+                next += 1
+            }
+            ProfInfo[cold_true, cold_false, need_true, need_false]
+        }
+
+        fn emit_prof_metadata(ref out: Writer, prof: ProfInfo): bln {
+            if prof.need_true {
+                if !(write(out, "!") && emit_number(out, prof.cold_true)
+                    && write(out, " = !{!\"branch_weights\", i32 1, i32 2000}\n")) { ret false }
+            }
+            if prof.need_false {
+                if !(write(out, "!") && emit_number(out, prof.cold_false)
+                    && write(out, " = !{!\"branch_weights\", i32 2000, i32 1}\n")) { ret false }
+            }
+            true
         }
 
         fn end_inst(ref out: Writer, ref state: EmitState): bln {
@@ -81,7 +164,8 @@ mod Backend {
         }
 
         fn emit_program(ref out: Writer, program: Ir.Program, files: Source.Files, reachable: Vec(bln),
-            used: Vec(bln), small: bln, mutates: Vec(bln), dbg: DebugInfo): bln {
+            used: Vec(bln), small: bln, mutates: Vec(bln), effects: Vec(chr), prof: ProfInfo,
+            dbg: DebugInfo, sanitize_address: bln): bln {
             let used_consts: Vec(bln) = Ir.used_consts(program, reachable)
             let any_strings: bln = false
             for i: ulng in 0..program.strings.len() {
@@ -112,6 +196,12 @@ mod Backend {
             if (any_strings || any_consts || any_traps) && !write(out, "\n") { ret false }
 
             if !write(out, "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1) nounwind\n") { ret false }
+            if uses_intrinsic(program, reachable, 'm') {
+                if !write(out, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1) nounwind\n") { ret false }
+            }
+            if uses_intrinsic(program, reachable, 's') {
+                if !write(out, "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1) nounwind\n") { ret false }
+            }
             if uses_stack_marks(program, reachable) {
                 if !(write(out, "declare ptr @llvm.stacksave.p0() nounwind\n")
                     && write(out, "declare void @llvm.stackrestore.p0(ptr) nounwind\n")) { ret false }
@@ -140,6 +230,7 @@ mod Backend {
                 if function.extern_name.is_empty() { cont }
                 if seen_contains(seen, function.extern_name) { cont }
                 seen.add(function.extern_name)
+                if !extern_needs_decl(program, reachable, function.extern_name) { cont }
                 if !emit_extern_decl(out, program, function) {
                     seen.free()
                     ret false
@@ -147,29 +238,40 @@ mod Backend {
             }
             seen.free()
             if dbg.enabled && dbg.trap_enabled {
-                if !emit_trap_helper(out) { ret false }
+                if !emit_trap_helper(out, sanitize_address) { ret false }
             }
             if !write(out, "\n") { ret false }
 
             let any_functions: bln = false
             for i: ulng in 0..program.functions.len() {
                 if !reachable.(i) { cont }
-                if !emit_function(out, program, i, small, mutates, dbg) { ret false }
+                if !emit_function(out, program, i, small, mutates, effects, prof, dbg, sanitize_address) {
+                    ret false
+                }
                 any_functions = true
             }
             if program.main_args.str_ty != '\0' {
                 if any_functions && !write(out, "\n") { ret false }
-                if !emit_main_args(out, program, small, dbg) { ret false }
+                if !emit_main_args(out, program, small, dbg, sanitize_address) { ret false }
             }
             if dbg.enabled {
                 if !write(out, "\n") { ret false }
                 if !emit_metadata(out, dbg, files, program) { ret false }
             }
+            if prof.need_true || prof.need_false {
+                if !emit_prof_metadata(out, prof) { ret false }
+            }
             true
         }
 
-        fn emit_trap_helper(ref out: Writer): bln {
-            if !write(out, "define private void @__brief_trap(ptr %msg, i64 %len) cold noinline noreturn nounwind {\nstart:\n") { ret false }
+        fn emit_trap_helper(ref out: Writer, sanitize_address: bln): bln {
+            if !write(out, "define private void @__brief_trap(ptr %msg, i64 %len) cold noinline noreturn nounwind") {
+                ret false
+            }
+            if sanitize_address {
+                if !write(out, " sanitize_address \"frame-pointer\"=\"all\"") { ret false }
+            }
+            if !write(out, " {\nstart:\n") { ret false }
             if !write(out, "    %written = call i64 @write(i32 2, ptr %msg, i64 %len)\n    call void @llvm.trap()\n    unreachable\n}\n") { ret false }
             true
         }
@@ -512,7 +614,8 @@ mod Backend {
             true
         }
 
-        fn emit_inst(ref out: Writer, program: Ir.Program, function: Ir.Function, id: ulng, index: ulng, ref state: EmitState): bln {
+        fn emit_inst(ref out: Writer, program: Ir.Program, function: Ir.Function, id: ulng, index: ulng,
+            trap_blocks: Vec(bln), ref state: EmitState): bln {
             let inst: Ir.Inst = function.instructions.(index)
             if inst.op == '\0' { ret true }
             if inst.op == ':' {
@@ -531,7 +634,7 @@ mod Backend {
                 state.terminated = true
                 ret write(out, "    br label %b") && emit_number(out, inst.target) && end_inst(out, state)
             }
-            if inst.op == '?' { ret emit_branch(out, inst, state) }
+            if inst.op == '?' { ret emit_branch(out, inst, trap_blocks, state) }
             if inst.op == 'r' { ret emit_return(out, program, inst, state) }
             if inst.op == 'x' {
                 state.terminated = true
@@ -570,14 +673,26 @@ mod Backend {
             @trap()
         }
 
-        fn emit_branch(ref out: Writer, inst: Ir.Inst, ref state: EmitState): bln {
+        fn emit_branch(ref out: Writer, inst: Ir.Inst, trap_blocks: Vec(bln), ref state: EmitState): bln {
             let cond: ulng = prepare_operand(out, inst.left, 'w', state)
             let cmp: ulng = next_scratch(state)
             if !(write(out, "    %x") && emit_number(out, cmp) && write(out, " = icmp ne i32 ")
                 && emit_prepared(out, inst.left, 'w', cond) && write(out, ", 0") && end_inst(out, state)) { ret false }
             state.terminated = true
-            write(out, "    br i1 %x") && emit_number(out, cmp) && write(out, ", label %b") && emit_number(out, inst.target)
-                && write(out, ", label %b") && emit_number(out, inst.otherwise) && end_inst(out, state)
+            let target_trap: bln = inst.target < trap_blocks.len() && trap_blocks.(inst.target)
+            let other_trap: bln = inst.otherwise < trap_blocks.len() && trap_blocks.(inst.otherwise)
+            let prof_id: ulng = @max(ulng)
+            if target_trap && !other_trap {
+                prof_id = state.cold_true
+            } else if !target_trap && other_trap {
+                prof_id = state.cold_false
+            }
+            if !(write(out, "    br i1 %x") && emit_number(out, cmp) && write(out, ", label %b") && emit_number(out, inst.target)
+                && write(out, ", label %b") && emit_number(out, inst.otherwise)) { ret false }
+            if prof_id != @max(ulng) {
+                if !(write(out, ", !prof !") && emit_number(out, prof_id)) { ret false }
+            }
+            end_inst(out, state)
         }
 
         fn emit_return(ref out: Writer, program: Ir.Program, inst: Ir.Inst, ref state: EmitState): bln {

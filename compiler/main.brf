@@ -11,12 +11,14 @@ mod Cli {
 
     type Options [
         inputs: Vec(ulng), objects: Vec(Str), output: Str, emit_llvm: bln, no_std: bln, small: bln,
-        debug: bln, release: bln, static_link: bln, target: Str, cpu: Str, libs: Vec(Str), lib_dirs: Vec(Str)
+        debug: bln, release: bln, static_link: bln, target: Str, cpu: Str, libs: Vec(Str), lib_dirs: Vec(Str),
+        compile_only: bln, sanitize_address: bln, lto: bln
     ]
     // `error` is '\0' when parsing succeeds: 'o' unknown option with
     // `argument`, 'm' missing `-o` path, 'v' missing option value with the
     // option in `argument`, 'u' missing inputs, 'c' conflicting options with
-    // a diagnostic in `argument`, 't' unsupported target in `argument`.
+    // a diagnostic in `argument`, 't' unsupported target in `argument`, and
+    // 's' unknown sanitizer name in `argument`.
     type Result [options: Options, error: chr, argument: Str, help: bln]
 
     fn has_arch(target: Str, arch: Str): bln {
@@ -72,7 +74,7 @@ mod Cli {
 
     fn parse(args: Arr(Str)): Result {
         let opts: Options = Options[Vec(ulng).new(), Vec(Str).new(), "", false, false, false,
-            false, false, false, "", "", Vec(Str).new(), Vec(Str).new()]
+            false, false, false, "", "", Vec(Str).new(), Vec(Str).new(), false, false, false]
         let i: ulng = 1
         if args.len() > 1 && args.(1) == "build" { i = 2 }
         let positional: bln = false
@@ -95,6 +97,44 @@ mod Cli {
                 }
                 if argument == "--emit-llvm" {
                     opts.emit_llvm = true
+                    i += 1
+                    cont
+                }
+                if argument == "-c" {
+                    opts.compile_only = true
+                    i += 1
+                    cont
+                }
+                if argument == "--lto" {
+                    opts.lto = true
+                    i += 1
+                    cont
+                }
+                if argument == "--sanitize" {
+                    if opts.sanitize_address {
+                        ret Result[opts, 'c', "duplicate `--sanitize` option", false]
+                    }
+                    i += 1
+                    if i >= args.len() {
+                        ret Result[opts, 'v', argument, false]
+                    }
+                    let value: Str = args.(i)
+                    if value != "address" {
+                        ret Result[opts, 's', value, false]
+                    }
+                    opts.sanitize_address = true
+                    i += 1
+                    cont
+                }
+                if argument.starts_with("--sanitize=") {
+                    if opts.sanitize_address {
+                        ret Result[opts, 'c', "duplicate `--sanitize` option", false]
+                    }
+                    let value: Str = argument.slice(11, argument.len())
+                    if value != "address" {
+                        ret Result[opts, 's', value, false]
+                    }
+                    opts.sanitize_address = true
                     i += 1
                     cont
                 }
@@ -208,6 +248,33 @@ mod Cli {
         if opts.emit_llvm && opts.static_link {
             ret Result[opts, 'c', "conflicting options `--emit-llvm` and `--static`", false]
         }
+        if opts.emit_llvm && opts.lto {
+            ret Result[opts, 'c', "conflicting options `--emit-llvm` and `--lto`", false]
+        }
+        if opts.compile_only && opts.emit_llvm {
+            ret Result[opts, 'c', "conflicting options `-c` and `--emit-llvm`", false]
+        }
+        if opts.compile_only && opts.static_link {
+            ret Result[opts, 'c', "conflicting options `-c` and `--static`", false]
+        }
+        if opts.compile_only && opts.lto {
+            ret Result[opts, 'c', "conflicting options `-c` and `--lto`", false]
+        }
+        if opts.compile_only && !opts.libs.is_empty() {
+            ret Result[opts, 'c', "conflicting options `-c` and `-l`", false]
+        }
+        if opts.compile_only && !opts.lib_dirs.is_empty() {
+            ret Result[opts, 'c', "conflicting options `-c` and `-L`", false]
+        }
+        if opts.compile_only && !opts.objects.is_empty() {
+            ret Result[opts, 'c', "conflicting options `-c` and `.o`/`.a` inputs", false]
+        }
+        if opts.static_link && opts.sanitize_address {
+            ret Result[opts, 'c', "--sanitize cannot be combined with `--static`", false]
+        }
+        if opts.lto && !opts.release && !opts.small {
+            ret Result[opts, 'c', "--lto requires `--release` or `--small`", false]
+        }
         if opts.emit_llvm && !opts.target.is_empty() {
             ret Result[opts, 'c', "conflicting options `--emit-llvm` and `--target`", false]
         }
@@ -241,7 +308,7 @@ mod Cli {
     }
 
     fn usage(to_stderr: bln) {
-        let text: Str = "usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [-g] [--emit-llvm] [--no-std] [--small] [--release] [--static] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]"
+        let text: Str = "usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [-g] [-c] [--emit-llvm] [--no-std] [--small] [--release] [--lto] [--static] [--sanitize=address] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]"
         if to_stderr { IO.eprintln(text) } else { IO.println(text) }
     }
 
@@ -278,6 +345,10 @@ mod Cli {
                 IO.eprint("error: unsupported target `")
                 IO.eprint(parsed.argument)
                 IO.eprintln("` (only 64-bit targets are supported)")
+            } else if parsed.error == 's' {
+                IO.eprint("error: unknown sanitizer `")
+                IO.eprint(parsed.argument)
+                IO.eprintln("`")
             } else {
                 usage(true)
             }
@@ -298,8 +369,10 @@ mod Cli {
         }
 
         let emit: bln = parsed.options.emit_llvm
+        let output_owned: bln = !emit && parsed.options.output.is_empty() && parsed.options.compile_only
         let output: Str = if emit { parsed.options.output }
             else if !parsed.options.output.is_empty() { parsed.options.output }
+            else if parsed.options.compile_only { Driver.default_object_output(args, parsed.options.inputs) }
             else { Driver.default_output(args, parsed.options.inputs) }
         let il: Str = output
         if !emit {
@@ -307,6 +380,7 @@ mod Cli {
             if !temp.error.is_empty() {
                 IO.eprintln(temp.error)
                 memory.free(temp.error.data)
+                if output_owned { memory.free(output.data) }
                 files.free()
                 ret 1
             }
@@ -319,10 +393,12 @@ mod Cli {
                 memory.free(failure.data)
                 files.free()
                 if !emit { Driver.remove_temp(il) }
+                if output_owned { memory.free(output.data) }
                 ret 1
             }
         }
-        let result: Compiler.Result = Compiler.compile(files, parsed.options.no_std, args.0, first, parsed.options.small, parsed.options.debug)
+        let result: Compiler.Result = Compiler.compile(files, parsed.options.no_std, args.0, first,
+            parsed.options.small, parsed.options.debug, parsed.options.sanitize_address)
         C.fflush(null)
         if !result.error.message.is_empty() {
             Diag.report(files, result.types, result.error)
@@ -333,6 +409,7 @@ mod Cli {
         files.free()
         if !result.emitted {
             if !emit { Driver.remove_temp(il) }
+            if output_owned { memory.free(output.data) }
             ret 1
         }
         if emit { ret 0 }
@@ -340,8 +417,10 @@ mod Cli {
         let failure: Str = Driver.link_llvm(output, il, parsed.options.release, parsed.options.small,
             parsed.options.static_link, parsed.options.target, parsed.options.cpu,
             parsed.options.objects.values(), parsed.options.libs.values(), parsed.options.lib_dirs.values(),
-            parsed.options.debug)
+            parsed.options.debug, parsed.options.compile_only, parsed.options.sanitize_address,
+            parsed.options.lto)
         Driver.remove_temp(il)
+        if output_owned { memory.free(output.data) }
         if !failure.is_empty() {
             IO.eprintln(failure)
             ret 1

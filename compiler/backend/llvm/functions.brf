@@ -70,6 +70,153 @@ mod Backend {
                 || name == "strncmp" || name == "strchr" || name == "strrchr"
         }
 
+        fn function_effect(program: Ir.Program, function: Ir.Function): chr {
+            let types: Types.Table = program.types
+            let ret_ty: chr = function.return_ty
+            let ret_size: ulng = types.size(ret_ty)
+            if Types.is_record(ret_ty) && ret_size > 0 && !is_register_record(types, ret_ty) {
+                ret 'w'
+            }
+            let reads_external: bln = false
+            for i: ulng in 0..function.param_count {
+                if i >= function.locals.len() { break }
+                let ty: chr = function.locals.(i)
+                if Types.is_record(ty) && types.size(ty) > 0 && !is_register_record(types, ty) {
+                    reads_external = true
+                }
+            }
+            for i: ulng in 0..function.instructions.len() {
+                let inst: Ir.Inst = function.instructions.(i)
+                if inst.op == '\0' { cont }
+                if inst.op == 'x' { ret 'w' }
+                if inst.op == 'M' || inst.op == 'b' {
+                    let destination: LocalPointer = resolve_local(function, inst.right)
+                    if !destination.found { ret 'w' }
+                    if inst.op == 'b' {
+                        let source: LocalPointer = resolve_local(function, inst.left)
+                        if !source.found { reads_external = true }
+                    }
+                    cont
+                }
+                if inst.op == 'd' {
+                    let source: LocalPointer = resolve_local(function, inst.left)
+                    if !source.found { reads_external = true }
+                    cont
+                }
+                if inst.op == 'K' {
+                    reads_external = true
+                    cont
+                }
+                if inst.op == 'C' {
+                    let call: Ir.Call = function.calls.(inst.target)
+                    for k: ulng in 0..call.count {
+                        let arg: Ir.Argument = function.arguments.(call.first + k)
+                        if Types.is_record(arg.ty) && types.size(arg.ty) > 0
+                            && !resolve_local(function, arg.value).found {
+                            reads_external = true
+                        }
+                    }
+                    cont
+                }
+                if inst.op == 'r' {
+                    if Types.is_record(inst.ty) && types.size(inst.ty) > 0
+                        && !resolve_local(function, inst.left).found {
+                        reads_external = true
+                    }
+                    cont
+                }
+            }
+            if reads_external { ret 'r' }
+            'n'
+        }
+
+        fn function_effects(program: Ir.Program): Vec(chr) {
+            let count: ulng = program.functions.len()
+            let effects: Vec(chr) = Vec(chr).with_capacity(count)
+            for i: ulng in 0..count {
+                let function: Ir.Function = program.functions.(i)
+                if !function.extern_name.is_empty() {
+                    effects.add(if extern_readonly(function.extern_name) { 'r' } else { 'w' })
+                } else {
+                    effects.add(function_effect(program, function))
+                }
+            }
+            let changed: bln = true
+            for changed {
+                changed = false
+                for i: ulng in 0..count {
+                    if effects.(i) == 'w' { cont }
+                    let function: Ir.Function = program.functions.(i)
+                    if !function.extern_name.is_empty() { cont }
+                    for j: ulng in 0..function.instructions.len() {
+                        let inst: Ir.Inst = function.instructions.(j)
+                        if inst.op != 'C' { cont }
+                        let call: Ir.Call = function.calls.(inst.target)
+                        if call.callee >= count {
+                            effects.(i) = 'w'
+                            changed = true
+                            break
+                        }
+                        let callee: chr = effects.(call.callee)
+                        if callee == 'w' {
+                            effects.(i) = 'w'
+                            changed = true
+                            break
+                        }
+                        if callee == 'r' && effects.(i) == 'n' {
+                            effects.(i) = 'r'
+                            changed = true
+                        }
+                    }
+                }
+            }
+            effects
+        }
+
+        fn intrinsic_kind(program: Ir.Program, id: ulng): chr {
+            if id >= program.functions.len() { ret '\0' }
+            let function: Ir.Function = program.functions.(id)
+            if function.extern_name.is_empty() || function.param_count != 3
+                || function.locals.len() < 3 { ret '\0' }
+            if !Types.is_pointer(function.return_ty)
+                || !Types.is_pointer(function.locals.(0)) { ret '\0' }
+            let count_ty: chr = function.locals.(2)
+            if count_ty != 'l' && count_ty != 'L' { ret '\0' }
+            if function.extern_name == "memset" {
+                let value_ty: chr = function.locals.(1)
+                if value_ty != 'i' && value_ty != 'I' && value_ty != 'c' { ret '\0' }
+                ret 's'
+            }
+            if !Types.is_pointer(function.locals.(1)) { ret '\0' }
+            if function.extern_name == "memcpy" { ret 'c' }
+            if function.extern_name == "memmove" { ret 'm' }
+            '\0'
+        }
+
+        fn uses_intrinsic(program: Ir.Program, reachable: Vec(bln), kind: chr): bln {
+            for i: ulng in 0..program.functions.len() {
+                if !reachable.(i) { cont }
+                let function: Ir.Function = program.functions.(i)
+                for j: ulng in 0..function.instructions.len() {
+                    let inst: Ir.Inst = function.instructions.(j)
+                    if inst.op != 'C' { cont }
+                    let call: Ir.Call = function.calls.(inst.target)
+                    if intrinsic_kind(program, call.callee) == kind { ret true }
+                }
+            }
+            false
+        }
+
+        fn extern_needs_decl(program: Ir.Program, reachable: Vec(bln), name: Str): bln {
+            for i: ulng in 0..program.functions.len() {
+                if !reachable.(i) { cont }
+                let function: Ir.Function = program.functions.(i)
+                if function.extern_name != name { cont }
+                if intrinsic_kind(program, i) == '\0' { ret true }
+            }
+            false
+        }
+
         // Stores through a resolved local address stay private to this frame
         // any other pointer may alias caller storage.
         fn direct_external_mutation(function: Ir.Function): bln {
@@ -211,15 +358,26 @@ mod Backend {
             used
         }
 
-        fn write_function_attributes(ref out: Writer, small: bln): bln {
+        fn write_function_attributes(ref out: Writer, small: bln, effect: chr,
+            sanitize_address: bln): bln {
             if small {
                 if !write(out, " minsize optsize") { ret false }
             }
-            write(out, " nounwind")
+            if !write(out, " nounwind") { ret false }
+            if effect == 'n' {
+                if !write(out, " memory(none)") { ret false }
+            } else if effect == 'r' {
+                if !write(out, " memory(read)") { ret false }
+            }
+            if sanitize_address {
+                if !write(out, " sanitize_address \"frame-pointer\"=\"all\"") { ret false }
+            }
+            true
         }
 
         fn emit_function(ref out: Writer, program: Ir.Program, id: ulng, small: bln,
-            mutates: Vec(bln), dbg: DebugInfo): bln {
+            mutates: Vec(bln), effects: Vec(chr), prof: ProfInfo, dbg: DebugInfo,
+            sanitize_address: bln): bln {
             let function: Ir.Function = program.functions.(id)
             if !function.extern_name.is_empty() { ret true }
             let elided: Vec(bln) = param_elisions(program, id, function, mutates)
@@ -229,8 +387,11 @@ mod Backend {
             for 0..count { kinds.add('\0') }
             let sp: ulng = if dbg.enabled { dbg.functions.(id).sp } else { @max(ulng) }
             let decl_loc: ulng = if dbg.enabled { dbg.functions.(id).decl_loc } else { 0 }
-            let state: EmitState = EmitState[kinds, 0, false, false, dbg.enabled, decl_loc, @max(ulng), 0]
-            let header: bln = emit_function_header(out, program, id, function, small, elided, sp)
+            let state: EmitState = EmitState[kinds, 0, false, false, dbg.enabled, decl_loc, @max(ulng), 0,
+                prof.cold_true, prof.cold_false]
+            let effect: chr = if id < effects.len() { effects.(id) } else { 'w' }
+            let header: bln = emit_function_header(out, program, id, function, small, elided, sp, effect,
+                sanitize_address)
             if !header || !write(out, "start:\n") || !emit_allocas(out, program, function, used, elided, state)
                 || !emit_param_initialization(out, program, function, used, elided, state) {
                 state.kinds.free()
@@ -238,6 +399,7 @@ mod Backend {
                 used.free()
                 ret false
             }
+            let trap_blocks: Vec(bln) = trap_blocks_of(function)
             for i: ulng in 0..count {
                 if state.debug && i < dbg.functions.(id).locs.len() {
                     state.loc = dbg.functions.(id).locs.(i)
@@ -252,7 +414,8 @@ mod Backend {
                         state.trap_len = 0
                     }
                 }
-                if !emit_inst(out, program, function, id, i, state) || state.failed {
+                if !emit_inst(out, program, function, id, i, trap_blocks, state) || state.failed {
+                    trap_blocks.free()
                     state.kinds.free()
                     elided.free()
                     used.free()
@@ -260,11 +423,13 @@ mod Backend {
                 }
             }
             if !state.terminated {
+                trap_blocks.free()
                 state.kinds.free()
                 elided.free()
                 used.free()
                 @trap()
             }
+            trap_blocks.free()
             state.kinds.free()
             elided.free()
             used.free()
@@ -272,7 +437,7 @@ mod Backend {
         }
 
         fn emit_function_header(ref out: Writer, program: Ir.Program, id: ulng, function: Ir.Function,
-            small: bln, elided: Vec(bln), sp: ulng): bln {
+            small: bln, elided: Vec(bln), sp: ulng, effect: chr, sanitize_address: bln): bln {
             let types: Types.Table = program.types
             let exported: bln = id == program.main && program.main_args.str_ty == '\0'
             if exported {
@@ -328,7 +493,8 @@ mod Backend {
                 }
             }
             if !write(out, ")") { ret false }
-            if !write_function_attributes(out, small) { ret false }
+            if !write_function_attributes(out, small, if exported { 'w' } else { effect },
+                sanitize_address) { ret false }
             if sp != @max(ulng) {
                 if !(write(out, " !dbg !") && emit_number(out, sp)) { ret false }
             }
@@ -557,11 +723,71 @@ mod Backend {
         fn emit_call(ref out: Writer, program: Ir.Program, function: Ir.Function, inst: Ir.Inst, index: ulng,
             ref state: EmitState): bln {
             let call: Ir.Call = function.calls.(inst.target)
+            let kind: chr = intrinsic_kind(program, call.callee)
+            if kind != '\0' {
+                ret emit_intrinsic_call(out, program, function, call, inst, index, kind, state)
+            }
             let arg_scratch: Vec(ulng) = Vec(ulng).with_capacity(call.count)
             for 0..call.count { arg_scratch.add(@max(ulng)) }
             let ok: bln = prepare_call_args(out, program, function, call, state, arg_scratch)
             if ok {
                 ok = emit_call_instruction(out, program, function, call, inst, index, state, arg_scratch)
+            }
+            arg_scratch.free()
+            ok
+        }
+
+        fn emit_intrinsic_call(ref out: Writer, program: Ir.Program, function: Ir.Function, call: Ir.Call,
+            inst: Ir.Inst, index: ulng, kind: chr, ref state: EmitState): bln {
+            let types: Types.Table = program.types
+            let arg_scratch: Vec(ulng) = Vec(ulng).with_capacity(call.count)
+            for 0..call.count { arg_scratch.add(@max(ulng)) }
+            let ok: bln = prepare_call_args(out, program, function, call, state, arg_scratch)
+            if ok && !state.failed && call.count == 3 {
+                let arg0: Ir.Argument = function.arguments.(call.first)
+                let arg1: Ir.Argument = function.arguments.(call.first + 1)
+                let arg2: Ir.Argument = function.arguments.(call.first + 2)
+                if kind == 'c' || kind == 'm' {
+                    if kind == 'c' {
+                        if !write(out, "    call void @llvm.memcpy.p0.p0.i64(ptr ") { ok = false }
+                    } else if !write(out, "    call void @llvm.memmove.p0.p0.i64(ptr ") {
+                        ok = false
+                    }
+                    if ok && !(emit_prepared(out, arg0.value, 'p', arg_scratch.(0))
+                        && write(out, ", ptr ")
+                        && emit_prepared(out, arg1.value, 'p', arg_scratch.(1))
+                        && write(out, ", i64 ")
+                        && emit_prepared(out, arg2.value, 'l', arg_scratch.(2))
+                        && write(out, ", i1 false)")
+                        && end_inst(out, state)) { ok = false }
+                } else {
+                    let byte: ulng = next_scratch(state)
+                    if !(write(out, "    %x") && emit_number(out, byte)
+                        && write(out, " = trunc i32 ")
+                        && emit_prepared(out, arg1.value, 'w', arg_scratch.(1))
+                        && write(out, " to i8") && end_inst(out, state)) {
+                        ok = false
+                    } else if !(write(out, "    call void @llvm.memset.p0.i64(ptr ")
+                        && emit_prepared(out, arg0.value, 'p', arg_scratch.(0))
+                        && write(out, ", i8 %x") && emit_number(out, byte)
+                        && write(out, ", i64 ")
+                        && emit_prepared(out, arg2.value, 'l', arg_scratch.(2))
+                        && write(out, ", i1 false)") && end_inst(out, state)) {
+                        ok = false
+                    }
+                }
+                if ok && types.size(inst.ty) != 0 {
+                    if !(write(out, "    %t") && emit_number(out, index)
+                        && write(out, " = getelementptr i8, ptr ")
+                        && emit_prepared(out, arg0.value, 'p', arg_scratch.(0))
+                        && write(out, ", i64 0") && end_inst(out, state)) {
+                        ok = false
+                    } else {
+                        state.kinds.(index) = 'p'
+                    }
+                }
+            } else if ok {
+                ok = false
             }
             arg_scratch.free()
             ok

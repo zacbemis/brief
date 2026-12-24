@@ -1,0 +1,55 @@
+// compile-flag: --emit-llvm
+// expect-ir-contains: (i64 %p0, i64 %p1) nounwind memory(none)
+// expect-ir-contains: (ptr %p0) nounwind memory(read)
+// expect-ir-not-contains: (ptr %p0, i64 %p1) nounwind memory
+// expect-ir-not-contains: (i64 %p0) nounwind memory
+// expect-ir-not-contains: define i32 @main() nounwind memory
+// expect-ir-contains: br i1 %x1, label %b0, label %b1, !prof !0
+// expect-ir-contains: br i1 %x1, label %b0, label %b1, !prof !1
+// expect-ir-contains: !0 = !{!"branch_weights", i32 1, i32 2000}
+// expect-ir-contains: !1 = !{!"branch_weights", i32 2000, i32 1}
+// expect-ir-contains: call void @llvm.memcpy.p0.p0.i64(ptr
+// expect-ir-contains: call void @llvm.memmove.p0.p0.i64(ptr
+// expect-ir-contains: call void @llvm.memset.p0.i64(ptr
+// expect-ir-contains: declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1) nounwind
+// expect-ir-contains: declare void @llvm.memset.p0.i64(ptr, i8, i64, i1) nounwind
+// expect-ir-not-contains: declare ptr @memcpy
+// expect-ir-not-contains: declare ptr @memmove
+// expect-ir-not-contains: declare ptr @memset
+
+use std.memory
+
+fn pure_lng(a: lng, b: lng): lng {
+    a + b
+}
+
+fn read_ptr(ref p: lng): lng {
+    p
+}
+
+fn write_ptr(ref p: lng, v: lng): lng {
+    p = v
+    p
+}
+
+fn trap_true(x: lng): int {
+    if x == 0 { @trap() }
+    0
+}
+
+fn trap_false(x: lng): int {
+    if x != 0 { 0 } else { @trap() }
+}
+
+fn main(): int {
+    ref a: byt = @stack(byt, 8)
+    ref b: byt = @stack(byt, 8)
+    memory.copy(a, b, 8)
+    memory.move(a, b, 8)
+    memory.set(a, 3, 8)
+    let x: lng = pure_lng(1, 2)
+    let y: lng = read_ptr(x)
+    let z: lng = write_ptr(y, 4)
+    if trap_true(z) == 0 || trap_false(z) == 0 { ret 1 }
+    0
+}

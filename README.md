@@ -29,14 +29,20 @@ brief examples/base.brf --emit-llvm
 ```
 
 ```text
-usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [-g] [--emit-llvm] [--no-std] [--small] [--release] [--static] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]
+usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [-g] [-c] [--emit-llvm] [--no-std] [--small] [--release] [--lto] [--static] [--sanitize=address] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]
 ```
 
 Clang (`$CLANG` or `clang`) defaults to `-O0`. Use `--release` for `-O2` or `--small` for `-Oz`; both strip the executable (`-s`) unless `-g` is given, use section GC and compact ELF layout (`--gc-sections`, `-z noseparate-code`, `--build-id=none`), and omit unwind/ident/PLT metadata. When `BRIEF_LD` is unset, optimized modes use `ld.lld` if found; when `BRIEF_LD` is set to an executable file, it is passed via `--ld-path` (otherwise Clang's default linker is used). `--small` also passes `--icf=safe` when using `ld.lld`. `--emit-llvm` writes to stdout or `-o` without linking. It supports `--small` to add `minsize optsize` function attributes. `--release` conflicts with both `--small` and `--emit-llvm`.
 
+`-c` compiles `.brf` inputs to an object file without linking. Without `-o` it writes `<stem>.o`, using the default output stem and avoiding input paths. It is compatible with `--release`, `--small`, `-g`, `--target`, `--cpu`, `--no-std`, and `--sanitize`, but omits linker-only flags (`-s`, `-Wl,...`, `-fuse-ld`, `--ld-path`, `-static`, `-L`, `-l`, and object inputs). `-c` conflicts with `--emit-llvm`, `--static`, `--lto`, `.o`/`.a` inputs, `-l`, and `-L`.
+
+`--sanitize=address` (or `--sanitize address`) enables AddressSanitizer: emitted Brief functions carry `sanitize_address` and `"frame-pointer"="all"` attributes, and Clang receives `-fsanitize=address` and `-fno-omit-frame-pointer` when compiling or linking. It is compatible with `--emit-llvm` and `-c`, but conflicts with `--static`. Unknown sanitizer names and repeated `--sanitize` options are rejected. `--lto` enables ThinLTO (`-flto=thin`) in `--release` or `--small` builds; it requires one of those modes and conflicts with `--emit-llvm` and `-c`.
+
+LLVM IR emission marks safe non-exported functions with `memory(none)` or `memory(read)`, attaches cold `!prof` branch weights to trap blocks, and lowers matching `memcpy`/`memmove`/`memset` calls to LLVM intrinsics.
+
 `-g` emits DWARF line tables (Dwarf version 4) and attaches source locations to emitted instructions, including trap diagnostics in the form `<path>:<line>:<column>: trap`. In optimized modes it keeps `.debug_line` by omitting `-s`. Trap diagnostics call `write(2, ...)` unless the program declares a reachable `extern fn write` with an incompatible signature, in which case traps fall back to `llvm.trap`.
 
-Positional inputs ending in `.o` or `.a` are passed to Clang as object files or archives in command-line order before `-L` and `-l` flags; at least one `.brf` source input is still required, and object inputs conflict with `--emit-llvm`.
+Positional inputs ending in `.o` or `.a` are passed to Clang as object files or archives in command-line order before `-L` and `-l` flags; at least one `.brf` source input is still required, and object inputs conflict with `--emit-llvm` and `-c`.
 
 `--static` passes `-static` for a statically linked executable. `--target <triple>` and `--cpu <name>` pass the Clang target triple and `-march`/`-mcpu` selection; without `--target`, `--cpu` uses the host architecture. Repeatable `-l <lib>`/`-l<lib>` and `-L <dir>`/`-L<dir>` options pass through to the C linker. `--emit-llvm` conflicts with all of these linker, object, and target options.
 

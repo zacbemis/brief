@@ -1042,6 +1042,213 @@ mod CliTests {
         }
     }
 
+    fn compile_only(ref pool: Arena, ref s: Suite) {
+        let name: Str = "cli/compile-only"
+        if !contains(name, s.filter) { ret }
+        let root: Str = join(pool, [s.dir, "/compile-only"])
+        if Process.run(["/bin/mkdir", "-p", root]) != 0 {
+            record(s, failure(pool, name, "create compile-only directory", failed("mkdir failed")))
+            ret
+        }
+        let source: Str = join(pool, [root, "/helper.brf"])
+        let obj: Str = join(pool, [root, "/helper.o"])
+        let exe: Str = join(pool, [root, "/helper"])
+        let compiler: Str = absolute_compiler(pool, s.compiler)
+        C.unlink(obj.data)
+        C.unlink(exe.data)
+        if !write_file(source, "mod Helper {\n    pub fn value(): int { 42 }\n}\nfn main(): int { Helper.value() }\n") {
+            record(s, failure(pool, name, "write compile-only source", failed("write failed")))
+            ret
+        }
+        let built: Result = Child.run_in(pool, s, [compiler, "helper.brf", "-c"], "", false, root)
+        let object_data: Str = ""
+        if built.code != 0 || !read_file(pool, obj, object_data) || object_data.is_empty() {
+            record(s, failure(pool, "cli/compile-only/default", "successful -c build creating helper.o", built))
+            ret
+        }
+        let clang: Str = clang_name(pool)
+        let linked: Result = Child.execute(pool, s, [clang, obj, "-o", exe], "", false)
+        if linked.code != 0 {
+            record(s, failure(pool, "cli/compile-only/link", "link -c object with clang", linked))
+        } else {
+            let run: Result = Child.execute(pool, s, [exe], "", false)
+            record(s, run.code == 42 || failure(pool, "cli/compile-only/link", "linked -c object exit 42", run))
+        }
+        let bare: Str = join(pool, [root, "/bare"])
+        let bare_obj: Str = join(pool, [root, "/bare.o"])
+        let bare_out: Str = join(pool, [root, "/bare.out.o"])
+        C.unlink(bare_obj.data)
+        C.unlink(bare_out.data)
+        if !write_file(bare, "fn main(): int { 7 }\n") {
+            record(s, failure(pool, "cli/compile-only/extensionless",
+                "write extensionless source", failed("write failed")))
+        } else {
+            let bare_built: Result = Child.run_in(pool, s, [compiler, "bare", "-c"], "", false, root)
+            let bare_data: Str = ""
+            let unexpected: Str = ""
+            let has_bare: bln = read_file(pool, bare_obj, bare_data) && !bare_data.is_empty()
+            let has_unexpected: bln = read_file(pool, bare_out, unexpected)
+            record(s, (bare_built.code == 0 && has_bare && !has_unexpected)
+                || failure(pool, "cli/compile-only/extensionless",
+                    "extensionless input creates bare.o, not bare.out.o", bare_built))
+        }
+        check(pool, s, "cli/compile-only/conflict-llvm",
+            [s.compiler, "examples/add.brf", "-c", "--emit-llvm"], 1,
+            "conflicting options `-c` and `--emit-llvm`")
+        check(pool, s, "cli/compile-only/conflict-static",
+            [s.compiler, "examples/add.brf", "-c", "--static"], 1,
+            "conflicting options `-c` and `--static`")
+        check(pool, s, "cli/compile-only/conflict-lto",
+            [s.compiler, "examples/add.brf", "--release", "-c", "--lto"], 1,
+            "conflicting options `-c` and `--lto`")
+        check(pool, s, "cli/compile-only/conflict-lib",
+            [s.compiler, "examples/add.brf", "-c", "-l", "m"], 1,
+            "conflicting options `-c` and `-l`")
+        check(pool, s, "cli/compile-only/conflict-libdir",
+            [s.compiler, "examples/add.brf", "-c", "-L", "/tmp"], 1,
+            "conflicting options `-c` and `-L`")
+        check(pool, s, "cli/compile-only/conflict-object",
+            [s.compiler, "examples/add.brf", obj, "-c"], 1,
+            "conflicting options `-c` and `.o`/`.a` inputs")
+        fake_clang(pool, s, "cli/compile-only/flags-default", ["-c"], "",
+            ["-O0", "-c"], ["-s", "-Wl,", "-fuse-ld=", "--ld-path="])
+        fake_clang(pool, s, "cli/compile-only/flags-release", ["-c", "--release"], "/bin/ls",
+            ["-O2", "-c", "-ffunction-sections"], ["-Wl,", "-fuse-ld=", "--ld-path="])
+        fake_clang(pool, s, "cli/compile-only/flags-small", ["-c", "--small"], "",
+            ["-Oz", "-c"], ["-Wl,", "-fuse-ld=", "--ld-path="])
+        fake_clang(pool, s, "cli/compile-only/flags-sanitize", ["-c", "--sanitize=address"], "",
+            ["-c", "-fsanitize=address", "-fno-omit-frame-pointer"], ["-Wl,", "-fuse-ld="])
+    }
+
+    fn missing_asan_runtime(error: Str): bln {
+        contains(error, "libclang_rt") || (contains(error, "cannot find") && contains(error, "asan"))
+    }
+
+    fn sanitize_run(ref pool: Arena, ref s: Suite, label: Str, flag: Str) {
+        let name: Str = join(pool, ["cli/sanitize/run-", label])
+        if !contains(name, s.filter) { ret }
+        C.unlink(s.exe.data)
+        let built: Result = Child.execute(pool, s,
+            [s.compiler, "examples/add.brf", flag, "-o", s.exe], "", false)
+        if built.code != 0 {
+            if missing_asan_runtime(built.err) {
+                record(s, true)
+            } else {
+                record(s, failure(pool, name, "successful sanitizer build", built))
+            }
+            ret
+        }
+        let run: Result = Child.execute(pool, s, [s.exe], "", false)
+        record(s, run.code == 2 || failure(pool, name, "sanitized binary exiting 2", run))
+    }
+
+    fn sanitize(ref pool: Arena, ref s: Suite) {
+        let name: Str = "cli/sanitize"
+        if !contains(name, s.filter) { ret }
+        fake_clang(pool, s, "cli/sanitize/flags-address", ["--sanitize=address"], "",
+            ["-fsanitize=address", "-fno-omit-frame-pointer"], [])
+        fake_clang(pool, s, "cli/sanitize/flags-separated", ["--sanitize", "address"], "",
+            ["-fsanitize=address", "-fno-omit-frame-pointer"], [])
+        sanitize_run(pool, s, "address", "--sanitize=address")
+        let ir_name: Str = "cli/sanitize/emit-llvm"
+        if contains(ir_name, s.filter) {
+            let source_path: Str = join(pool, [s.dir, "/sanitize_attrs.brf"])
+            let source: Str = "use std.Arr\nuse std.Str\nfn helper(x: int): int { x + 1 }\nfn main(args: Arr(Str)): int { helper(@convert(int, args.len())) }\n"
+            if !write_file(source_path, source) {
+                record(s, failure(pool, ir_name, "write sanitize IR source", failed("write failed")))
+            } else {
+                let with_san: Result = Child.execute(pool, s,
+                    [s.compiler, source_path, "--emit-llvm", "--sanitize=address"], "", false)
+                let plain: Result = Child.execute(pool, s,
+                    [s.compiler, source_path, "--emit-llvm"], "", false)
+                let ok: bln = with_san.code == 0 && plain.code == 0
+                    && contains(with_san.out, "define internal i32 @__brief_f0(i32 %p0) nounwind memory(none) sanitize_address \"frame-pointer\"=\"all\"")
+                    && contains(with_san.out, "define i32 @main(i32 %argc, ptr %argv) nounwind sanitize_address \"frame-pointer\"=\"all\"")
+                    && !contains(plain.out, "sanitize_address")
+                    && !contains(plain.out, "\"frame-pointer\"")
+                record(s, ok || failure(pool, ir_name,
+                    "sanitize attributes only with --sanitize=address", with_san))
+            }
+        }
+        let oob_name: Str = "cli/sanitize/oob"
+        if contains(oob_name, s.filter) {
+            let path: Str = join(pool, [s.dir, "/sanitize_oob.brf"])
+            let source: Str = "use std.memory\nfn main(): int {\n    ref buf: byt = memory.alloc(8)\n    if buf.adr != null {\n        ref out: byt = buf.adr + 9\n        out = 1\n    }\n    memory.free(buf)\n    0\n}\n"
+            if !write_file(path, source) {
+                record(s, failure(pool, oob_name, "write ASan OOB source", failed("write failed")))
+            } else {
+                C.unlink(s.exe.data)
+                let built: Result = Child.execute(pool, s,
+                    [s.compiler, path, "--sanitize=address", "-o", s.exe], "", false)
+                if built.code != 0 {
+                    if missing_asan_runtime(built.err) {
+                        record(s, true)
+                    } else {
+                        record(s, failure(pool, oob_name, "successful --sanitize=address build", built))
+                    }
+                } else {
+                    let run: Result = Child.execute(pool, s, [s.exe], "", false)
+                    record(s, (run.code != 0 && contains(run.err, "AddressSanitizer"))
+                        || failure(pool, oob_name, "non-zero exit with AddressSanitizer report", run))
+                }
+            }
+        }
+        check(pool, s, "cli/sanitize/conflict-static",
+            [s.compiler, "examples/add.brf", "--sanitize=address", "--static"], 1,
+            "--sanitize cannot be combined with `--static`")
+        check(pool, s, "cli/sanitize/undefined",
+            [s.compiler, "examples/add.brf", "--sanitize=undefined"], 1,
+            "unknown sanitizer `undefined`")
+        check(pool, s, "cli/sanitize/trailing-comma",
+            [s.compiler, "examples/add.brf", "--sanitize=address,"], 1,
+            "unknown sanitizer `address,`")
+        check(pool, s, "cli/sanitize/duplicate",
+            [s.compiler, "examples/add.brf", "--sanitize=address", "--sanitize=address"], 1,
+            "duplicate `--sanitize` option")
+        check(pool, s, "cli/sanitize/duplicate-separated",
+            [s.compiler, "examples/add.brf", "--sanitize", "address", "--sanitize=address"], 1,
+            "duplicate `--sanitize` option")
+        check(pool, s, "cli/sanitize/unknown",
+            [s.compiler, "examples/add.brf", "--sanitize=bogus"], 1,
+            "unknown sanitizer `bogus`")
+        check(pool, s, "cli/sanitize/empty",
+            [s.compiler, "examples/add.brf", "--sanitize="], 1,
+            "unknown sanitizer ``")
+        check(pool, s, "cli/sanitize/missing",
+            [s.compiler, "examples/add.brf", "--sanitize"], 1,
+            "missing value after `--sanitize`")
+    }
+
+    fn lto(ref pool: Arena, ref s: Suite) {
+        let name: Str = "cli/lto"
+        if !contains(name, s.filter) { ret }
+        fake_clang(pool, s, "cli/lto/flags-release", ["--release", "--lto"], "",
+            ["-O2", "-flto=thin"], [])
+        fake_clang(pool, s, "cli/lto/flags-small", ["--small", "--lto"], "",
+            ["-Oz", "-flto=thin"], [])
+        let run_name: Str = "cli/lto/run-release"
+        if contains(run_name, s.filter) {
+            C.unlink(s.exe.data)
+            let built: Result = Child.execute(pool, s,
+                [s.compiler, "examples/add.brf", "--release", "--lto", "-o", s.exe], "", false)
+            if built.code != 0 {
+                record(s, failure(pool, run_name, "successful --release --lto build", built))
+            } else {
+                let run: Result = Child.execute(pool, s, [s.exe], "", false)
+                record(s, run.code == 2 || failure(pool, run_name, "--release --lto binary exiting 2", run))
+            }
+        }
+        check(pool, s, "cli/lto/conflict-default",
+            [s.compiler, "examples/add.brf", "--lto"], 1,
+            "--lto requires `--release` or `--small`")
+        check(pool, s, "cli/lto/conflict-llvm",
+            [s.compiler, "examples/add.brf", "--lto", "--emit-llvm"], 1,
+            "conflicting options `--emit-llvm` and `--lto`")
+        check(pool, s, "cli/lto/conflict-compile-only",
+            [s.compiler, "examples/add.brf", "--release", "--lto", "-c"], 1,
+            "conflicting options `-c` and `--lto`")
+    }
+
     fn const_stress(ref pool: Arena, ref s: Suite) {
         let name: Str = "const/stress"
         if !contains(name, s.filter) { ret }
@@ -1214,6 +1421,9 @@ mod CliTests {
                 || failure(pool, "cli/llvm-file", "main in file and empty stdout", r))
         }
         object_inputs(pool, s)
+        compile_only(pool, s)
+        sanitize(pool, s)
+        lto(pool, s)
         debug_cases(pool, s)
         const_stress(pool, s)
         if contains("cli/build", s.filter) {
