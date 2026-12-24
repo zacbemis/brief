@@ -1,0 +1,21 @@
+// compile-flag: --emit-llvm
+// expect-ir-not-contains: null_pointer_is_valid
+// expect-ir-contains: ptr readonly align 4 dereferenceable(8) %p0
+// expect-ir-not-contains: ptr readonly align 4 dereferenceable(8) %in
+// expect-ir-not-contains: %p0 = alloca
+// expect-ir-not-contains: %l2 = alloca
+
+type Point [x: int, y: int]
+
+fn read_x(p: Point): int {
+    p.x
+}
+
+fn sum(p: Point): int {
+    read_x(p) + p.y
+}
+
+fn main(): int {
+    let p: Point = Point[20, 22]
+    sum(p)
+}

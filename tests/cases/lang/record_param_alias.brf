@@ -1,0 +1,36 @@
+// opt-modes
+
+use std.Vec
+
+type Point [x: int]
+
+fn mutate_field(p: Point): int {
+    p.x = 9
+    p.x
+}
+
+fn reassign(p: Point, q: Point): int {
+    p = q
+    p.x
+}
+
+fn snapshot(ref a: Vec(int), b: Vec(int)): ulng {
+    let before: ulng = b.len()
+    a.add(99)
+    if b.len() != before { ret 0 }
+    b.len()
+}
+
+fn main(): int {
+    let p: Point = Point[1]
+    let q: Point = Point[2]
+    if mutate_field(p) != 9 || p.x != 1 { ret 2 }
+    if reassign(p, q) != 2 || p.x != 1 || q.x != 2 { ret 3 }
+    let v: Vec(int) = [10, 20]
+    let before: ulng = v.len()
+    let seen: ulng = snapshot(v, v)
+    let ok: bln = seen == before && v.len() == before + 1 && v.(2) == 99
+    v.free()
+    if !ok { ret 1 }
+    0
+}

@@ -3,62 +3,236 @@ use std.Vec
 
 mod Backend {
     pub mod Llvm {
-        fn write_function_attributes(small: bln): bln {
-            if small {
-                if !write(" minsize optsize") { ret false }
+        type LocalPointer [found: bln, local: ulng]
+
+        fn resolve_local(function: Ir.Function, value: Ir.Value): LocalPointer {
+            let current: Ir.Value = value
+            for current.is_temp {
+                let idx: ulng = current.index
+                if idx >= function.instructions.len() { ret LocalPointer[false, 0] }
+                let inst: Ir.Inst = function.instructions.(idx)
+                if inst.op == 'a' { ret LocalPointer[true, inst.target] }
+                if inst.op == '+' && inst.ty == 'L' && !inst.right.is_temp && inst.right.string == @max(ulng) {
+                    current = inst.left
+                    cont
+                }
+                ret LocalPointer[false, 0]
             }
-            write(" nounwind null_pointer_is_valid")
+            LocalPointer[false, 0]
         }
 
-        fn emit_function(program: Ir.Program, id: ulng, small: bln): bln {
+        fn extern_readonly(name: Str): bln {
+            name == "strlen" || name == "memcmp" || name == "memchr" || name == "strcmp"
+                || name == "strncmp" || name == "strchr" || name == "strrchr"
+        }
+
+        // Stores through a resolved local address stay private to this frame;
+        // any other pointer may alias caller storage.
+        fn direct_external_mutation(function: Ir.Function): bln {
+            for i: ulng in 0..function.instructions.len() {
+                let inst: Ir.Inst = function.instructions.(i)
+                if inst.op != 'M' && inst.op != 'b' { cont }
+                let destination: LocalPointer = resolve_local(function, inst.right)
+                if !destination.found { ret true }
+            }
+            false
+        }
+
+        fn function_mutations(program: Ir.Program): Vec(bln) {
+            let count: ulng = program.functions.len()
+            let mutates: Vec(bln) = Vec(bln).with_capacity(count)
+            for i: ulng in 0..count {
+                let function: Ir.Function = program.functions.(i)
+                if !function.extern_name.is_empty() {
+                    mutates.add(!extern_readonly(function.extern_name))
+                } else {
+                    mutates.add(direct_external_mutation(function))
+                }
+            }
+            let changed: bln = true
+            for changed {
+                changed = false
+                for i: ulng in 0..count {
+                    if mutates.(i) { cont }
+                    let function: Ir.Function = program.functions.(i)
+                    if !function.extern_name.is_empty() { cont }
+                    for j: ulng in 0..function.instructions.len() {
+                        let inst: Ir.Inst = function.instructions.(j)
+                        if inst.op != 'C' { cont }
+                        let call: Ir.Call = function.calls.(inst.target)
+                        if call.callee < mutates.len() && mutates.(call.callee) {
+                            mutates.(i) = true
+                            changed = true
+                            break
+                        }
+                    }
+                }
+            }
+            mutates
+        }
+
+        // A by-value record parameter can stay borrowed only when the function
+        // cannot mutate aliased caller memory and only reads the parameter address.
+        fn param_elidable(program: Ir.Program, function: Ir.Function, mutates: Vec(bln), id: ulng,
+            param: ulng): bln {
+            if id >= mutates.len() || mutates.(id) { ret false }
+            let ty: chr = function.locals.(param)
+            if !Types.is_record(ty) { ret false }
+            if program.types.size(ty) == 0 { ret false }
+            let count: ulng = function.instructions.len()
+            let tainted: Vec(bln) = Vec(bln).with_capacity(count)
+            for 0..count { tainted.add(false) }
+            for i: ulng in 0..count {
+                let inst: Ir.Inst = function.instructions.(i)
+                if inst.op == 'a' && inst.target == param { tainted.(i) = true }
+            }
+            let safe: bln = true
+            for i: ulng in 0..count {
+                let inst: Ir.Inst = function.instructions.(i)
+                if inst.op == '\0' { cont }
+                let lt: bln = inst.left.is_temp && inst.left.index < count && tainted.(inst.left.index)
+                let rt: bln = inst.right.is_temp && inst.right.index < count && tainted.(inst.right.index)
+                if !lt && !rt { cont }
+                if inst.op == 'd' {
+                    if rt { safe = false }
+                    cont
+                }
+                if inst.op == 'M' {
+                    if rt || lt { safe = false }
+                    cont
+                }
+                if inst.op == 'b' {
+                    if rt { safe = false }
+                    cont
+                }
+                if inst.op == 's' || inst.op == 'r' {
+                    if lt { safe = false }
+                    cont
+                }
+                if inst.op == '?' {
+                    if lt || rt { safe = false }
+                    cont
+                }
+                if inst.op == 'C' {
+                    let call: Ir.Call = function.calls.(inst.target)
+                    let any_tainted: bln = false
+                    for k: ulng in 0..call.count {
+                        let arg: Ir.Argument = function.arguments.(call.first + k)
+                        let at: bln = arg.value.is_temp && arg.value.index < count
+                            && tainted.(arg.value.index)
+                        if at {
+                            any_tainted = true
+                            if !Types.is_record(arg.ty) { safe = false }
+                        }
+                    }
+                    if any_tainted && Types.is_pointer(inst.ty) { tainted.(i) = true }
+                    cont
+                }
+                if inst.op == '+' || inst.op == '-' {
+                    tainted.(i) = true
+                    cont
+                }
+                if Ops.is_equality(inst.op) || Ops.is_ordering(inst.op) {
+                    cont
+                }
+                safe = false
+            }
+            tainted.free()
+            safe
+        }
+
+        fn param_elisions(program: Ir.Program, id: ulng, function: Ir.Function,
+            mutates: Vec(bln)): Vec(bln) {
+            let flags: Vec(bln) = Vec(bln).with_capacity(function.param_count)
+            for i: ulng in 0..function.param_count {
+                let ok: bln = false
+                if i < function.locals.len() {
+                    ok = param_elidable(program, function, mutates, id, i)
+                }
+                flags.add(ok)
+            }
+            flags
+        }
+
+        fn referenced_locals(function: Ir.Function): Vec(bln) {
+            let used: Vec(bln) = Vec(bln).with_capacity(function.locals.len())
+            for 0..function.locals.len() { used.add(false) }
+            for i: ulng in 0..function.instructions.len() {
+                let inst: Ir.Inst = function.instructions.(i)
+                if inst.op != 'a' && inst.op != 'l' && inst.op != 's' { cont }
+                if inst.target < used.len() { used.(inst.target) = true }
+            }
+            used
+        }
+
+        fn write_function_attributes(ref out: Writer, small: bln): bln {
+            if small {
+                if !write(out, " minsize optsize") { ret false }
+            }
+            write(out, " nounwind")
+        }
+
+        fn emit_function(ref out: Writer, program: Ir.Program, id: ulng, small: bln,
+            mutates: Vec(bln)): bln {
             let function: Ir.Function = program.functions.(id)
             if !function.extern_name.is_empty() { ret true }
-            if !emit_function_header(program, id, function, small) { ret false }
-            if !write("start:\n") { ret false }
-            if !emit_allocas(program, function) { ret false }
-            if !emit_param_initialization(program, function) { ret false }
+            let elided: Vec(bln) = param_elisions(program, id, function, mutates)
+            let used: Vec(bln) = referenced_locals(function)
+            let header: bln = emit_function_header(out, program, id, function, small, elided)
+            if !header || !write(out, "start:\n") || !emit_allocas(out, program, function, used, elided)
+                || !emit_param_initialization(out, program, function, used, elided) {
+                elided.free()
+                used.free()
+                ret false
+            }
             let count: ulng = function.instructions.len()
             let kinds: Vec(chr) = Vec(chr).with_capacity(count)
             for 0..count { kinds.add('\0') }
             let state: EmitState = EmitState[kinds, 0, false, false]
             for i: ulng in 0..count {
-                if !emit_inst(program, function, id, i, state) || state.failed {
+                if !emit_inst(out, program, function, id, i, state) || state.failed {
                     state.kinds.free()
+                    elided.free()
+                    used.free()
                     ret false
                 }
             }
             if !state.terminated {
                 state.kinds.free()
+                elided.free()
+                used.free()
                 @trap()
             }
             state.kinds.free()
-            write("}\n")
+            elided.free()
+            used.free()
+            write(out, "}\n")
         }
 
-        fn emit_function_header(program: Ir.Program, id: ulng, function: Ir.Function,
-            small: bln): bln {
+        fn emit_function_header(ref out: Writer, program: Ir.Program, id: ulng, function: Ir.Function,
+            small: bln, elided: Vec(bln)): bln {
             let types: Types.Table = program.types
             let exported: bln = id == program.main && program.main_args.str_ty == '\0'
             if exported {
-                if !write("define ") { ret false }
-            } else if !write("define internal ") { ret false }
+                if !write(out, "define ") { ret false }
+            } else if !write(out, "define internal ") { ret false }
             let ret_ty: chr = function.return_ty
             let ret_size: ulng = types.size(ret_ty)
             let aggregate_ret: bln = Types.is_record(ret_ty) && ret_size > 0
             if Types.is_record(ret_ty) || ret_size == 0 {
-                if !write("void ") { ret false }
+                if !write(out, "void ") { ret false }
             } else {
-                if !write_return_abi(ret_ty) { ret false }
-                if !write(" ") { ret false }
+                if !write_return_abi(out, ret_ty) { ret false }
+                if !write(out, " ") { ret false }
             }
-            if !write("@") { ret false }
-            if !emit_internal_symbol(program, id) { ret false }
-            if !write("(") { ret false }
+            if !write(out, "@") { ret false }
+            if !emit_internal_symbol(out, program, id) { ret false }
+            if !write(out, "(") { ret false }
             let first: bln = true
             if aggregate_ret {
-                if !(write("ptr noalias sret([") && emit_number(ret_size)
-                    && write(" x i8]) align ") && emit_number(types.align(ret_ty))
-                    && write(" %ret_slot")) { ret false }
+                if !(write(out, "ptr noalias sret([") && emit_number(out, ret_size)
+                    && write(out, " x i8]) align ") && emit_number(out, types.align(ret_ty))
+                    && write(out, " %ret_slot")) { ret false }
                 first = false
             }
             for i: ulng in 0..function.param_count {
@@ -66,111 +240,125 @@ mod Backend {
                 let ty: chr = function.locals.(i)
                 let size: ulng = types.size(ty)
                 if size == 0 { cont }
-                if !first && !write(", ") { ret false }
+                if !first && !write(out, ", ") { ret false }
                 first = false
                 if Types.is_record(ty) {
-                    if !(write("ptr readonly %in") && emit_number(i)) { ret false }
+                    if !(write(out, "ptr readonly align ") && emit_number(out, types.align(ty))
+                        && write(out, " dereferenceable(") && emit_number(out, size) && write(out, ") %")) {
+                        ret false
+                    }
+                    if i < elided.len() && elided.(i) {
+                        if !write(out, "p") { ret false }
+                    } else if !write(out, "in") { ret false }
+                    if !emit_number(out, i) { ret false }
                 } else {
-                    if !write_param_abi(ty) { ret false }
-                    if !(write(" %p") && emit_number(i)) { ret false }
+                    if !write_param_abi(out, ty) { ret false }
+                    if !(write(out, " %p") && emit_number(out, i)) { ret false }
                 }
             }
-            if !write(")") { ret false }
-            if !write_function_attributes(small) { ret false }
-            write(" {\n")
+            if !write(out, ")") { ret false }
+            if !write_function_attributes(out, small) { ret false }
+            write(out, " {\n")
         }
 
-        fn emit_internal_symbol(program: Ir.Program, id: ulng): bln {
-            if id == program.main && program.main_args.str_ty == '\0' { ret write("main") }
-            write("__brief_f") && emit_number(id)
+        fn emit_internal_symbol(ref out: Writer, program: Ir.Program, id: ulng): bln {
+            if id == program.main && program.main_args.str_ty == '\0' { ret write(out, "main") }
+            write(out, "__brief_f") && emit_number(out, id)
         }
 
-        fn emit_symbol_ref(program: Ir.Program, id: ulng): bln {
+        fn emit_symbol_ref(ref out: Writer, program: Ir.Program, id: ulng): bln {
             let function: Ir.Function = program.functions.(id)
-            if !write("@") { ret false }
-            if !function.extern_name.is_empty() { ret write(function.extern_name) }
-            emit_internal_symbol(program, id)
+            if !write(out, "@") { ret false }
+            if !function.extern_name.is_empty() { ret write(out, function.extern_name) }
+            emit_internal_symbol(out, program, id)
         }
 
-        fn emit_allocas(program: Ir.Program, function: Ir.Function): bln {
+        fn emit_allocas(ref out: Writer, program: Ir.Program, function: Ir.Function, used: Vec(bln),
+            elided: Vec(bln)): bln {
             let types: Types.Table = program.types
             for i: ulng in 0..function.locals.len() {
+                if !used.(i) { cont }
                 let ty: chr = function.locals.(i)
                 let size: ulng = types.size(ty)
                 if size == 0 { cont }
                 if i < function.param_count && Types.is_record(ty) {
-                    if !(write("    %p") && emit_number(i) && write(" = alloca [")
-                        && emit_number(size) && write(" x i8], align ")
-                        && emit_number(types.align(ty)) && write("\n")) { ret false }
+                    if i < elided.len() && elided.(i) { cont }
+                    if !(write(out, "    %p") && emit_number(out, i) && write(out, " = alloca [")
+                        && emit_number(out, size) && write(out, " x i8], align ")
+                        && emit_number(out, types.align(ty)) && write(out, "\n")) { ret false }
                     cont
                 }
                 if Types.is_record(ty) {
-                    if !(write("    %l") && emit_number(i) && write(" = alloca [")
-                        && emit_number(size) && write(" x i8], align ")
-                        && emit_number(types.align(ty)) && write("\n")) { ret false }
+                    if !(write(out, "    %l") && emit_number(out, i) && write(out, " = alloca [")
+                        && emit_number(out, size) && write(out, " x i8], align ")
+                        && emit_number(out, types.align(ty)) && write(out, "\n")) { ret false }
                 } else {
-                    if !(write("    %l") && emit_number(i) && write(" = alloca ")) { ret false }
-                    if !write_llvm_scalar(ty) { ret false }
-                    if !(write(", align ") && emit_number(types.align(ty)) && write("\n")) { ret false }
+                    if !(write(out, "    %l") && emit_number(out, i) && write(out, " = alloca ")) { ret false }
+                    if !write_llvm_scalar(out, ty) { ret false }
+                    if !(write(out, ", align ") && emit_number(out, types.align(ty)) && write(out, "\n")) { ret false }
                 }
             }
             for i: ulng in 0..function.instructions.len() {
                 let inst: Ir.Inst = function.instructions.(i)
                 if inst.op == 'C' && Types.is_record(inst.ty) && types.size(inst.ty) > 0 {
-                    if !(write("    %t") && emit_number(i) && write(" = alloca [")
-                        && emit_number(types.size(inst.ty)) && write(" x i8], align ")
-                        && emit_number(types.align(inst.ty)) && write("\n")) { ret false }
+                    if !(write(out, "    %t") && emit_number(out, i) && write(out, " = alloca [")
+                        && emit_number(out, types.size(inst.ty)) && write(out, " x i8], align ")
+                        && emit_number(out, types.align(inst.ty)) && write(out, "\n")) { ret false }
                 }
             }
             true
         }
 
-        fn emit_param_initialization(program: Ir.Program, function: Ir.Function): bln {
+        fn emit_param_initialization(ref out: Writer, program: Ir.Program, function: Ir.Function,
+            used: Vec(bln), elided: Vec(bln)): bln {
             let types: Types.Table = program.types
             for i: ulng in 0..function.param_count {
                 if i >= function.locals.len() { break }
+                if !used.(i) { cont }
                 let ty: chr = function.locals.(i)
                 let size: ulng = types.size(ty)
                 if size == 0 { cont }
                 if Types.is_record(ty) {
-                    if !(write("    call void @llvm.memcpy.p0.p0.i64(ptr align ")
-                        && emit_number(types.align(ty)) && write(" %p") && emit_number(i)
-                        && write(", ptr %in") && emit_number(i) && write(", i64 ")
-                        && emit_number(size) && write(", i1 false)\n")) { ret false }
+                    if i < elided.len() && elided.(i) { cont }
+                    if !(write(out, "    call void @llvm.memcpy.p0.p0.i64(ptr align ")
+                        && emit_number(out, types.align(ty)) && write(out, " %p") && emit_number(out, i)
+                        && write(out, ", ptr align ") && emit_number(out, types.align(ty))
+                        && write(out, " %in") && emit_number(out, i) && write(out, ", i64 ")
+                        && emit_number(out, size) && write(out, ", i1 false)\n")) { ret false }
                 } else {
-                    if !(write("    store ")) { ret false }
-                    if !write_llvm_scalar(ty) { ret false }
-                    if !(write(" %p") && emit_number(i) && write(", ptr %l") && emit_number(i)
-                        && write("\n")) { ret false }
+                    if !write(out, "    store ") { ret false }
+                    if !write_llvm_scalar(out, ty) { ret false }
+                    if !(write(out, " %p") && emit_number(out, i) && write(out, ", ptr %l")
+                        && emit_number(out, i) && write(out, "\n")) { ret false }
                 }
             }
             true
         }
 
-        fn emit_extern_decl(program: Ir.Program, function: Ir.Function): bln {
+        fn emit_extern_decl(ref out: Writer, program: Ir.Program, function: Ir.Function): bln {
             let types: Types.Table = program.types
-            if !write("declare ") { ret false }
+            if !write(out, "declare ") { ret false }
             let ret_ty: chr = function.return_ty
             if types.size(ret_ty) == 0 || Types.is_record(ret_ty) {
-                if !write("void ") { ret false }
+                if !write(out, "void ") { ret false }
             } else {
-                if !write_return_abi(ret_ty) { ret false }
-                if !write(" ") { ret false }
+                if !write_return_abi(out, ret_ty) { ret false }
+                if !write(out, " ") { ret false }
             }
-            if !(write("@") && write(function.extern_name) && write("(")) { ret false }
+            if !(write(out, "@") && write(out, function.extern_name) && write(out, "(")) { ret false }
             let first: bln = true
             for i: ulng in 0..function.param_count {
                 if i >= function.locals.len() { break }
                 let ty: chr = function.locals.(i)
                 if types.size(ty) == 0 { cont }
-                if !first && !write(", ") { ret false }
+                if !first && !write(out, ", ") { ret false }
                 first = false
-                if !write_param_abi(ty) { ret false }
+                if !write_param_abi(out, ty) { ret false }
             }
-            write(")\n")
+            write(out, ") nounwind\n")
         }
 
-        fn prepare_call_args(program: Ir.Program, function: Ir.Function, call: Ir.Call,
+        fn prepare_call_args(ref out: Writer, program: Ir.Program, function: Ir.Function, call: Ir.Call,
             ref state: EmitState, arg_scratch: Vec(ulng)): bln {
             let types: Types.Table = program.types
             for k: ulng in 0..call.count {
@@ -182,13 +370,13 @@ mod Backend {
                     cont
                 }
                 if Types.is_record(ty) {
-                    sid = prepare_operand(arg.value, 'p', state)
+                    sid = prepare_operand(out, arg.value, 'p', state)
                 } else if is_narrow(ty) {
                     if arg.value.is_temp {
-                        sid = emit_trunc_scratch(arg.value, ty, state)
+                        sid = emit_trunc_scratch(out, arg.value, ty, state)
                     }
                 } else {
-                    sid = prepare_operand(arg.value, type_kind(ty), state)
+                    sid = prepare_operand(out, arg.value, type_kind(ty), state)
                 }
                 if state.failed { ret false }
                 arg_scratch.(k) = sid
@@ -196,7 +384,7 @@ mod Backend {
             true
         }
 
-        fn emit_call_instruction(program: Ir.Program, function: Ir.Function, call: Ir.Call,
+        fn emit_call_instruction(ref out: Writer, program: Ir.Program, function: Ir.Function, call: Ir.Call,
             inst: Ir.Inst, index: ulng, ref state: EmitState, arg_scratch: Vec(ulng)): bln {
             let types: Types.Table = program.types
             let ret_ty: chr = inst.ty
@@ -204,50 +392,50 @@ mod Backend {
             let aggregate_ret: bln = Types.is_record(ret_ty) && ret_size > 0
             let ret_narrow: bln = !Types.is_record(ret_ty) && ret_size > 0 && is_narrow(ret_ty)
             let raw: ulng = @max(ulng)
-            if !write("    ") { ret false }
+            if !write(out, "    ") { ret false }
             if ret_size == 0 || aggregate_ret {
-                if !write("call void ") { ret false }
+                if !write(out, "call void ") { ret false }
             } else if ret_narrow {
                 raw = next_scratch(state)
-                if !(write("%x") && emit_number(raw) && write(" = call ")
-                    && write_return_abi(ret_ty) && write(" ")) { ret false }
-            } else if !(write("%t") && emit_number(index) && write(" = call ")
-                && write_return_abi(ret_ty) && write(" ")) { ret false }
-            if !emit_symbol_ref(program, call.callee) { ret false }
-            if !write("(") { ret false }
+                if !(write(out, "%x") && emit_number(out, raw) && write(out, " = call ")
+                    && write_return_abi(out, ret_ty) && write(out, " ")) { ret false }
+            } else if !(write(out, "%t") && emit_number(out, index) && write(out, " = call ")
+                && write_return_abi(out, ret_ty) && write(out, " ")) { ret false }
+            if !emit_symbol_ref(out, program, call.callee) { ret false }
+            if !write(out, "(") { ret false }
             let first: bln = true
             if aggregate_ret {
-                if !(write("ptr noalias sret([") && emit_number(ret_size)
-                    && write(" x i8]) align ") && emit_number(types.align(ret_ty))
-                    && write(" %t") && emit_number(index)) { ret false }
+                if !(write(out, "ptr noalias sret([") && emit_number(out, ret_size)
+                    && write(out, " x i8]) align ") && emit_number(out, types.align(ret_ty))
+                    && write(out, " %t") && emit_number(out, index)) { ret false }
                 first = false
             }
             for k: ulng in 0..call.count {
                 let arg: Ir.Argument = function.arguments.(call.first + k)
                 let ty: chr = arg.ty
                 if types.size(ty) == 0 { cont }
-                if !first && !write(", ") { ret false }
+                if !first && !write(out, ", ") { ret false }
                 first = false
                 if Types.is_record(ty) {
-                    if !write("ptr readonly ") { ret false }
-                    if !emit_prepared(arg.value, 'p', arg_scratch.(k)) { ret false }
+                    if !write(out, "ptr readonly ") { ret false }
+                    if !emit_prepared(out, arg.value, 'p', arg_scratch.(k)) { ret false }
                 } else {
-                    if !write_param_abi(ty) { ret false }
-                    if !write(" ") { ret false }
+                    if !write_param_abi(out, ty) { ret false }
+                    if !write(out, " ") { ret false }
                     if is_narrow(ty) {
                         if arg_scratch.(k) != @max(ulng) {
-                            if !(write("%x") && emit_number(arg_scratch.(k))) { ret false }
-                        } else if !emit_const_bits(arg.value.constant, types.size(ty)) {
+                            if !(write(out, "%x") && emit_number(out, arg_scratch.(k))) { ret false }
+                        } else if !emit_const_bits(out, arg.value.constant, types.size(ty)) {
                             ret false
                         }
-                    } else if !emit_prepared(arg.value, type_kind(ty), arg_scratch.(k)) {
+                    } else if !emit_prepared(out, arg.value, type_kind(ty), arg_scratch.(k)) {
                         ret false
                     }
                 }
             }
-            if !write(")\n") { ret false }
+            if !write(out, ")\n") { ret false }
             if ret_narrow {
-                ret write_narrow_extend(ret_ty, raw, index, state)
+                ret write_narrow_extend(out, ret_ty, raw, index, state)
             }
             if aggregate_ret {
                 state.kinds.(index) = 'p'
@@ -257,14 +445,14 @@ mod Backend {
             true
         }
 
-        fn emit_call(program: Ir.Program, function: Ir.Function, inst: Ir.Inst, index: ulng,
+        fn emit_call(ref out: Writer, program: Ir.Program, function: Ir.Function, inst: Ir.Inst, index: ulng,
             ref state: EmitState): bln {
             let call: Ir.Call = function.calls.(inst.target)
             let arg_scratch: Vec(ulng) = Vec(ulng).with_capacity(call.count)
             for 0..call.count { arg_scratch.add(@max(ulng)) }
-            let ok: bln = prepare_call_args(program, function, call, state, arg_scratch)
+            let ok: bln = prepare_call_args(out, program, function, call, state, arg_scratch)
             if ok {
-                ok = emit_call_instruction(program, function, call, inst, index, state, arg_scratch)
+                ok = emit_call_instruction(out, program, function, call, inst, index, state, arg_scratch)
             }
             arg_scratch.free()
             ok

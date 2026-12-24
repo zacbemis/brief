@@ -1,0 +1,10 @@
+// compile-flag: --emit-llvm
+// expect-ir-not-contains: null_pointer_is_valid
+// expect-ir-contains: declare i32 @abs(i32) nounwind
+// expect-ir-contains: declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1) nounwind
+
+extern fn abs(x: int): int
+
+fn main(): int {
+    abs(-42)
+}

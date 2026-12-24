@@ -139,10 +139,34 @@ mod Ir {
         arg_owner.free()
     }
 
+    fn prune_dead_addresses(ref function: Function) {
+        let n: ulng = function.instructions.len()
+        if n == 0 { ret }
+        let uses: Vec(ulng) = Vec(ulng).with_capacity(n)
+        for 0..n { uses.add(0) }
+        for i: ulng in 0..n {
+            let inst: Inst = function.instructions.(i)
+            if inst.op == '\0' { cont }
+            if inst.left.is_temp && inst.left.index < n { uses.(inst.left.index) += 1 }
+            if inst.right.is_temp && inst.right.index < n { uses.(inst.right.index) += 1 }
+        }
+        for a: ulng in 0..function.arguments.len() {
+            let value: Value = function.arguments.(a).value
+            if value.is_temp && value.index < n { uses.(value.index) += 1 }
+        }
+        for i: ulng in 0..n {
+            if uses.(i) == 0 && function.instructions.(i).op == 'a' {
+                function.instructions.(i).op = '\0'
+            }
+        }
+        uses.free()
+    }
+
     fn prune_copies(ref functions: Vec(Function)) {
         for i: ulng in 0..functions.len() {
             ref function: Function = functions.(i)
             prune_function_copies(function)
+            prune_dead_addresses(function)
         }
     }
 }

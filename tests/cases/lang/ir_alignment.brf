@@ -1,0 +1,18 @@
+// compile-flag: --emit-llvm
+// expect-ir-not-contains: align 1
+// expect-ir-not-contains: null_pointer_is_valid
+// expect-ir-contains: load i32, ptr
+// expect-ir-contains: getelementptr inbounds i8, ptr
+
+type Pair [a: int, b: lng]
+
+fn bump(ref p: Pair) {
+    p.a += 1
+    p.b += 2
+}
+
+fn main(): int {
+    let p: Pair = Pair[20, 22]
+    bump(p)
+    p.a + @convert(int, p.b)
+}

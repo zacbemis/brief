@@ -1,6 +1,6 @@
 mod Backend {
     pub mod Llvm {
-        fn emit_main_args(program: Ir.Program, small: bln): bln {
+        fn emit_main_args(ref out: Writer, program: Ir.Program, small: bln): bln {
             let spec: Sema.MainArgsSpec = program.main_args
             let types: Types.Table = program.types
             let str_size: ulng = types.size(spec.str_ty)
@@ -8,114 +8,114 @@ mod Backend {
             let arr_size: ulng = types.size(spec.arr_ty)
             let arr_align: ulng = types.align(spec.arr_ty)
 
-            if !write("define i32 @main(i32 %argc, ptr %argv)") { ret false }
-            if !write_function_attributes(small) { ret false }
-            if !write(" {\nstart:\n") { ret false }
-            if !(write("    %buf_slot = alloca ptr, align 8\n")
-                && write("    %len_slot = alloca i64, align 8\n")
-                && write("    %i_slot = alloca i64, align 8\n")) { ret false }
-            if !write("    %str_slot = alloca [") { ret false }
-            if !emit_number(str_size) { ret false }
-            if !write(" x i8], align ") { ret false }
-            if !emit_number(str_align) { ret false }
-            if !write("\n") { ret false }
-            if !write("    %args_slot = alloca [") { ret false }
-            if !emit_number(arr_size) { ret false }
-            if !write(" x i8], align ") { ret false }
-            if !emit_number(arr_align) { ret false }
-            if !write("\n") { ret false }
-            if !(write("    store ptr null, ptr %buf_slot\n")
-                && write("    store i64 0, ptr %len_slot\n")
-                && write("    %argc_pos = icmp sgt i32 %argc, 0\n")
-                && write("    br i1 %argc_pos, label %check_argv, label %call_main\n")) { ret false }
-            if !(write("check_argv:\n")
-                && write("    %argv_nz = icmp ne ptr %argv, null\n")
-                && write("    br i1 %argv_nz, label %alloc_buf, label %call_main\n")) { ret false }
-            if !(write("alloc_buf:\n")
-                && write("    %n = sext i32 %argc to i64\n")
-                && write("    %bytes = mul i64 %n, ")) { ret false }
-            if !emit_number(str_size) { ret false }
-            if !(write("\n")
-                && write("    %buf = call ptr @malloc(i64 %bytes)\n")
-                && write("    %buf_nz = icmp ne ptr %buf, null\n")
-                && write("    br i1 %buf_nz, label %init_loop, label %oom\n")) { ret false }
-            if !(write("oom:\n")
-                && write("    call void @llvm.trap()\n")
-                && write("    unreachable\n")
-                && write("init_loop:\n")
-                && write("    store ptr %buf, ptr %buf_slot\n")
-                && write("    store i64 %n, ptr %len_slot\n")
-                && write("    store i64 0, ptr %i_slot\n")
-                && write("    br label %loop_cond\n")) { ret false }
-            if !(write("loop_cond:\n")
-                && write("    %i = load i64, ptr %i_slot\n")
-                && write("    %n_cur = load i64, ptr %len_slot\n")
-                && write("    %more = icmp ult i64 %i, %n_cur\n")
-                && write("    br i1 %more, label %loop_body, label %call_main\n")) { ret false }
-            if !(write("loop_body:\n")
-                && write("    %arg_off = mul i64 %i, 8\n")
-                && write("    %arg_ptr = getelementptr i8, ptr %argv, i64 %arg_off\n")
-                && write("    %cstr = load ptr, ptr %arg_ptr\n")
-                && write("    %cstr_nz = icmp ne ptr %cstr, null\n")
-                && write("    br i1 %cstr_nz, label %measure, label %empty_arg\n")) { ret false }
-            if !(write("measure:\n")
-                && write("    %slen = call i64 @strlen(ptr %cstr)\n")
-                && write("    call void ")) { ret false }
-            if !emit_symbol_ref(program, spec.str_from) { ret false }
-            if !write("(ptr noalias sret([") { ret false }
-            if !emit_number(str_size) { ret false }
-            if !write(" x i8]) align ") { ret false }
-            if !emit_number(str_align) { ret false }
-            if !(write(" %str_slot, ptr %cstr, i64 %slen)\n")
-                && write("    %buf_cur1 = load ptr, ptr %buf_slot\n")
-                && write("    %dst_off1 = mul i64 %i, ")) { ret false }
-            if !emit_number(str_size) { ret false }
-            if !write("\n    %dst1 = getelementptr i8, ptr %buf_cur1, i64 %dst_off1\n") { ret false }
-            if !write("    call void @llvm.memcpy.p0.p0.i64(ptr %dst1, ptr %str_slot, i64 ") { ret false }
-            if !emit_number(str_size) { ret false }
-            if !write(", i1 false)\n") { ret false }
-            if !(write("    br label %loop_next\n")
-                && write("empty_arg:\n")
-                && write("    call void ")) { ret false }
-            if !emit_symbol_ref(program, spec.str_from) { ret false }
-            if !write("(ptr noalias sret([") { ret false }
-            if !emit_number(str_size) { ret false }
-            if !write(" x i8]) align ") { ret false }
-            if !emit_number(str_align) { ret false }
-            if !(write(" %str_slot, ptr null, i64 0)\n")
-                && write("    %buf_cur2 = load ptr, ptr %buf_slot\n")
-                && write("    %dst_off2 = mul i64 %i, ")) { ret false }
-            if !emit_number(str_size) { ret false }
-            if !write("\n    %dst2 = getelementptr i8, ptr %buf_cur2, i64 %dst_off2\n") { ret false }
-            if !write("    call void @llvm.memcpy.p0.p0.i64(ptr %dst2, ptr %str_slot, i64 ") { ret false }
-            if !emit_number(str_size) { ret false }
-            if !write(", i1 false)\n") { ret false }
-            if !(write("    br label %loop_next\n")
-                && write("loop_next:\n")
-                && write("    %i_next = add i64 %i, 1\n")
-                && write("    store i64 %i_next, ptr %i_slot\n")
-                && write("    br label %loop_cond\n")
-                && write("call_main:\n")
-                && write("    %final_buf = load ptr, ptr %buf_slot\n")
-                && write("    %final_len = load i64, ptr %len_slot\n")
-                && write("    call void ")) { ret false }
-            if !emit_symbol_ref(program, spec.arr_from) { ret false }
-            if !write("(ptr noalias sret([") { ret false }
-            if !emit_number(arr_size) { ret false }
-            if !write(" x i8]) align ") { ret false }
-            if !emit_number(arr_align) { ret false }
-            if !write(" %args_slot, ptr %final_buf, i64 %final_len)\n") { ret false }
-            if !write("    %rc = call i32 ") { ret false }
-            if !emit_symbol_ref(program, program.main) { ret false }
-            if !write("(ptr readonly %args_slot)\n") { ret false }
-            if !(write("    %free_nz = icmp ne ptr %final_buf, null\n")
-                && write("    br i1 %free_nz, label %do_free, label %done\n")
-                && write("do_free:\n")
-                && write("    call void @free(ptr %final_buf)\n")
-                && write("    br label %done\n")
-                && write("done:\n")
-                && write("    ret i32 %rc\n")
-                && write("}\n")) { ret false }
+            if !write(out, "define i32 @main(i32 %argc, ptr %argv)") { ret false }
+            if !write_function_attributes(out, small) { ret false }
+            if !write(out, " {\nstart:\n") { ret false }
+            if !(write(out, "    %buf_slot = alloca ptr, align 8\n")
+                && write(out, "    %len_slot = alloca i64, align 8\n")
+                && write(out, "    %i_slot = alloca i64, align 8\n")) { ret false }
+            if !write(out, "    %str_slot = alloca [") { ret false }
+            if !emit_number(out, str_size) { ret false }
+            if !write(out, " x i8], align ") { ret false }
+            if !emit_number(out, str_align) { ret false }
+            if !write(out, "\n") { ret false }
+            if !write(out, "    %args_slot = alloca [") { ret false }
+            if !emit_number(out, arr_size) { ret false }
+            if !write(out, " x i8], align ") { ret false }
+            if !emit_number(out, arr_align) { ret false }
+            if !write(out, "\n") { ret false }
+            if !(write(out, "    store ptr null, ptr %buf_slot\n")
+                && write(out, "    store i64 0, ptr %len_slot\n")
+                && write(out, "    %argc_pos = icmp sgt i32 %argc, 0\n")
+                && write(out, "    br i1 %argc_pos, label %check_argv, label %call_main\n")) { ret false }
+            if !(write(out, "check_argv:\n")
+                && write(out, "    %argv_nz = icmp ne ptr %argv, null\n")
+                && write(out, "    br i1 %argv_nz, label %alloc_buf, label %call_main\n")) { ret false }
+            if !(write(out, "alloc_buf:\n")
+                && write(out, "    %n = sext i32 %argc to i64\n")
+                && write(out, "    %bytes = mul i64 %n, ")) { ret false }
+            if !emit_number(out, str_size) { ret false }
+            if !(write(out, "\n")
+                && write(out, "    %buf = call ptr @malloc(i64 %bytes)\n")
+                && write(out, "    %buf_nz = icmp ne ptr %buf, null\n")
+                && write(out, "    br i1 %buf_nz, label %init_loop, label %oom\n")) { ret false }
+            if !(write(out, "oom:\n")
+                && write(out, "    call void @llvm.trap()\n")
+                && write(out, "    unreachable\n")
+                && write(out, "init_loop:\n")
+                && write(out, "    store ptr %buf, ptr %buf_slot\n")
+                && write(out, "    store i64 %n, ptr %len_slot\n")
+                && write(out, "    store i64 0, ptr %i_slot\n")
+                && write(out, "    br label %loop_cond\n")) { ret false }
+            if !(write(out, "loop_cond:\n")
+                && write(out, "    %i = load i64, ptr %i_slot\n")
+                && write(out, "    %n_cur = load i64, ptr %len_slot\n")
+                && write(out, "    %more = icmp ult i64 %i, %n_cur\n")
+                && write(out, "    br i1 %more, label %loop_body, label %call_main\n")) { ret false }
+            if !(write(out, "loop_body:\n")
+                && write(out, "    %arg_off = mul i64 %i, 8\n")
+                && write(out, "    %arg_ptr = getelementptr inbounds i8, ptr %argv, i64 %arg_off\n")
+                && write(out, "    %cstr = load ptr, ptr %arg_ptr\n")
+                && write(out, "    %cstr_nz = icmp ne ptr %cstr, null\n")
+                && write(out, "    br i1 %cstr_nz, label %measure, label %empty_arg\n")) { ret false }
+            if !(write(out, "measure:\n")
+                && write(out, "    %slen = call i64 @strlen(ptr %cstr)\n")
+                && write(out, "    call void ")) { ret false }
+            if !emit_symbol_ref(out, program, spec.str_from) { ret false }
+            if !write(out, "(ptr noalias sret([") { ret false }
+            if !emit_number(out, str_size) { ret false }
+            if !write(out, " x i8]) align ") { ret false }
+            if !emit_number(out, str_align) { ret false }
+            if !(write(out, " %str_slot, ptr %cstr, i64 %slen)\n")
+                && write(out, "    %buf_cur1 = load ptr, ptr %buf_slot\n")
+                && write(out, "    %dst_off1 = mul i64 %i, ")) { ret false }
+            if !emit_number(out, str_size) { ret false }
+            if !write(out, "\n    %dst1 = getelementptr inbounds i8, ptr %buf_cur1, i64 %dst_off1\n") { ret false }
+            if !write(out, "    call void @llvm.memcpy.p0.p0.i64(ptr align 8 %dst1, ptr align 8 %str_slot, i64 ") { ret false }
+            if !emit_number(out, str_size) { ret false }
+            if !write(out, ", i1 false)\n") { ret false }
+            if !(write(out, "    br label %loop_next\n")
+                && write(out, "empty_arg:\n")
+                && write(out, "    call void ")) { ret false }
+            if !emit_symbol_ref(out, program, spec.str_from) { ret false }
+            if !write(out, "(ptr noalias sret([") { ret false }
+            if !emit_number(out, str_size) { ret false }
+            if !write(out, " x i8]) align ") { ret false }
+            if !emit_number(out, str_align) { ret false }
+            if !(write(out, " %str_slot, ptr null, i64 0)\n")
+                && write(out, "    %buf_cur2 = load ptr, ptr %buf_slot\n")
+                && write(out, "    %dst_off2 = mul i64 %i, ")) { ret false }
+            if !emit_number(out, str_size) { ret false }
+            if !write(out, "\n    %dst2 = getelementptr inbounds i8, ptr %buf_cur2, i64 %dst_off2\n") { ret false }
+            if !write(out, "    call void @llvm.memcpy.p0.p0.i64(ptr align 8 %dst2, ptr align 8 %str_slot, i64 ") { ret false }
+            if !emit_number(out, str_size) { ret false }
+            if !write(out, ", i1 false)\n") { ret false }
+            if !(write(out, "    br label %loop_next\n")
+                && write(out, "loop_next:\n")
+                && write(out, "    %i_next = add i64 %i, 1\n")
+                && write(out, "    store i64 %i_next, ptr %i_slot\n")
+                && write(out, "    br label %loop_cond\n")
+                && write(out, "call_main:\n")
+                && write(out, "    %final_buf = load ptr, ptr %buf_slot\n")
+                && write(out, "    %final_len = load i64, ptr %len_slot\n")
+                && write(out, "    call void ")) { ret false }
+            if !emit_symbol_ref(out, program, spec.arr_from) { ret false }
+            if !write(out, "(ptr noalias sret([") { ret false }
+            if !emit_number(out, arr_size) { ret false }
+            if !write(out, " x i8]) align ") { ret false }
+            if !emit_number(out, arr_align) { ret false }
+            if !write(out, " %args_slot, ptr %final_buf, i64 %final_len)\n") { ret false }
+            if !write(out, "    %rc = call i32 ") { ret false }
+            if !emit_symbol_ref(out, program, program.main) { ret false }
+            if !write(out, "(ptr readonly %args_slot)\n") { ret false }
+            if !(write(out, "    %free_nz = icmp ne ptr %final_buf, null\n")
+                && write(out, "    br i1 %free_nz, label %do_free, label %done\n")
+                && write(out, "do_free:\n")
+                && write(out, "    call void @free(ptr %final_buf)\n")
+                && write(out, "    br label %done\n")
+                && write(out, "done:\n")
+                && write(out, "    ret i32 %rc\n")
+                && write(out, "}\n")) { ret false }
             true
         }
     }
