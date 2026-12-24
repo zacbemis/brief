@@ -1,0 +1,103 @@
+// compile-flag: --emit-llvm
+// expect-ir-contains: define internal i8 @__brief_f
+// expect-ir-contains: (i8 %in0)
+// expect-ir-contains: define internal i16 @__brief_f
+// expect-ir-contains: (i16 %in0)
+// expect-ir-contains: define internal i32 @__brief_f
+// expect-ir-contains: (i32 %in0)
+// expect-ir-contains: define internal i64 @__brief_f
+// expect-ir-contains: (i64 %in0)
+// expect-ir-contains: define internal <{ i64, i32 }> @__brief_f
+// expect-ir-contains: (<{ i64, i32 }> %in0)
+// expect-ir-contains: define internal { i64, i64 } @__brief_f
+// expect-ir-contains: ({ i64, i64 } %in0)
+// expect-ir-contains: define internal { ptr, i64 } @__brief_f
+// expect-ir-contains: ({ ptr, i64 } %in0)
+// expect-ir-contains: call i8 @__brief_f
+// expect-ir-contains: call <{ i64, i32 }> @__brief_f
+// expect-ir-contains: call { i64, i64 } @__brief_f
+// expect-ir-contains: call { ptr, i64 } @__brief_f
+// expect-ir-not-contains: sret([1 x i8])
+// expect-ir-not-contains: sret([2 x i8])
+// expect-ir-not-contains: sret([4 x i8])
+// expect-ir-not-contains: sret([8 x i8])
+// expect-ir-not-contains: sret([12 x i8])
+// expect-ir-not-contains: sret([16 x i8])
+// expect-ir-contains: sret([3 x i8])
+// expect-ir-contains: sret([5 x i8])
+// expect-ir-contains: sret([24 x i8])
+// expect-ir-contains: ptr readonly align 1 dereferenceable(3) %in0
+// expect-ir-contains: ptr readonly align 8 dereferenceable(24) %in0
+
+use std.Arr
+use std.Str
+
+type One [a: byt]
+type Two [a: sht]
+type Four [a: int]
+type Eight [a: lng]
+type Twelve [a: int, b: int, c: int]
+type Sixteen [a: lng, b: lng]
+type Three [a: byt, b: byt, c: byt]
+type Five [a: byt, b: byt, c: byt, d: byt, e: byt]
+type Big [a: lng, b: lng, c: lng]
+
+fn bump_one(v: One): One {
+    v.a += 1
+    v
+}
+fn bump_two(v: Two): Two {
+    v.a += 1
+    v
+}
+fn bump_four(v: Four): Four {
+    v.a += 1
+    v
+}
+fn bump_eight(v: Eight): Eight {
+    v.a += 1
+    v
+}
+fn bump_twelve(v: Twelve): Twelve {
+    v.a += 1
+    v
+}
+fn bump_sixteen(v: Sixteen): Sixteen {
+    v.a += 1
+    v
+}
+fn bump_three(v: Three): Three {
+    v.a += 1
+    v
+}
+fn bump_five(v: Five): Five {
+    v.a += 1
+    v
+}
+fn bump_big(v: Big): Big {
+    v.a += 1
+    v
+}
+fn bump_str(s: Str): Str { s }
+fn bump_arr(a: Arr(int)): Arr(int) { a }
+
+fn main(): int {
+    let one: One = bump_one(One[1])
+    let two: Two = bump_two(Two[1])
+    let four: Four = bump_four(Four[1])
+    let eight: Eight = bump_eight(Eight[1])
+    let twelve: Twelve = bump_twelve(Twelve[1, 2, 3])
+    let sixteen: Sixteen = bump_sixteen(Sixteen[1, 2])
+    let three: Three = bump_three(Three[1, 2, 3])
+    let five: Five = bump_five(Five[1, 2, 3, 4, 5])
+    let big: Big = bump_big(Big[1, 2, 3])
+    let text: Str = "hello"
+    let same: Str = bump_str(text)
+    let values: Arr(int) = [1, 2, 3]
+    let same_values: Arr(int) = bump_arr(values)
+    if same.len() != 5 || same_values.len() != 3 { ret 1 }
+    if one.a != 2 || two.a != 2 || four.a != 2 || eight.a != 2 { ret 2 }
+    if twelve.a != 2 || sixteen.a != 2 { ret 3 }
+    if three.a != 2 || five.a != 2 || big.a != 2 { ret 4 }
+    0
+}

@@ -28,8 +28,9 @@ mod Ir {
         instructions: Vec(Inst)
         logical: Vec(LogicalFrame)
         conditionals: Vec(IfFrame)
-        loop_headers: Vec(ulng)
+        loop_headers: Vec(LoopHeader)
         loops: Vec(LoopFrame)
+        stack_loops: Vec(StackLoop)
         locals: Vec(chr)
         calls: Vec(Call)
         arguments: Vec(Argument)
@@ -40,9 +41,29 @@ mod Ir {
 
     pub fn lower(program: Sema.TypedProgram): Program {
         let functions: Vec(Function) = Vec(Function).with_capacity(program.functions.len())
+        let loop_sets: Vec(Vec(StackLoop)) = Vec(Vec(StackLoop)).with_capacity(program.functions.len())
         for i: ulng in 0..program.functions.len() {
-            functions.add(lower_function(program.functions.(i), program.types))
+            let lowered: LoweredFunction = lower_function(program.functions.(i), program.types)
+            functions.add(lowered.function)
+            loop_sets.add(lowered.stack_loops)
         }
+        let any_loops: bln = false
+        for i: ulng in 0..loop_sets.len() {
+            if loop_sets.(i).len() > 0 { any_loops = true }
+        }
+        let fn_escapes: Vec(bln) = if any_loops {
+            compute_fn_escapes(functions, program.types)
+        } else {
+            Vec(bln).new()
+        }
+        for i: ulng in 0..functions.len() {
+            if loop_sets.(i).len() > 0 {
+                prune_escaping_stack_restores(functions, i, loop_sets.(i), program.types, fn_escapes)
+            }
+            loop_sets.(i).free()
+        }
+        fn_escapes.free()
+        loop_sets.free()
         prune_copies(functions)
         Program[functions, program.main, program.types, copy_strings(program.strings), program.main_args]
     }
@@ -73,15 +94,574 @@ mod Ir {
         result
     }
 
-    fn lower_function(function: Sema.TypedFunction, types: Types.Table): Function {
+    type LoopScan [header: ulng, body: ulng, has_stack: bln]
+
+    fn scan_loop_stacks(nodes: Vec(Sema.Node)): Vec(bln) {
+        let flags: Vec(bln) = Vec(bln).with_capacity(nodes.len())
+        for 0..nodes.len() { flags.add(false) }
+        let scans: Vec(LoopScan) = Vec(LoopScan).new()
+        for i: ulng in 0..nodes.len() {
+            let node: Sema.Node = nodes.(i)
+            if node.kind == 'H' {
+                scans.add(LoopScan[i, @max(ulng), false])
+            } else if node.kind == 'F' {
+                if scans.len() > 0 { scans.last().body = i }
+            } else if node.kind == 'K' {
+                if scans.len() > 0 {
+                    let done: LoopScan = scans.take()
+                    if done.has_stack && done.body != @max(ulng) {
+                        flags.(done.header) = true
+                        flags.(done.body) = true
+                    }
+                }
+            } else if node.kind == 'k' {
+                for j: ulng in 0..scans.len() {
+                    scans.(j).has_stack = true
+                }
+            }
+        }
+        scans.free()
+        flags
+    }
+
+    type StackLoop [start_inst: ulng, end_inst: ulng, stack_slot: ulng]
+    type LoweredFunction [function: Function, stack_loops: Vec(StackLoop)]
+    type DirectLocal [found: bln, local: ulng, known_offset: bln, offset: ulng]
+
+    fn resolve_direct_local(function: Function, value: Value): DirectLocal {
+        let current: Value = value
+        let offset: ulng = 0
+        let known: bln = true
+        for current.is_temp {
+            let idx: ulng = current.index
+            if idx >= function.instructions.len() { ret DirectLocal[false, 0, false, 0] }
+            let inst: Inst = function.instructions.(idx)
+            if inst.op == 'a' { ret DirectLocal[true, inst.target, known, offset] }
+            if inst.op == '=' {
+                current = inst.left
+                cont
+            }
+            if inst.op == 'g' {
+                if known && !inst.right.is_temp && inst.right.string == @max(ulng) {
+                    offset += inst.right.constant
+                } else {
+                    known = false
+                }
+                current = inst.left
+                cont
+            }
+            if inst.op == '+' || inst.op == '-' {
+                known = false
+                current = inst.left
+                cont
+            }
+            ret DirectLocal[false, 0, false, 0]
+        }
+        DirectLocal[false, 0, false, 0]
+    }
+
+    fn has_any_ref(types: Types.Table, ty: chr): bln {
+        if Types.is_ref(ty) || Types.is_address(ty) { ret true }
+        if !Types.is_record(ty) { ret false }
+        let record: Types.Record = types.record(ty)
+        for i: ulng in 0..record.fields.len() {
+            let field: Types.Field = record.fields.(i)
+            if has_any_ref(types, field.ty) { ret true }
+        }
+        false
+    }
+
+    fn safe_extern_call(name: Str): bln {
+        name == "write" || name == "read" || name == "fwrite" || name == "fread"
+            || name == "strlen" || name == "memcmp" || name == "memset" || name == "readlink"
+    }
+
+    fn stack_value_tainted(function: Function, value: Value, tainted_temp: Vec(bln),
+        tainted_local: Vec(bln)): bln {
+        if value.is_temp && value.index < tainted_temp.len() && tainted_temp.(value.index) { ret true }
+        let located: DirectLocal = resolve_direct_local(function, value)
+        located.found && located.local < tainted_local.len() && tainted_local.(located.local)
+    }
+
+    fn tainted_plain_arg(function: Function, types: Types.Table, call: Call,
+        tainted_temp: Vec(bln), tainted_local: Vec(bln)): bln {
+        for k: ulng in 0..call.count {
+            let arg: Argument = function.arguments.(call.first + k)
+            if !has_any_ref(types, arg.ty) && !Types.is_pointer(arg.ty)
+                && stack_value_tainted(function, arg.value, tainted_temp, tainted_local) {
+                ret true
+            }
+        }
+        false
+    }
+
+    fn compute_fn_escapes(functions: Vec(Function), types: Types.Table): Vec(bln) {
+        let count: ulng = functions.len()
+        let escapes: Vec(bln) = Vec(bln).with_capacity(count)
+        for i: ulng in 0..count {
+            let function: Function = functions.(i)
+            escapes.add(!function.extern_name.is_empty() && !safe_extern_call(function.extern_name))
+        }
+        let changed: bln = true
+        for changed {
+            changed = false
+            for fi: ulng in 0..count {
+                if escapes.(fi) { cont }
+                let function: Function = functions.(fi)
+                if !function.extern_name.is_empty() { cont }
+                let icount: ulng = function.instructions.len()
+                let lcount: ulng = function.locals.len()
+                let tainted_temp: Vec(bln) = Vec(bln).with_capacity(icount)
+                for 0..icount { tainted_temp.add(false) }
+                let tainted_local: Vec(bln) = Vec(bln).with_capacity(lcount)
+                for p: ulng in 0..lcount {
+                    tainted_local.add(p < function.param_count && has_any_ref(types, function.locals.(p)))
+                }
+                let local_changed: bln = true
+                for local_changed && !escapes.(fi) {
+                    local_changed = false
+                    for i: ulng in 0..icount {
+                        if escapes.(fi) { break }
+                        let inst: Inst = function.instructions.(i)
+                        let op: chr = inst.op
+                        if op == '\0' || op == 'y' || op == 'z' || op == '?' || op == 'j'
+                            || op == ':' || op == 'h' || op == 'k' { cont }
+                        if Ops.is_equality(op) || Ops.is_ordering(op) { cont }
+                        if op == 'a' || op == 'l' {
+                            if inst.target < lcount && tainted_local.(inst.target)
+                                && !tainted_temp.(i) {
+                                tainted_temp.(i) = true
+                                local_changed = true
+                            }
+                            cont
+                        }
+                        if op == 's' {
+                            if stack_value_tainted(function, inst.left, tainted_temp, tainted_local)
+                                && inst.target < lcount && !tainted_local.(inst.target) {
+                                tainted_local.(inst.target) = true
+                                local_changed = true
+                            }
+                            cont
+                        }
+                        if op == 'M' || op == 'b' {
+                            if stack_value_tainted(function, inst.left, tainted_temp, tainted_local) {
+                                let dst: DirectLocal = resolve_direct_local(function, inst.right)
+                                if dst.found && dst.local >= function.param_count && dst.local < lcount {
+                                    if !tainted_local.(dst.local) {
+                                        tainted_local.(dst.local) = true
+                                        local_changed = true
+                                    }
+                                } else {
+                                    escapes.(fi) = true
+                                }
+                            }
+                            cont
+                        }
+                        if op == 'd' {
+                            if stack_value_tainted(function, inst.left, tainted_temp, tainted_local)
+                                && !tainted_temp.(i) {
+                                tainted_temp.(i) = true
+                                local_changed = true
+                            }
+                            cont
+                        }
+                        if op == 'r' {
+                            if stack_value_tainted(function, inst.left, tainted_temp, tainted_local)
+                                && !has_any_ref(types, function.return_ty) {
+                                escapes.(fi) = true
+                            }
+                            cont
+                        }
+                        if op == 'C' {
+                            let call: Call = function.calls.(inst.target)
+                            let any_tainted: bln = false
+                            for k: ulng in 0..call.count {
+                                let arg: Argument = function.arguments.(call.first + k)
+                                if stack_value_tainted(function, arg.value, tainted_temp, tainted_local) {
+                                    any_tainted = true
+                                }
+                            }
+                            if any_tainted && call.callee < count {
+                                if tainted_plain_arg(function, types, call,
+                                    tainted_temp, tainted_local)
+                                    || escapes.(call.callee) {
+                                    escapes.(fi) = true
+                                } else {
+                                    let callee: Function = functions.(call.callee)
+                                    if has_any_ref(types, callee.return_ty) && !tainted_temp.(i) {
+                                        tainted_temp.(i) = true
+                                        local_changed = true
+                                    }
+                                }
+                            }
+                            cont
+                        }
+                        let left_tainted: bln = stack_value_tainted(function, inst.left,
+                            tainted_temp, tainted_local)
+                        let right_tainted: bln = stack_value_tainted(function, inst.right,
+                            tainted_temp, tainted_local)
+                        if left_tainted || right_tainted {
+                            if !tainted_temp.(i) {
+                                tainted_temp.(i) = true
+                                local_changed = true
+                            }
+                        }
+                    }
+                }
+                tainted_temp.free()
+                tainted_local.free()
+                if escapes.(fi) { changed = true }
+            }
+        }
+        escapes
+    }
+
+    fn stack_loop_escapes(functions: Vec(Function), id: ulng, types: Types.Table,
+        loop: StackLoop, fn_escapes: Vec(bln)): bln {
+        let function: Function = functions.(id)
+        let count: ulng = function.instructions.len()
+        let local_count: ulng = function.locals.len()
+        let loop_local: Vec(bln) = Vec(bln).with_capacity(local_count)
+        for slot: ulng in 0..local_count {
+            let local_ok: bln = slot >= function.param_count
+            if local_ok {
+                for j: ulng in 0..count {
+                    let inst: Inst = function.instructions.(j)
+                    if (inst.op == 'l' || inst.op == 's' || inst.op == 'a') && inst.target == slot {
+                        if j < loop.start_inst || j >= loop.end_inst {
+                            local_ok = false
+                            break
+                        }
+                    }
+                }
+            }
+            loop_local.add(local_ok)
+        }
+        let seed_start: ulng = if loop.start_inst < count { loop.start_inst } else { count }
+        let seed_end: ulng = if loop.end_inst < count { loop.end_inst } else { count }
+        let own_stack_temp: Vec(bln) = Vec(bln).with_capacity(count)
+        for 0..count { own_stack_temp.add(false) }
+        for i: ulng in seed_start..seed_end {
+            if function.instructions.(i).op == 'k' { own_stack_temp.(i) = true }
+        }
+        let own_stack_local: Vec(bln) = Vec(bln).with_capacity(local_count)
+        for 0..local_count { own_stack_local.add(false) }
+        let own_changed: bln = true
+        for own_changed {
+            own_changed = false
+            for slot: ulng in 0..local_count {
+                if own_stack_local.(slot) || !loop_local.(slot) { cont }
+                let usable: bln = true
+                let stores: ulng = 0
+                for j: ulng in 0..count {
+                    let inst: Inst = function.instructions.(j)
+                    if inst.op == 'a' && inst.target == slot {
+                        usable = false
+                        break
+                    }
+                    if inst.op == 's' && inst.target == slot {
+                        stores += 1
+                        if !(inst.left.is_temp && inst.left.index < count
+                            && own_stack_temp.(inst.left.index)) {
+                            usable = false
+                            break
+                        }
+                    }
+                }
+                if usable && stores > 0 {
+                    own_stack_local.(slot) = true
+                    own_changed = true
+                }
+            }
+            for i: ulng in 0..count {
+                let inst: Inst = function.instructions.(i)
+                if (inst.op == '+' || inst.op == '-' || inst.op == 'g' || inst.op == '=')
+                    && inst.left.is_temp && inst.left.index < count
+                    && own_stack_temp.(inst.left.index) && !own_stack_temp.(i) {
+                    own_stack_temp.(i) = true
+                    own_changed = true
+                }
+                if inst.op == 'l' && inst.target < local_count && own_stack_local.(inst.target)
+                    && !own_stack_temp.(i) {
+                    own_stack_temp.(i) = true
+                    own_changed = true
+                }
+            }
+        }
+
+        let tainted_temp: Vec(bln) = Vec(bln).with_capacity(count)
+        for 0..count { tainted_temp.add(false) }
+        let tainted_local: Vec(bln) = Vec(bln).with_capacity(local_count)
+        for 0..local_count { tainted_local.add(false) }
+        for i: ulng in seed_start..seed_end {
+            if function.instructions.(i).op == 'k' { tainted_temp.(i) = true }
+        }
+        let stack_mem_tainted: bln = false
+        let escaped: bln = false
+        let changed: bln = true
+        for changed {
+            changed = false
+            for i: ulng in 0..count {
+                if escaped { break }
+                let inst: Inst = function.instructions.(i)
+                let op: chr = inst.op
+                if op == '\0' || op == 'y' || op == 'z' || op == '?' || op == 'j'
+                    || op == ':' || op == 'h' || op == 'k' { cont }
+                if op == 'a' || op == 'l' {
+                    if inst.target < local_count && tainted_local.(inst.target)
+                        && !tainted_temp.(i) {
+                        tainted_temp.(i) = true
+                        changed = true
+                    }
+                    cont
+                }
+                if op == 's' {
+                    if stack_value_tainted(function, inst.left, tainted_temp, tainted_local) {
+                        if inst.target < local_count && loop_local.(inst.target) {
+                            if !tainted_local.(inst.target) {
+                                tainted_local.(inst.target) = true
+                                changed = true
+                            }
+                            let src: DirectLocal = resolve_direct_local(function, inst.left)
+                            if src.found && src.local < local_count && tainted_local.(src.local)
+                                && !stack_mem_tainted {
+                                stack_mem_tainted = true
+                                changed = true
+                            }
+                        } else {
+                            escaped = true
+                        }
+                    }
+                    cont
+                }
+                if op == 'M' || op == 'b' {
+                    if stack_value_tainted(function, inst.left, tainted_temp, tainted_local) {
+                        let dst: DirectLocal = resolve_direct_local(function, inst.right)
+                        let dst_local: bln = dst.found && dst.local < local_count
+                            && loop_local.(dst.local)
+                        let right_own: bln = inst.right.is_temp && inst.right.index < count
+                            && own_stack_temp.(inst.right.index)
+                        if dst_local {
+                            if !tainted_local.(dst.local) {
+                                tainted_local.(dst.local) = true
+                                changed = true
+                            }
+                            if op == 'M' {
+                                let src: DirectLocal = resolve_direct_local(function, inst.left)
+                                if src.found && src.local < local_count && tainted_local.(src.local)
+                                    && !stack_mem_tainted {
+                                    stack_mem_tainted = true
+                                    changed = true
+                                }
+                            }
+                        } else if right_own {
+                            if !stack_mem_tainted {
+                                stack_mem_tainted = true
+                                changed = true
+                            }
+                        } else {
+                            escaped = true
+                        }
+                    }
+                    cont
+                }
+                if op == 'd' {
+                    let ty: chr = inst.ty
+                    let pointer_result: bln = Types.is_pointer(ty) || Types.is_record(ty)
+                    let src: DirectLocal = resolve_direct_local(function, inst.left)
+                    let left_own: bln = inst.left.is_temp && inst.left.index < count
+                        && own_stack_temp.(inst.left.index)
+                    let left_tainted: bln = inst.left.is_temp && inst.left.index < count
+                        && tainted_temp.(inst.left.index)
+                    if src.found && src.local < local_count && tainted_local.(src.local) {
+                        if pointer_result {
+                            if !tainted_temp.(i) {
+                                tainted_temp.(i) = true
+                                changed = true
+                            }
+                        } else {
+                            escaped = true
+                        }
+                    } else if left_own {
+                        if stack_mem_tainted {
+                            if pointer_result {
+                                if !tainted_temp.(i) {
+                                    tainted_temp.(i) = true
+                                    changed = true
+                                }
+                            } else {
+                                escaped = true
+                            }
+                        }
+                    } else if left_tainted {
+                        if pointer_result {
+                            if !tainted_temp.(i) {
+                                tainted_temp.(i) = true
+                                changed = true
+                            }
+                        } else if stack_mem_tainted {
+                            escaped = true
+                        }
+                    }
+                    cont
+                }
+                if op == 'r' {
+                    if stack_value_tainted(function, inst.left, tainted_temp, tainted_local) {
+                        escaped = true
+                    }
+                    cont
+                }
+                if op == 'C' {
+                    let call: Call = function.calls.(inst.target)
+                    if call.callee < functions.len() {
+                        let callee: Function = functions.(call.callee)
+                        let any_tainted: bln = false
+                        for k: ulng in 0..call.count {
+                            let arg: Argument = function.arguments.(call.first + k)
+                            if stack_value_tainted(function, arg.value, tainted_temp, tainted_local) {
+                                any_tainted = true
+                            }
+                        }
+                        if any_tainted {
+                            let is_move: bln = !callee.extern_name.is_empty()
+                                && (callee.extern_name == "memcpy" || callee.extern_name == "memmove")
+                            if is_move && call.count >= 2 {
+                                let dst_arg: Argument = function.arguments.(call.first)
+                                let src_arg: Argument = function.arguments.(call.first + 1)
+                                let src_tainted: bln = stack_value_tainted(function, src_arg.value,
+                                    tainted_temp, tainted_local)
+                                let src_own: bln = src_arg.value.is_temp && src_arg.value.index < count
+                                    && own_stack_temp.(src_arg.value.index)
+                                if src_tainted && (stack_mem_tainted || !src_own) {
+                                    let dst: DirectLocal = resolve_direct_local(function, dst_arg.value)
+                                    let dst_own: bln = dst_arg.value.is_temp
+                                        && dst_arg.value.index < count
+                                        && own_stack_temp.(dst_arg.value.index)
+                                    if dst.found && dst.local < local_count && loop_local.(dst.local) {
+                                        if !tainted_local.(dst.local) {
+                                            tainted_local.(dst.local) = true
+                                            changed = true
+                                        }
+                                    } else if dst_own {
+                                        if !stack_mem_tainted {
+                                            stack_mem_tainted = true
+                                            changed = true
+                                        }
+                                    } else {
+                                        escaped = true
+                                    }
+                                }
+                                if !escaped && stack_value_tainted(function, dst_arg.value,
+                                    tainted_temp, tainted_local) && !tainted_temp.(i) {
+                                    tainted_temp.(i) = true
+                                    changed = true
+                                }
+                            } else if tainted_plain_arg(function, types, call,
+                                tainted_temp, tainted_local)
+                                || fn_escapes.(call.callee) {
+                                escaped = true
+                            } else {
+                                for k: ulng in 0..call.count {
+                                    let arg: Argument = function.arguments.(call.first + k)
+                                    if Types.is_pointer(arg.ty) {
+                                        let loc: DirectLocal = resolve_direct_local(function, arg.value)
+                                        if loc.found && loc.local < local_count
+                                            && tainted_local.(loc.local) && !stack_mem_tainted {
+                                            stack_mem_tainted = true
+                                            changed = true
+                                        }
+                                    }
+                                }
+                                if has_any_ref(types, callee.return_ty) && !tainted_temp.(i) {
+                                    tainted_temp.(i) = true
+                                    changed = true
+                                }
+                            }
+                        }
+                    }
+                    cont
+                }
+                if Ops.is_equality(op) || Ops.is_ordering(op) {
+                    if stack_value_tainted(function, inst.left, tainted_temp, tainted_local)
+                        || stack_value_tainted(function, inst.right, tainted_temp, tainted_local) {
+                        if !tainted_temp.(i) {
+                            tainted_temp.(i) = true
+                            changed = true
+                        }
+                    }
+                    cont
+                }
+                if stack_value_tainted(function, inst.left, tainted_temp, tainted_local)
+                    || stack_value_tainted(function, inst.right, tainted_temp, tainted_local) {
+                    if !tainted_temp.(i) {
+                        tainted_temp.(i) = true
+                        changed = true
+                    }
+                    if op != 'g' && op != '='
+                        && !Types.is_pointer(inst.ty) && !Types.is_record(inst.ty) {
+                        escaped = true
+                    }
+                }
+            }
+        }
+        loop_local.free()
+        own_stack_temp.free()
+        own_stack_local.free()
+        tainted_temp.free()
+        tainted_local.free()
+        escaped
+    }
+
+    fn clear_stack_loop(ref function: Function, loop: StackLoop) {
+        let count: ulng = function.instructions.len()
+        for i: ulng in 0..count {
+            let inst: Inst = function.instructions.(i)
+            if inst.op == 'z' && inst.left.is_temp && inst.left.index < count {
+                let def: Inst = function.instructions.(inst.left.index)
+                if def.op == 'l' && def.target == loop.stack_slot {
+                    function.instructions.(i).op = '\0'
+                }
+            }
+        }
+        for i: ulng in 0..count {
+            let inst: Inst = function.instructions.(i)
+            if inst.op == 's' && inst.target == loop.stack_slot {
+                if inst.left.is_temp && inst.left.index < count {
+                    let def: Inst = function.instructions.(inst.left.index)
+                    if def.op == 'y' { function.instructions.(inst.left.index).op = '\0' }
+                }
+                function.instructions.(i).op = '\0'
+            }
+        }
+        for i: ulng in 0..count {
+            let inst: Inst = function.instructions.(i)
+            if inst.op == 'l' && inst.target == loop.stack_slot {
+                function.instructions.(i).op = '\0'
+            }
+        }
+    }
+
+    fn prune_escaping_stack_restores(functions: Vec(Function), id: ulng,
+        stack_loops: Vec(StackLoop), types: Types.Table, fn_escapes: Vec(bln)) {
+        for i: ulng in 0..stack_loops.len() {
+            let loop: StackLoop = stack_loops.(i)
+            if stack_loop_escapes(functions, id, types, loop, fn_escapes) {
+                ref function: Function = functions.(id)
+                clear_stack_loop(function, loop)
+            }
+        }
+    }
+
+    fn lower_function(function: Sema.TypedFunction, types: Types.Table): LoweredFunction {
         if !function.extern_name.is_empty() {
-            ret Function[Vec(Inst).new(), function.locals.clone(), Vec(Call).new(), Vec(Argument).new(),
-                function.param_count, function.return_ty, function.extern_name]
+            ret LoweredFunction[Function[Vec(Inst).new(), function.locals.clone(), Vec(Call).new(), Vec(Argument).new(),
+                function.param_count, function.return_ty, function.extern_name], Vec(StackLoop).new()]
         }
         let count: ulng = function.nodes.len()
+        let stack_flags: Vec(bln) = scan_loop_stacks(function.nodes)
         let state: Lowerer = Lowerer[
             Vec(Value).with_capacity(count), Map(ulng, Value).new(), types, Vec(Inst).new(), Vec(LogicalFrame).new(), Vec(IfFrame).new(),
-            Vec(ulng).new(), Vec(LoopFrame).new(), function.locals.clone(), Vec(Call).new(), Vec(Argument).new(),
+            Vec(LoopHeader).new(), Vec(LoopFrame).new(), Vec(StackLoop).new(), function.locals.clone(), Vec(Call).new(), Vec(Argument).new(),
             function.return_ty, 0, true
         ]
         let resume: ulng = 0
@@ -92,19 +672,22 @@ mod Ir {
             }
             let node: Sema.Node = function.nodes.(i)
             if node.kind == 'U' { resume = node.left }
-            state.values.add(lower_node(state, function.nodes, i, node))
+            state.values.add(lower_node(state, function.nodes, i, node, stack_flags.(i)))
         }
         if state.open { emit_return(state, state.values.(function.body)) }
+        stack_flags.free()
         state.values.free()
         state.places.free()
         state.logical.free()
         state.conditionals.free()
         state.loop_headers.free()
         state.loops.free()
-        Function[state.instructions, state.locals, state.calls, state.arguments, function.param_count, function.return_ty, ""]
+        let result: Function = Function[state.instructions, state.locals, state.calls, state.arguments,
+            function.param_count, function.return_ty, ""]
+        LoweredFunction[result, state.stack_loops]
     }
 
-    fn lower_node(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node): Value {
+    fn lower_node(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node, has_stack: bln): Value {
         if node.kind == '?' {
             begin_rhs(state, node)
             ret constant(0)
@@ -120,7 +703,7 @@ mod Ir {
         }
         if node.kind == 'I' { ret end_if(state, node.right) }
         if node.kind == 'H' {
-            begin_loop_header(state, node.op)
+            begin_loop_header(state, node.op, has_stack)
             ret constant(0)
         }
         if node.kind == 'F' {

@@ -5,6 +5,49 @@ mod Backend {
     pub mod Llvm {
         type LocalPointer [found: bln, local: ulng]
 
+        fn is_register_record(types: Types.Table, ty: chr): bln {
+            if !Types.is_record(ty) { ret false }
+            let size: ulng = types.size(ty)
+            ret size == 1 || size == 2 || size == 4 || size == 8 || size == 12 || size == 16
+        }
+
+        fn has_pointer_at(types: Types.Table, ty: chr, target_offset: ulng): bln {
+            if !Types.is_record(ty) { ret false }
+            let record: Types.Record = types.record(ty)
+            for i: ulng in 0..record.fields.len() {
+                let field: Types.Field = record.fields.(i)
+                if field.offset == target_offset
+                    && (Types.is_ref(field.ty) || Types.is_address(field.ty)) { ret true }
+                if field.offset <= target_offset && Types.is_record(field.ty)
+                    && has_pointer_at(types, field.ty, target_offset - field.offset) { ret true }
+            }
+            false
+        }
+
+        fn write_register_record_type(ref out: Writer, types: Types.Table, ty: chr): bln {
+            let size: ulng = types.size(ty)
+            if size == 1 { ret write(out, "i8") }
+            if size == 2 { ret write(out, "i16") }
+            if size == 4 { ret write(out, "i32") }
+            if size == 8 {
+                if has_pointer_at(types, ty, 0) { ret write(out, "ptr") }
+                ret write(out, "i64")
+            }
+            if size == 12 { ret write(out, "<{ i64, i32 }>") }
+            if size == 16 {
+                if !write(out, "{ ") { ret false }
+                if has_pointer_at(types, ty, 0) {
+                    if !write(out, "ptr") { ret false }
+                } else if !write(out, "i64") { ret false }
+                if !write(out, ", ") { ret false }
+                if has_pointer_at(types, ty, 8) {
+                    if !write(out, "ptr") { ret false }
+                } else if !write(out, "i64") { ret false }
+                ret write(out, " }")
+            }
+            @trap()
+        }
+
         fn resolve_local(function: Ir.Function, value: Ir.Value): LocalPointer {
             let current: Ir.Value = value
             for current.is_temp {
@@ -12,7 +55,8 @@ mod Backend {
                 if idx >= function.instructions.len() { ret LocalPointer[false, 0] }
                 let inst: Ir.Inst = function.instructions.(idx)
                 if inst.op == 'a' { ret LocalPointer[true, inst.target] }
-                if inst.op == '+' && inst.ty == 'L' && !inst.right.is_temp && inst.right.string == @max(ulng) {
+                if (inst.op == '+' || inst.op == 'g') && inst.ty == 'L'
+                    && !inst.right.is_temp && inst.right.string == @max(ulng) {
                     current = inst.left
                     cont
                 }
@@ -78,6 +122,7 @@ mod Backend {
             if id >= mutates.len() || mutates.(id) { ret false }
             let ty: chr = function.locals.(param)
             if !Types.is_record(ty) { ret false }
+            if is_register_record(program.types, ty) { ret false }
             if program.types.size(ty) == 0 { ret false }
             let count: ulng = function.instructions.len()
             let tainted: Vec(bln) = Vec(bln).with_capacity(count)
@@ -90,6 +135,7 @@ mod Backend {
             for i: ulng in 0..count {
                 let inst: Ir.Inst = function.instructions.(i)
                 if inst.op == '\0' { cont }
+                if inst.op == 'y' || inst.op == 'z' { cont }
                 let lt: bln = inst.left.is_temp && inst.left.index < count && tainted.(inst.left.index)
                 let rt: bln = inst.right.is_temp && inst.right.index < count && tainted.(inst.right.index)
                 if !lt && !rt { cont }
@@ -128,7 +174,7 @@ mod Backend {
                     if any_tainted && Types.is_pointer(inst.ty) { tainted.(i) = true }
                     cont
                 }
-                if inst.op == '+' || inst.op == '-' {
+                if inst.op == '+' || inst.op == '-' || inst.op == 'g' {
                     tainted.(i) = true
                     cont
                 }
@@ -218,8 +264,12 @@ mod Backend {
             } else if !write(out, "define internal ") { ret false }
             let ret_ty: chr = function.return_ty
             let ret_size: ulng = types.size(ret_ty)
-            let aggregate_ret: bln = Types.is_record(ret_ty) && ret_size > 0
-            if Types.is_record(ret_ty) || ret_size == 0 {
+            let register_ret: bln = is_register_record(types, ret_ty)
+            let aggregate_ret: bln = Types.is_record(ret_ty) && ret_size > 0 && !register_ret
+            if register_ret {
+                if !write_register_record_type(out, types, ret_ty) { ret false }
+                if !write(out, " ") { ret false }
+            } else if Types.is_record(ret_ty) || ret_size == 0 {
                 if !write(out, "void ") { ret false }
             } else {
                 if !write_return_abi(out, ret_ty) { ret false }
@@ -243,14 +293,19 @@ mod Backend {
                 if !first && !write(out, ", ") { ret false }
                 first = false
                 if Types.is_record(ty) {
-                    if !(write(out, "ptr readonly align ") && emit_number(out, types.align(ty))
-                        && write(out, " dereferenceable(") && emit_number(out, size) && write(out, ") %")) {
-                        ret false
+                    if is_register_record(types, ty) {
+                        if !write_register_record_type(out, types, ty) { ret false }
+                        if !(write(out, " %in") && emit_number(out, i)) { ret false }
+                    } else {
+                        if !(write(out, "ptr readonly align ") && emit_number(out, types.align(ty))
+                            && write(out, " dereferenceable(") && emit_number(out, size) && write(out, ") %")) {
+                            ret false
+                        }
+                        if i < elided.len() && elided.(i) {
+                            if !write(out, "p") { ret false }
+                        } else if !write(out, "in") { ret false }
+                        if !emit_number(out, i) { ret false }
                     }
-                    if i < elided.len() && elided.(i) {
-                        if !write(out, "p") { ret false }
-                    } else if !write(out, "in") { ret false }
-                    if !emit_number(out, i) { ret false }
                 } else {
                     if !write_param_abi(out, ty) { ret false }
                     if !(write(out, " %p") && emit_number(out, i)) { ret false }
@@ -319,12 +374,19 @@ mod Backend {
                 let size: ulng = types.size(ty)
                 if size == 0 { cont }
                 if Types.is_record(ty) {
-                    if i < elided.len() && elided.(i) { cont }
-                    if !(write(out, "    call void @llvm.memcpy.p0.p0.i64(ptr align ")
-                        && emit_number(out, types.align(ty)) && write(out, " %p") && emit_number(out, i)
-                        && write(out, ", ptr align ") && emit_number(out, types.align(ty))
-                        && write(out, " %in") && emit_number(out, i) && write(out, ", i64 ")
-                        && emit_number(out, size) && write(out, ", i1 false)\n")) { ret false }
+                    if is_register_record(types, ty) {
+                        if !(write(out, "    store ") && write_register_record_type(out, types, ty)
+                            && write(out, " %in") && emit_number(out, i) && write(out, ", ptr %p")
+                            && emit_number(out, i) && write(out, ", align ")
+                            && emit_number(out, types.align(ty)) && write(out, "\n")) { ret false }
+                    } else {
+                        if i < elided.len() && elided.(i) { cont }
+                        if !(write(out, "    call void @llvm.memcpy.p0.p0.i64(ptr align ")
+                            && emit_number(out, types.align(ty)) && write(out, " %p") && emit_number(out, i)
+                            && write(out, ", ptr align ") && emit_number(out, types.align(ty))
+                            && write(out, " %in") && emit_number(out, i) && write(out, ", i64 ")
+                            && emit_number(out, size) && write(out, ", i1 false)\n")) { ret false }
+                    }
                 } else {
                     if !write(out, "    store ") { ret false }
                     if !write_llvm_scalar(out, ty) { ret false }
@@ -370,7 +432,17 @@ mod Backend {
                     cont
                 }
                 if Types.is_record(ty) {
-                    sid = prepare_operand(out, arg.value, 'p', state)
+                    if is_register_record(types, ty) {
+                        let address: ulng = prepare_operand(out, arg.value, 'p', state)
+                        let loaded: ulng = next_scratch(state)
+                        if !(write(out, "    %x") && emit_number(out, loaded) && write(out, " = load ")
+                            && write_register_record_type(out, types, ty) && write(out, ", ptr ")
+                            && emit_prepared(out, arg.value, 'p', address) && write(out, ", align ")
+                            && emit_number(out, types.align(ty)) && write(out, "\n")) { ret false }
+                        sid = loaded
+                    } else {
+                        sid = prepare_operand(out, arg.value, 'p', state)
+                    }
                 } else if is_narrow(ty) {
                     if arg.value.is_temp {
                         sid = emit_trunc_scratch(out, arg.value, ty, state)
@@ -389,12 +461,17 @@ mod Backend {
             let types: Types.Table = program.types
             let ret_ty: chr = inst.ty
             let ret_size: ulng = types.size(ret_ty)
-            let aggregate_ret: bln = Types.is_record(ret_ty) && ret_size > 0
+            let register_ret: bln = is_register_record(types, ret_ty)
+            let aggregate_ret: bln = Types.is_record(ret_ty) && ret_size > 0 && !register_ret
             let ret_narrow: bln = !Types.is_record(ret_ty) && ret_size > 0 && is_narrow(ret_ty)
             let raw: ulng = @max(ulng)
             if !write(out, "    ") { ret false }
             if ret_size == 0 || aggregate_ret {
                 if !write(out, "call void ") { ret false }
+            } else if register_ret {
+                raw = next_scratch(state)
+                if !(write(out, "%x") && emit_number(out, raw) && write(out, " = call ")
+                    && write_register_record_type(out, types, ret_ty) && write(out, " ")) { ret false }
             } else if ret_narrow {
                 raw = next_scratch(state)
                 if !(write(out, "%x") && emit_number(out, raw) && write(out, " = call ")
@@ -417,8 +494,13 @@ mod Backend {
                 if !first && !write(out, ", ") { ret false }
                 first = false
                 if Types.is_record(ty) {
-                    if !write(out, "ptr readonly ") { ret false }
-                    if !emit_prepared(out, arg.value, 'p', arg_scratch.(k)) { ret false }
+                    if is_register_record(types, ty) {
+                        if !write_register_record_type(out, types, ty) { ret false }
+                        if !(write(out, " %x") && emit_number(out, arg_scratch.(k))) { ret false }
+                    } else {
+                        if !write(out, "ptr readonly ") { ret false }
+                        if !emit_prepared(out, arg.value, 'p', arg_scratch.(k)) { ret false }
+                    }
                 } else {
                     if !write_param_abi(out, ty) { ret false }
                     if !write(out, " ") { ret false }
@@ -434,6 +516,14 @@ mod Backend {
                 }
             }
             if !write(out, ")\n") { ret false }
+            if register_ret {
+                if !(write(out, "    store ") && write_register_record_type(out, types, ret_ty)
+                    && write(out, " %x") && emit_number(out, raw) && write(out, ", ptr %t")
+                    && emit_number(out, index) && write(out, ", align ")
+                    && emit_number(out, types.align(ret_ty)) && write(out, "\n")) { ret false }
+                state.kinds.(index) = 'p'
+                ret true
+            }
             if ret_narrow {
                 ret write_narrow_extend(out, ret_ty, raw, index, state)
             }

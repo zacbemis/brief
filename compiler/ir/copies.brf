@@ -12,7 +12,8 @@ mod Ir {
             if idx >= instructions.len() { ret CopyAddr[false, 0, 0] }
             let inst: Inst = instructions.(idx)
             if inst.op == 'a' { ret CopyAddr[true, inst.target, offset] }
-            if inst.op == '+' && inst.ty == 'L' && !inst.right.is_temp && inst.right.string == @max(ulng) {
+            if (inst.op == '+' || inst.op == 'g') && inst.ty == 'L'
+                && !inst.right.is_temp && inst.right.string == @max(ulng) {
                 offset += inst.right.constant
                 current = inst.left
                 cont

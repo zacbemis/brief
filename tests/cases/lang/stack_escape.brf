@@ -1,0 +1,343 @@
+// opt-modes
+
+use std.Str
+
+extern fn putenv(ref s: byt): int
+extern fn getenv(ref name: byt): ref byt
+extern fn memcpy(ref dst: byt, ref src: byt, n: ulng): ref byt
+
+type Slot [ref p: byt]
+type SlotPtr [ref target: Slot]
+type Out [ref keep: N]
+type N [val: byt, ref out: Out]
+type SlotItem [ref p: Item]
+type Item [val: byt, ref c: SlotItem]
+type View [ref it: Item]
+type H [ref p: lng]
+type U [x: ulng]
+type R [ref p: lng, bits: ulng]
+
+fn put_byte(ref dst: byt, i: ulng, v: byt) {
+    ref p: byt = dst.adr + i
+    p = v
+}
+
+fn write_env(ref dst: byt) {
+    put_byte(dst, 0, 66)
+    put_byte(dst, 1, 82)
+    put_byte(dst, 2, 73)
+    put_byte(dst, 3, 69)
+    put_byte(dst, 4, 70)
+    put_byte(dst, 5, 95)
+    put_byte(dst, 6, 83)
+    put_byte(dst, 7, 84)
+    put_byte(dst, 8, 65)
+    put_byte(dst, 9, 67)
+    put_byte(dst, 10, 75)
+    put_byte(dst, 11, 95)
+    put_byte(dst, 12, 69)
+    put_byte(dst, 13, 83)
+    put_byte(dst, 14, 67)
+    put_byte(dst, 15, 95)
+    put_byte(dst, 16, 67)
+    put_byte(dst, 17, 61)
+    put_byte(dst, 18, 111)
+    put_byte(dst, 19, 107)
+    put_byte(dst, 20, 0)
+}
+
+fn set_env(ref s: byt): int { putenv(s) }
+
+fn clobber() {
+    ref buf: byt = @stack(byt, 512)
+    let i: ulng = 0
+    for i < 512 {
+        ref p: byt = buf.adr + i
+        p = 88
+        i += 1
+    }
+}
+
+fn escape_a1(): int {
+    ref outer: Slot = @stack(Slot, 1)
+    let n: ulng = 0
+    for (n < 4) {
+        ref p: Slot = @stack(Slot, 1)
+        p.adr = outer.adr
+        ref q: byt = @stack(byt, 64)
+        q = @convert(byt, n & 255)
+        p.p.adr = q.adr
+        n += 1
+    }
+    clobber()
+    ref gotp: byt = outer.p
+    let got: byt = gotp
+    if got != 3 { ret 1 }
+    0
+}
+
+fn escape_a2(): int {
+    ref outer_ref: SlotPtr = @stack(SlotPtr, 1)
+    let n: ulng = 0
+    for (n < 4) {
+        let holder: Slot = Slot[null]
+        ref q: byt = @stack(byt, 64)
+        q = @convert(byt, n & 255)
+        holder.p.adr = q.adr
+        ref alias: Slot = holder.adr
+        outer_ref.target.adr = alias.adr
+        n += 1
+    }
+    clobber()
+    ref gotp: byt = outer_ref.target.p
+    let got: byt = gotp
+    if got != 3 { ret 2 }
+    0
+}
+
+fn escape_a3(): int {
+    ref outer: Slot = @stack(Slot, 1)
+    let n: ulng = 0
+    for (n < 4) {
+        ref q: byt = @stack(byt, 64)
+        q = @convert(byt, n & 255)
+        let holder: Slot = Slot[null]
+        holder.p.adr = q.adr
+        outer.p.adr = holder.p.adr
+        n += 1
+    }
+    clobber()
+    ref gotp: byt = outer.p
+    let got: byt = gotp
+    if got != 3 { ret 3 }
+    0
+}
+
+fn escape_b(): int {
+    ref outer: Slot = @stack(Slot, 1)
+    let n: ulng = 0
+    for (n < 4) {
+        ref p: Slot = null
+        p.adr = @stack(Slot, 1)
+        ref q: byt = @stack(byt, 64)
+        q = @convert(byt, n & 255)
+        p.p.adr = q.adr
+        outer.p.adr = p.p.adr
+        n += 1
+    }
+    clobber()
+    ref gotp: byt = outer.p
+    let got: byt = gotp
+    if got != 3 { ret 4 }
+    0
+}
+
+fn escape_c(): int {
+    let n: ulng = 0
+    for (n < 8) {
+        ref buf: byt = @stack(byt, 64)
+        write_env(buf)
+        if set_env(buf) != 0 { ret 5 }
+        n += 1
+    }
+    clobber()
+    let name: Str = "BRIEF_STACK_ESC_C"
+    ref got: byt = getenv(name.data)
+    if got.adr == null { ret 6 }
+    ref g0: byt = got.adr + 0
+    ref g1: byt = got.adr + 1
+    ref g2: byt = got.adr + 2
+    if g0 != 111 || g1 != 107 || g2 != 0 { ret 7 }
+    0
+}
+
+fn link_n(ref b: byt) {
+    ref n: N = @cast(N, b.adr)
+    n.out.keep.adr = n.adr
+}
+
+fn escape_d(): int {
+    ref out: Out = @stack(Out, 1)
+    let n: ulng = 0
+    for (n < 4) {
+        ref buf: byt = @stack(byt, 64)
+        ref node: N = @cast(N, buf.adr)
+        node.val = @convert(byt, n & 255)
+        node.out.adr = out.adr
+        link_n(buf)
+        n += 1
+    }
+    clobber()
+    ref kn: N = out.keep
+    let got: byt = kn.val
+    if got != 3 { ret 8 }
+    0
+}
+
+fn link_view(v: View) {
+    v.it.c.p.adr = v.it.adr
+}
+
+fn escape_e(): int {
+    ref slot: SlotItem = @stack(SlotItem, 1)
+    let n: ulng = 0
+    for (n < 4) {
+        ref buf: byt = @stack(byt, 64)
+        ref it: Item = @cast(Item, buf.adr)
+        it.val = @convert(byt, n & 255)
+        it.c.adr = slot.adr
+        let view: View = View[it]
+        link_view(view)
+        n += 1
+    }
+    clobber()
+    ref got_item: Item = slot.p
+    let got: byt = got_item.val
+    if got != 3 { ret 9 }
+    0
+}
+
+fn escape_f(): int {
+    let first: ulng = 0
+    let last: ulng = 0
+    let n: ulng = 0
+    for (n < 4) {
+        let h: H = H[null]
+        ref q: lng = @stack(lng, 1)
+        q = @convert(lng, n)
+        h.p.adr = q.adr
+        ref raw: ulng = @cast(ulng, h.adr)
+        let bits: ulng = raw
+        if n == 0 { first = bits }
+        last = bits
+        n += 1
+    }
+    if first == last { ret 10 }
+    0
+}
+
+fn make_r(h: H): R {
+    ref raw: ulng = @cast(ulng, h.adr)
+    R[null, raw]
+}
+
+fn escape_g(): int {
+    let first: ulng = 0
+    let last: ulng = 0
+    let n: ulng = 0
+    for (n < 4) {
+        let h: H = H[null]
+        ref q: lng = @stack(lng, 1)
+        q = @convert(lng, n)
+        h.p.adr = q.adr
+        let r: R = make_r(h)
+        let bits: ulng = r.bits
+        if n == 0 { first = bits }
+        last = bits
+        n += 1
+    }
+    if first == last { ret 11 }
+    0
+}
+
+fn escape_h(): int {
+    let first: ulng = 0
+    let last: ulng = 0
+    let n: ulng = 0
+    for (n < 4) {
+        let h: H = H[null]
+        ref q: lng = @stack(lng, 1)
+        q = @convert(lng, n)
+        h.p.adr = q.adr
+        let u: U = U[0]
+        memcpy(@cast(byt, u.adr), @cast(byt, h.adr), 8)
+        let bits: ulng = u.x
+        if n == 0 { first = bits }
+        last = bits
+        n += 1
+    }
+    if first == last { ret 12 }
+    0
+}
+
+fn escape_i(): int {
+    let first: ulng = 0
+    let last: ulng = 0
+    let n: ulng = 0
+    for (n < 4) {
+        let h: H = H[null]
+        ref q: lng = @stack(lng, 1)
+        q = @convert(lng, n)
+        h.p.adr = q.adr
+        ref ru: U = @cast(U, h.adr)
+        let u: U = ru
+        let bits: ulng = u.x
+        if n == 0 { first = bits }
+        last = bits
+        n += 1
+    }
+    if first == last { ret 13 }
+    0
+}
+
+fn get(u: U): ulng { u.x }
+
+fn escape_j(): int {
+    let first: ulng = 0
+    let last: ulng = 0
+    let n: ulng = 0
+    for (n < 4) {
+        let h: H = H[null]
+        ref q: lng = @stack(lng, 1)
+        q = @convert(lng, n)
+        h.p.adr = q.adr
+        ref ru: U = @cast(U, h.adr)
+        let u: U = ru
+        let bits: ulng = get(u)
+        if n == 0 { first = bits }
+        last = bits
+        n += 1
+    }
+    if first == last { ret 14 }
+    0
+}
+
+fn leak(ref p: lng): ulng {
+    let h: H = H[p]
+    ref ru: U = @cast(U, h.adr)
+    get(ru)
+}
+
+fn escape_k(): int {
+    let first: ulng = 0
+    let last: ulng = 0
+    let n: ulng = 0
+    for (n < 4) {
+        ref q: lng = @stack(lng, 1)
+        q = @convert(lng, n)
+        let bits: ulng = leak(q)
+        if n == 0 { first = bits }
+        last = bits
+        n += 1
+    }
+    if first == last { ret 15 }
+    0
+}
+
+fn main(): int {
+    let r: int = 0
+    r += escape_a1()
+    r += escape_a2()
+    r += escape_a3()
+    r += escape_b()
+    r += escape_c()
+    r += escape_d()
+    r += escape_e()
+    r += escape_f()
+    r += escape_g()
+    r += escape_h()
+    r += escape_i()
+    r += escape_j()
+    r += escape_k()
+    r
+}

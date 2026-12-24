@@ -1,0 +1,18 @@
+// opt-modes
+// run-arg: alpha
+// run-arg: beta
+
+use std.Arr
+use std.Str
+
+fn pick(s: Str): Str { s }
+fn count_args(a: Arr(Str)): ulng { a.len() }
+
+fn main(args: Arr(Str)): int {
+    let copy: Arr(Str) = args
+    if count_args(copy) != 3 { ret 1 }
+    let text: Str = pick(copy.(1))
+    if text.len() != 5 || text != "alpha" { ret 2 }
+    if copy.(2) != "beta" { ret 3 }
+    0
+}

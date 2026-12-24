@@ -35,7 +35,9 @@ mod Ir {
     }
 
     fn stack_buffer(ref state: Lowerer, ty: chr, count: Value): Value {
-        let size: ulng = state.types.size(Types.pointee(ty))
+        let elem: chr = Types.pointee(ty)
+        let size: ulng = state.types.size(elem)
+        let align: ulng = state.types.align(elem)
         // Stage 0's bound accounts for QBE's stack adjustment and alignment.
         let limit: ulng = 2147483631 / size
         if !count.is_temp {
@@ -44,7 +46,7 @@ mod Ir {
                 emit_halt(state)
                 ret constant(0)
             }
-            ret emit_temp(state, Inst['k', ty, constant(count.constant * size), constant(0), 0, 0])
+            ret emit_temp(state, Inst['k', ty, constant(count.constant * size), constant(0), align, 0])
         }
 
         let ok: Value = binary(state, Ops.le(), 'L', count, constant(limit))
@@ -58,7 +60,7 @@ mod Ir {
         branch(state, empty, join, alloc)
         start_block(state, alloc)
         let bytes: Value = if size == 1 { count } else { binary(state, '*', 'L', count, constant(size)) }
-        store(state, slot, emit_temp(state, Inst['k', ty, bytes, constant(0), 0, 0]))
+        store(state, slot, emit_temp(state, Inst['k', ty, bytes, constant(0), align, 0]))
         jump(state, join)
         start_block(state, join)
         load(state, slot)

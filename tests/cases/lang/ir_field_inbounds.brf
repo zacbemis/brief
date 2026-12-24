@@ -1,0 +1,13 @@
+// compile-flag: --emit-llvm
+// expect-ir-contains: getelementptr inbounds i8, ptr %t0, i64 40
+// expect-ir-contains: getelementptr i8, ptr
+
+type Wide [a: lng, b: lng, c: lng, d: lng, e: lng, f: int]
+
+fn main(): int {
+    let w: Wide = Wide[1, 2, 3, 4, 5, 42]
+    let v: int = w.f
+    ref next: Wide = w.adr + 1
+    if next.adr == w.adr { ret 1 }
+    v
+}

@@ -1,0 +1,15 @@
+// compile-flag: --emit-llvm
+// expect-ir-contains: call ptr @llvm.stacksave.p0()
+// expect-ir-contains: call void @llvm.stackrestore.p0(ptr
+
+use std.Arr
+
+fn main(): int {
+    let total: ulng = 0
+    for i: ulng in 0..4 {
+        let view: Arr(byt) = Arr(byt).from(@stack(byt, 64), 64)
+        view.(0) = @convert(byt, i & 255)
+        total += @convert(ulng, view.(0))
+    }
+    @convert(int, total)
+}

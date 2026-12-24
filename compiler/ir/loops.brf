@@ -1,4 +1,5 @@
 mod Ir {
+    type LoopHeader [head: ulng, stack_slot: ulng, start_inst: ulng]
     type LoopFrame [
         entered: bln
         mode: chr
@@ -7,26 +8,49 @@ mod Ir {
         exit_label: ulng
         slot: ulng
         bound: ulng
+        stack_slot: ulng
+        start_inst: ulng
         broke: bln
         continued: bln
     ]
 
-    fn begin_loop_header(ref state: Lowerer, mode: chr) {
+    fn emit_stack_save(ref state: Lowerer, slot: ulng) {
+        let saved: Value = emit_temp(state, Inst['y', Types.address('y'), constant(0), constant(0), 0, 0])
+        store(state, slot, saved)
+    }
+
+    fn emit_stack_restore(ref state: Lowerer, slot: ulng) {
+        let saved: Value = load(state, slot)
+        state.instructions.add(Inst['z', 'u', saved, constant(0), 0, 0])
+    }
+
+    fn begin_loop_header(ref state: Lowerer, mode: chr, has_stack: bln) {
         let head: ulng = 0
+        let stack_slot: ulng = @max(ulng)
+        let start_inst: ulng = @max(ulng)
+        if has_stack && state.open {
+            stack_slot = state.locals.len()
+            state.locals.add(Types.address('y'))
+        }
         if mode == 'c' && state.open {
             head = new_label(state)
             jump(state, head)
             start_block(state, head)
+            if stack_slot != @max(ulng) {
+                start_inst = state.instructions.len()
+                emit_stack_save(state, stack_slot)
+            }
         }
         // A header may itself contain a loop or jump to an enclosing loop. Only
         // the body adds an active break/continue target.
-        state.loop_headers.add(head)
+        state.loop_headers.add(LoopHeader[head, stack_slot, start_inst])
     }
 
     fn begin_loop_body(ref state: Lowerer, node: Sema.Node) {
-        let head: ulng = state.loop_headers.take()
+        let header: LoopHeader = state.loop_headers.take()
+        let head: ulng = header.head
         if !state.open {
-            state.loops.add(LoopFrame[false, node.op, 0, 0, 0, 0, 0, false, false])
+            state.loops.add(LoopFrame[false, node.op, 0, 0, 0, 0, 0, @max(ulng), @max(ulng), false, false])
             ret
         }
         let body: ulng = new_label(state)
@@ -49,19 +73,31 @@ mod Ir {
             let cmp: chr = if node.op == 'R' { Ops.le() } else { '<' }
             branch(state, binary(state, cmp, node.ty, start, end), body, exit_label)
         }
-        state.loops.add(LoopFrame[true, node.op, body, next, exit_label, node.value, bound, false, false])
         start_block(state, body)
+        let start_inst: ulng = header.start_inst
+        if header.stack_slot != @max(ulng) && node.op != 'c' {
+            start_inst = state.instructions.len()
+            emit_stack_save(state, header.stack_slot)
+        }
+        state.loops.add(LoopFrame[true, node.op, body, next, exit_label, node.value, bound,
+            header.stack_slot, start_inst, false, false])
     }
 
     fn end_loop(ref state: Lowerer) {
         let frame: LoopFrame = state.loops.take()
         if !frame.entered { ret }
         let falls_through: bln = state.open
-        if falls_through { jump(state, frame.next) }
+        if falls_through {
+            if frame.stack_slot != @max(ulng) { emit_stack_restore(state, frame.stack_slot) }
+            jump(state, frame.next)
+        }
         if (frame.mode == 'r' || frame.mode == 'R') && (falls_through || frame.continued) {
             emit_range_step(state, frame)
         }
         if frame.mode != 'i' || frame.broke { start_block(state, frame.exit_label) }
+        if frame.stack_slot != @max(ulng) && frame.start_inst != @max(ulng) {
+            state.stack_loops.add(StackLoop[frame.start_inst, state.instructions.len(), frame.stack_slot])
+        }
     }
 
     fn emit_range_step(ref state: Lowerer, frame: LoopFrame) {
@@ -87,6 +123,7 @@ mod Ir {
             jump(state, frame.exit_label)
         } else {
             state.loops.last().continued = true
+            if frame.stack_slot != @max(ulng) { emit_stack_restore(state, frame.stack_slot) }
             jump(state, frame.next)
         }
     }

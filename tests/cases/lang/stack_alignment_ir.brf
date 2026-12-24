@@ -1,0 +1,24 @@
+// compile-flag: --emit-llvm
+// expect-ir-contains: alloca i8, i64 17, align 1
+// expect-ir-contains: alloca i8, i64 68, align 4
+// expect-ir-contains: alloca i8, i64 136, align 8
+// expect-ir-contains: declare ptr @llvm.stacksave.p0() nounwind
+// expect-ir-contains: declare void @llvm.stackrestore.p0(ptr) nounwind
+// expect-ir-contains: call ptr @llvm.stacksave.p0()
+// expect-ir-contains: call void @llvm.stackrestore.p0(ptr
+
+fn main(): int {
+    ref a: byt = @stack(byt, 17)
+    ref b: int = @stack(int, 17)
+    ref c: lng = @stack(lng, 17)
+    a = 1
+    b = 2
+    c = 3
+    let total: lng = 0
+    for i: int in 0..4 {
+        ref d: int = @stack(int, 5)
+        d = i
+        total += @convert(lng, d)
+    }
+    @convert(int, total + @convert(lng, a) + @convert(lng, b) + c)
+}

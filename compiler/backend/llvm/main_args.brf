@@ -7,6 +7,8 @@ mod Backend {
             let str_align: ulng = types.align(spec.str_ty)
             let arr_size: ulng = types.size(spec.arr_ty)
             let arr_align: ulng = types.align(spec.arr_ty)
+            let str_register: bln = is_register_record(types, spec.str_ty)
+            let arr_register: bln = is_register_record(types, spec.arr_ty)
 
             if !write(out, "define i32 @main(i32 %argc, ptr %argv)") { ret false }
             if !write_function_attributes(out, small) { ret false }
@@ -59,15 +61,26 @@ mod Backend {
                 && write(out, "    %cstr_nz = icmp ne ptr %cstr, null\n")
                 && write(out, "    br i1 %cstr_nz, label %measure, label %empty_arg\n")) { ret false }
             if !(write(out, "measure:\n")
-                && write(out, "    %slen = call i64 @strlen(ptr %cstr)\n")
-                && write(out, "    call void ")) { ret false }
-            if !emit_symbol_ref(out, program, spec.str_from) { ret false }
-            if !write(out, "(ptr noalias sret([") { ret false }
-            if !emit_number(out, str_size) { ret false }
-            if !write(out, " x i8]) align ") { ret false }
-            if !emit_number(out, str_align) { ret false }
-            if !(write(out, " %str_slot, ptr %cstr, i64 %slen)\n")
-                && write(out, "    %buf_cur1 = load ptr, ptr %buf_slot\n")
+                && write(out, "    %slen = call i64 @strlen(ptr %cstr)\n")) { ret false }
+            if str_register {
+                if !write(out, "    %str_ret1 = call ") { ret false }
+                if !write_register_record_type(out, types, spec.str_ty) { ret false }
+                if !write(out, " ") { ret false }
+                if !emit_symbol_ref(out, program, spec.str_from) { ret false }
+                if !write(out, "(ptr %cstr, i64 %slen)\n    store ") { ret false }
+                if !write_register_record_type(out, types, spec.str_ty) { ret false }
+                if !(write(out, " %str_ret1, ptr %str_slot, align ") && emit_number(out, str_align)
+                    && write(out, "\n")) { ret false }
+            } else {
+                if !write(out, "    call void ") { ret false }
+                if !emit_symbol_ref(out, program, spec.str_from) { ret false }
+                if !write(out, "(ptr noalias sret([") { ret false }
+                if !emit_number(out, str_size) { ret false }
+                if !write(out, " x i8]) align ") { ret false }
+                if !emit_number(out, str_align) { ret false }
+                if !write(out, " %str_slot, ptr %cstr, i64 %slen)\n") { ret false }
+            }
+            if !(write(out, "    %buf_cur1 = load ptr, ptr %buf_slot\n")
                 && write(out, "    %dst_off1 = mul i64 %i, ")) { ret false }
             if !emit_number(out, str_size) { ret false }
             if !write(out, "\n    %dst1 = getelementptr inbounds i8, ptr %buf_cur1, i64 %dst_off1\n") { ret false }
@@ -75,15 +88,26 @@ mod Backend {
             if !emit_number(out, str_size) { ret false }
             if !write(out, ", i1 false)\n") { ret false }
             if !(write(out, "    br label %loop_next\n")
-                && write(out, "empty_arg:\n")
-                && write(out, "    call void ")) { ret false }
-            if !emit_symbol_ref(out, program, spec.str_from) { ret false }
-            if !write(out, "(ptr noalias sret([") { ret false }
-            if !emit_number(out, str_size) { ret false }
-            if !write(out, " x i8]) align ") { ret false }
-            if !emit_number(out, str_align) { ret false }
-            if !(write(out, " %str_slot, ptr null, i64 0)\n")
-                && write(out, "    %buf_cur2 = load ptr, ptr %buf_slot\n")
+                && write(out, "empty_arg:\n")) { ret false }
+            if str_register {
+                if !write(out, "    %str_ret2 = call ") { ret false }
+                if !write_register_record_type(out, types, spec.str_ty) { ret false }
+                if !write(out, " ") { ret false }
+                if !emit_symbol_ref(out, program, spec.str_from) { ret false }
+                if !write(out, "(ptr null, i64 0)\n    store ") { ret false }
+                if !write_register_record_type(out, types, spec.str_ty) { ret false }
+                if !(write(out, " %str_ret2, ptr %str_slot, align ") && emit_number(out, str_align)
+                    && write(out, "\n")) { ret false }
+            } else {
+                if !write(out, "    call void ") { ret false }
+                if !emit_symbol_ref(out, program, spec.str_from) { ret false }
+                if !write(out, "(ptr noalias sret([") { ret false }
+                if !emit_number(out, str_size) { ret false }
+                if !write(out, " x i8]) align ") { ret false }
+                if !emit_number(out, str_align) { ret false }
+                if !write(out, " %str_slot, ptr null, i64 0)\n") { ret false }
+            }
+            if !(write(out, "    %buf_cur2 = load ptr, ptr %buf_slot\n")
                 && write(out, "    %dst_off2 = mul i64 %i, ")) { ret false }
             if !emit_number(out, str_size) { ret false }
             if !write(out, "\n    %dst2 = getelementptr inbounds i8, ptr %buf_cur2, i64 %dst_off2\n") { ret false }
@@ -97,17 +121,39 @@ mod Backend {
                 && write(out, "    br label %loop_cond\n")
                 && write(out, "call_main:\n")
                 && write(out, "    %final_buf = load ptr, ptr %buf_slot\n")
-                && write(out, "    %final_len = load i64, ptr %len_slot\n")
-                && write(out, "    call void ")) { ret false }
-            if !emit_symbol_ref(out, program, spec.arr_from) { ret false }
-            if !write(out, "(ptr noalias sret([") { ret false }
-            if !emit_number(out, arr_size) { ret false }
-            if !write(out, " x i8]) align ") { ret false }
-            if !emit_number(out, arr_align) { ret false }
-            if !write(out, " %args_slot, ptr %final_buf, i64 %final_len)\n") { ret false }
-            if !write(out, "    %rc = call i32 ") { ret false }
-            if !emit_symbol_ref(out, program, program.main) { ret false }
-            if !write(out, "(ptr readonly %args_slot)\n") { ret false }
+                && write(out, "    %final_len = load i64, ptr %len_slot\n")) { ret false }
+            if arr_register {
+                if !write(out, "    %args_ret = call ") { ret false }
+                if !write_register_record_type(out, types, spec.arr_ty) { ret false }
+                if !write(out, " ") { ret false }
+                if !emit_symbol_ref(out, program, spec.arr_from) { ret false }
+                if !write(out, "(ptr %final_buf, i64 %final_len)\n    store ") { ret false }
+                if !write_register_record_type(out, types, spec.arr_ty) { ret false }
+                if !(write(out, " %args_ret, ptr %args_slot, align ") && emit_number(out, arr_align)
+                    && write(out, "\n")) { ret false }
+            } else {
+                if !write(out, "    call void ") { ret false }
+                if !emit_symbol_ref(out, program, spec.arr_from) { ret false }
+                if !write(out, "(ptr noalias sret([") { ret false }
+                if !emit_number(out, arr_size) { ret false }
+                if !write(out, " x i8]) align ") { ret false }
+                if !emit_number(out, arr_align) { ret false }
+                if !write(out, " %args_slot, ptr %final_buf, i64 %final_len)\n") { ret false }
+            }
+            if arr_register {
+                if !write(out, "    %args_val = load ") { ret false }
+                if !write_register_record_type(out, types, spec.arr_ty) { ret false }
+                if !(write(out, ", ptr %args_slot, align ") && emit_number(out, arr_align)
+                    && write(out, "\n    %rc = call i32 ")) { ret false }
+                if !emit_symbol_ref(out, program, program.main) { ret false }
+                if !write(out, "(") { ret false }
+                if !write_register_record_type(out, types, spec.arr_ty) { ret false }
+                if !write(out, " %args_val)\n") { ret false }
+            } else {
+                if !write(out, "    %rc = call i32 ") { ret false }
+                if !emit_symbol_ref(out, program, program.main) { ret false }
+                if !write(out, "(ptr readonly %args_slot)\n") { ret false }
+            }
             if !(write(out, "    %free_nz = icmp ne ptr %final_buf, null\n")
                 && write(out, "    br i1 %free_nz, label %do_free, label %done\n")
                 && write(out, "do_free:\n")

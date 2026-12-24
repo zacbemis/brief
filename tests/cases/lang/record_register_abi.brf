@@ -1,0 +1,217 @@
+// opt-modes
+
+use std.Arr
+use std.Str
+use std.Vec
+use std.memory
+
+type One [a: byt]
+type Two [a: sht]
+type Four [a: int]
+type Eight [a: lng]
+type Twelve [a: int, b: int, c: int]
+type Sixteen [a: lng, b: lng]
+type Three [a: byt, b: byt, c: byt]
+type Five [a: byt, b: byt, c: byt, d: byt, e: byt]
+type Big [a: lng, b: lng, c: lng]
+type Large [head: byt, inner: Twelve, tail: lng]
+type P [a: int, b: int, c: int]
+
+fn bump_one(v: One): One {
+    v.a += 1
+    v
+}
+
+fn bump_two(v: Two): Two {
+    v.a += 1
+    v
+}
+
+fn bump_four(v: Four): Four {
+    v.a += 1
+    v
+}
+
+fn bump_eight(v: Eight): Eight {
+    v.a += 1
+    v
+}
+
+fn bump_twelve(v: Twelve): Twelve {
+    v.a += 1
+    v.b += 2
+    v.c += 3
+    v
+}
+
+fn bump_sixteen(v: Sixteen): Sixteen {
+    v.a += 1
+    v.b += 2
+    v
+}
+
+fn bump_three(v: Three): Three {
+    v.a += 1
+    v.c += 3
+    v
+}
+
+fn bump_five(v: Five): Five {
+    v.a += 1
+    v.e += 5
+    v
+}
+
+fn bump_big(v: Big): Big {
+    v.a += 1
+    v.c += 3
+    v
+}
+
+fn alias_small(ref a: Four, b: Four): int {
+    a.a += 10
+    b.a
+}
+
+fn alias_big(ref a: Big, b: Big): lng {
+    a.c += 10
+    b.c
+}
+
+fn read_inner(v: Large): Twelve {
+    v.inner
+}
+
+fn mix_large(v: Large): Large {
+    v.head += 2
+    v.inner.a += 1
+    v.inner.c += 3
+    v
+}
+
+fn bump_inner(v: Twelve): Twelve {
+    v.b += 7
+    v
+}
+
+fn roundtrip_str(s: Str): Str { s }
+fn roundtrip_arr(a: Arr(int)): Arr(int) { a }
+
+fn bump_p(v: P): P {
+    v.a += 10
+    v.b += 20
+    v.c += 30
+    v
+}
+
+fn make_p(x: int): P { P[x, x + 1, x + 2] }
+
+fn sum_p(v: P): int { v.a + v.b + v.c }
+
+fn main(): int {
+    if @size(One) != 1 || @size(Two) != 2 || @size(Four) != 4 || @size(Eight) != 8
+        || @size(Twelve) != 12 || @size(Sixteen) != 16 { ret 1 }
+    if @size(Three) != 3 || @size(Five) != 5 || @size(Big) != 24 || @size(Large) != 24 { ret 2 }
+    if @size(P) != 12 { ret 22 }
+
+    let one: One = One[10]
+    let rone: One = bump_one(one)
+    if one.a != 10 || rone.a != 11 { ret 3 }
+
+    let two: Two = Two[300]
+    let rtwo: Two = bump_two(two)
+    if two.a != 300 || rtwo.a != 301 { ret 4 }
+
+    let four: Four = Four[1000]
+    let rfour: Four = bump_four(four)
+    if four.a != 1000 || rfour.a != 1001 { ret 5 }
+
+    let eight: Eight = Eight[10000000000]
+    let reight: Eight = bump_eight(eight)
+    if eight.a != 10000000000 || reight.a != 10000000001 { ret 6 }
+
+    let twelve: Twelve = Twelve[1, 2, 3]
+    let rtwelve: Twelve = bump_twelve(twelve)
+    if twelve.a != 1 || twelve.b != 2 || twelve.c != 3 { ret 7 }
+    if rtwelve.a != 2 || rtwelve.b != 4 || rtwelve.c != 6 { ret 8 }
+
+    let sixteen: Sixteen = Sixteen[5, 6]
+    let rsixteen: Sixteen = bump_sixteen(sixteen)
+    if sixteen.a != 5 || sixteen.b != 6 || rsixteen.a != 6 || rsixteen.b != 8 { ret 9 }
+
+    let three: Three = Three[7, 8, 9]
+    let rthree: Three = bump_three(three)
+    if three.a != 7 || three.c != 9 || rthree.a != 8 || rthree.c != 12 { ret 10 }
+
+    let five: Five = Five[1, 2, 3, 4, 5]
+    let rfive: Five = bump_five(five)
+    if five.a != 1 || five.e != 5 || rfive.a != 2 || rfive.e != 10 { ret 11 }
+
+    let big: Big = Big[1, 2, 3]
+    let rbig: Big = bump_big(big)
+    if big.a != 1 || big.c != 3 || rbig.a != 2 || rbig.c != 6 { ret 12 }
+
+    let s: Four = Four[5]
+    let seen: int = alias_small(s, s)
+    if seen != 5 || s.a != 15 { ret 13 }
+
+    let g: Big = Big[1, 2, 3]
+    let seen_big: lng = alias_big(g, g)
+    if seen_big != 3 || g.c != 13 { ret 14 }
+
+    let large: Large = Large[1, Twelve[10, 20, 30], 99]
+    let inner: Twelve = read_inner(large)
+    if inner.a != 10 || inner.b != 20 || inner.c != 30 { ret 15 }
+
+    let mixed: Large = mix_large(large)
+    if large.head != 1 || large.inner.a != 10 || large.inner.c != 30 { ret 16 }
+    if mixed.head != 3 || mixed.inner.a != 11 || mixed.inner.c != 33 || mixed.tail != 99 { ret 17 }
+
+    let copied_inner: Twelve = bump_inner(mixed.inner)
+    if mixed.inner.b != 20 || copied_inner.b != 27 || copied_inner.c != 33 { ret 18 }
+    mixed.inner = copied_inner
+    if mixed.inner.b != 27 || large.inner.b != 20 { ret 19 }
+
+    let text: Str = "hello"
+    let same_text: Str = roundtrip_str(text)
+    if same_text.len() != 5 || same_text != "hello" { ret 20 }
+    let values: Arr(int) = [1, 2, 3]
+    let same_values: Arr(int) = roundtrip_arr(values)
+    if same_values.len() != 3 || same_values.(2) != 3 { ret 21 }
+
+    ref raw: byt = memory.alloc(12)
+    if raw.adr == null { ret 23 }
+    ref heap_p: P = @cast(P, raw.adr)
+    heap_p.a = 1
+    heap_p.b = 2
+    heap_p.c = 3
+    let heap_bumped: P = bump_p(heap_p)
+    if heap_p.a != 1 || heap_p.b != 2 || heap_p.c != 3 { ret 24 }
+    if heap_bumped.a != 11 || heap_bumped.b != 22 || heap_bumped.c != 33 { ret 25 }
+    heap_p = heap_bumped
+    if heap_p.a != 11 || heap_p.b != 22 || heap_p.c != 33 { ret 26 }
+    let made: P = make_p(5)
+    heap_p = made
+    if sum_p(heap_p) != 18 { ret 27 }
+    memory.free(raw)
+
+    ref raw_arr: byt = memory.alloc_array(2, 12)
+    if raw_arr.adr == null { ret 28 }
+    let arr_p: Arr(P) = Arr(P).from(@cast(P, raw_arr.adr), 2)
+    arr_p.(0) = P[11, 12, 13]
+    arr_p.(1) = P[21, 22, 23]
+    if arr_p.(0).a != 11 || arr_p.(0).c != 13 || arr_p.(1).a != 21 || arr_p.(1).c != 23 { ret 29 }
+    if sum_p(arr_p.(0)) != 36 || sum_p(arr_p.(1)) != 66 { ret 30 }
+    memory.free(raw_arr)
+
+    let vec_p: Vec(P) = Vec(P).new()
+    vec_p.add(P[1, 2, 3])
+    vec_p.add(P[4, 5, 6])
+    vec_p.add(P[7, 8, 9])
+    if vec_p.len() != 3 { ret 31 }
+    vec_p.(0) = P[10, 11, 12]
+    if vec_p.(0).a != 10 || vec_p.(1).b != 5 || vec_p.(2).c != 9 { ret 32 }
+    if sum_p(vec_p.(0)) != 33 || sum_p(vec_p.(2)) != 24 { ret 33 }
+    vec_p.free()
+    0
+}

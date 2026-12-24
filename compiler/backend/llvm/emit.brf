@@ -57,6 +57,18 @@ mod Backend {
             true
         }
 
+        fn uses_stack_marks(program: Ir.Program, reachable: Vec(bln)): bln {
+            for i: ulng in 0..program.functions.len() {
+                if !reachable.(i) { cont }
+                let function: Ir.Function = program.functions.(i)
+                for j: ulng in 0..function.instructions.len() {
+                    let op: chr = function.instructions.(j).op
+                    if op == 'y' || op == 'z' { ret true }
+                }
+            }
+            false
+        }
+
         fn emit_program(ref out: Writer, program: Ir.Program, reachable: Vec(bln), used: Vec(bln), small: bln,
             mutates: Vec(bln)): bln {
             let any_strings: bln = false
@@ -67,8 +79,12 @@ mod Backend {
             }
             if any_strings && !write(out, "\n") { ret false }
 
-            if !(write(out, "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1) nounwind\n")
-                && write(out, "declare void @llvm.trap() nounwind\n")) { ret false }
+            if !write(out, "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1) nounwind\n") { ret false }
+            if uses_stack_marks(program, reachable) {
+                if !(write(out, "declare ptr @llvm.stacksave.p0() nounwind\n")
+                    && write(out, "declare void @llvm.stackrestore.p0(ptr) nounwind\n")) { ret false }
+            }
+            if !write(out, "declare void @llvm.trap() nounwind\n") { ret false }
 
             let seen: Vec(Str) = Vec(Str).new()
             if program.main_args.str_ty != '\0' {
@@ -365,6 +381,9 @@ mod Backend {
             if inst.op == 'd' { ret emit_load(out, program, inst, index, true, state) }
             if inst.op == 'a' { ret emit_local_address(out, function, inst, index, state) }
             if inst.op == 'k' { ret emit_stack_alloc(out, program, inst, index, state) }
+            if inst.op == 'g' { ret emit_field_offset(out, inst, index, state) }
+            if inst.op == 'y' { ret emit_stack_save(out, index, state) }
+            if inst.op == 'z' { ret emit_stack_restore(out, inst, state) }
             if inst.op == 'e' { ret emit_extension(out, inst, index, state) }
             if inst.op == 'v' { ret emit_conversion(out, inst, index, state) }
             if inst.op == 'N' { ret emit_neg(out, inst, index, state) }
@@ -400,6 +419,16 @@ mod Backend {
             if Types.is_record(ty) {
                 let src: ulng = prepare_operand(out, inst.left, 'p', state)
                 let align: ulng = types.align(ty)
+                if is_register_record(types, ty) {
+                    let loaded: ulng = next_scratch(state)
+                    if !(write(out, "    %x") && emit_number(out, loaded) && write(out, " = load ")
+                        && write_register_record_type(out, types, ty) && write(out, ", ptr ")
+                        && emit_prepared(out, inst.left, 'p', src) && write(out, ", align ")
+                        && emit_number(out, align) && write(out, "\n    ret ")
+                        && write_register_record_type(out, types, ty) && write(out, " %x")
+                        && emit_number(out, loaded) && write(out, "\n")) { ret false }
+                    ret true
+                }
                 if !(write(out, "    call void @llvm.memcpy.p0.p0.i64(ptr align ") && emit_number(out, align)
                     && write(out, " %ret_slot, ptr align ") && emit_number(out, align) && write(out, " ")
                     && emit_prepared(out, inst.left, 'p', src) && write(out, ", i64 ") && emit_number(out, size)
@@ -520,9 +549,31 @@ mod Backend {
             let size_scratch: ulng = prepare_operand(out, inst.left, 'l', state)
             if !(write(out, "    %t") && emit_number(out, index) && write(out, " = alloca i8, i64 ")) { ret false }
             if !emit_prepared(out, inst.left, 'l', size_scratch) { ret false }
-            if !write(out, ", align 8\n") { ret false }
+            if !(write(out, ", align ") && emit_number(out, inst.target) && write(out, "\n")) { ret false }
             state.kinds.(index) = 'p'
             true
+        }
+
+        fn emit_field_offset(ref out: Writer, inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
+            let base_scratch: ulng = prepare_operand(out, inst.left, 'p', state)
+            if !(write(out, "    %t") && emit_number(out, index) && write(out, " = getelementptr inbounds i8, ptr ")) { ret false }
+            if !emit_prepared(out, inst.left, 'p', base_scratch) { ret false }
+            if !(write(out, ", i64 ") && emit_number(out, inst.right.constant) && write(out, "\n")) { ret false }
+            state.kinds.(index) = 'p'
+            true
+        }
+
+        fn emit_stack_save(ref out: Writer, index: ulng, ref state: EmitState): bln {
+            if !(write(out, "    %t") && emit_number(out, index) && write(out, " = call ptr @llvm.stacksave.p0()\n")) { ret false }
+            state.kinds.(index) = 'p'
+            true
+        }
+
+        fn emit_stack_restore(ref out: Writer, inst: Ir.Inst, ref state: EmitState): bln {
+            let scratch: ulng = prepare_operand(out, inst.left, 'p', state)
+            if !write(out, "    call void @llvm.stackrestore.p0(ptr ") { ret false }
+            if !emit_prepared(out, inst.left, 'p', scratch) { ret false }
+            write(out, ")\n")
         }
 
         fn emit_extension(ref out: Writer, inst: Ir.Inst, index: ulng, ref state: EmitState): bln {
