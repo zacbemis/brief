@@ -59,15 +59,7 @@ mod Sema {
                 let span: Diag.Span = state.syntax.nodes.(operand).span
                 let path: Lookup = resolve_path_prefix(state.declarations, state.context, span, true)
                 if !path.error.message.is_empty() { state.error = path.error }
-                else if path.item.kind == 'c' {
-                    let error: Diag.Error = ensure_const_type(state.declarations, path.item.id)
-                    if !error.message.is_empty() { state.error = error }
-                    else {
-                        frame.path = operand
-                        frame.ty = state.declarations.consts.(path.item.id).ty
-                    }
-                }
-                else if path.item.kind != 'f' {
+                else if path.item.kind != 'f' && path.item.kind != 'c' {
                     frame.path = operand
                     frame.ty = check_type_name(state, Ast.TypeName[span, false, false])
                 }

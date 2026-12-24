@@ -1,0 +1,6 @@
+// expect-error: cannot dereference null reference field in constant
+
+type R [ref p: int]
+const X: R = R[null]
+const Y: int = X.p
+fn main(): int { Y }

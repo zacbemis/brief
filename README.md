@@ -88,10 +88,12 @@ evaluated at compile time with cycle detection. Supported operations include
 literals, arithmetic, bitwise and comparison operators, short-circuit `&&`/`||`,
 `if`, record construction and field access, `@size`, `@align`, `@min`, `@max`,
 `@convert`, and `@hash`; other constants may be referenced before their
-declaration. Constants are read-only: assigning to one, taking `.adr` or a
-reference, or modifying one of its fields is rejected. Scalar constants fold
-into immediates, while record and `std.Str` constants are emitted as private
-read-only globals in `.rodata` and unused constants are omitted.
+declaration. All branches of `if`, `&&`, and `||` in a constant initializer
+must be valid constant expressions, even if untaken. Constants are read-only:
+assigning to one, taking `.adr` or a reference, or modifying one of its fields
+is rejected. Scalar constants fold into immediates, while record and `std.Str`
+constants are emitted as private read-only globals in `.rodata` and unused
+constants are omitted.
 
 ```text
 mod Box(T: Any) {

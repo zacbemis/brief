@@ -802,6 +802,40 @@ mod CliTests {
                 && !contains(plain.out, "!dbg")
             record(s, ok || failure(pool, llvm_name, "DWARF metadata only with -g", with_dbg))
         }
+        let verify_name: Str = "cli/debug/opt-verify"
+        if contains(verify_name, s.filter)
+            && Process.run(["/bin/sh", "-c", "command -v opt >/dev/null 2>&1"]) == 0 {
+            let sources: Vec(Str) = Vec(Str).new()
+            let list: Str = ""
+            if !read_file(pool, "compiler/sources.txt", list) {
+                record(s, failure(pool, verify_name, "compiler/sources.txt", failed("cannot read source list")))
+            } else {
+                let pos: ulng = 0
+                for pos < list.len() {
+                    let rel: Str = line(list, pos)
+                    if !rel.is_empty() { sources.add(join(pool, ["compiler/", rel])) }
+                }
+                let ll_path: Str = join(pool, [s.dir, "/self-g.ll"])
+                let cmd: Vec(Str) = [s.compiler]
+                cmd.add_all(sources)
+                cmd.add("--emit-llvm")
+                cmd.add("-g")
+                cmd.add("-o")
+                cmd.add(ll_path)
+                let built: Result = Child.execute(pool, s, cmd.values(), "", false)
+                cmd.free()
+                if built.code != 0 {
+                    record(s, failure(pool, verify_name, "successful -g self build", built))
+                } else {
+                    let verified: Result = Child.execute(pool, s,
+                        ["opt", "-passes=verify", "-disable-output", ll_path], "", false)
+                    C.unlink(ll_path.data)
+                    record(s, (verified.code == 0 && verified.err.is_empty())
+                        || failure(pool, verify_name, "opt verify pass", verified))
+                }
+            }
+            sources.free()
+        }
         let modes: Vec(Str) = ["", "--release", "--small"]
         for i: ulng in 0..modes.len() {
             let mode: Str = modes.(i)

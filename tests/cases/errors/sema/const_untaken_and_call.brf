@@ -1,0 +1,5 @@
+// expect-error: expression is not a compile-time constant
+
+fn helper(): bln { false }
+const X: bln = false && helper()
+fn main(): int { if X { 1 } else { 0 } }

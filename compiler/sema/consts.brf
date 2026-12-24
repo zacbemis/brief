@@ -72,6 +72,13 @@ mod Sema {
         first.ty == Types.reference('y') && first.offset == 0 && second.ty == 'L' && second.offset == 8
     }
 
+    fn const_str_error(declarations: Catalog, offset: ulng): Diag.Error {
+        if declarations.std_file_start == @max(ulng) {
+            ret Diag.error(offset, "string literal in constant requires standard library `std.Str` (unavailable with `--no-std`)")
+        }
+        Diag.error(offset, "string literal in constant requires `std.Str`")
+    }
+
     fn append_const_data(ref declarations: Catalog, ty: chr, bytes: Vec(byt), relocs: Vec(ConstReloc)): ulng {
         let id: ulng = declarations.const_data.len()
         declarations.const_data.add(ConstData[ty, bytes, relocs])
@@ -124,6 +131,9 @@ mod Sema {
         let entry: ConstEntry = declarations.consts.(id)
         if entry.checked { ret entry.checked_error }
         let error: Diag.Error = check_const_initializer(declarations, id)
+        if error.message.is_empty() {
+            error = validate_const_initializer(declarations, id)
+        }
         declarations.consts.(id).checked = true
         declarations.consts.(id).checked_error = error
         error
@@ -737,7 +747,7 @@ mod Sema {
             let kind: chr = nodes.(i).kind
             if kind == Kind.end_block() {
                 depth += 1
-            } else if kind == Kind.enter_block() {
+            } else if kind == Kind.enter_block() || kind == Kind.loop_body() {
                 depth -= 1
                 if depth == 0 {
                     start = i
@@ -769,19 +779,73 @@ mod Sema {
             push_block_children(nodes, id, work)
         }
         let error: Diag.Error = Diag.none()
-        for k: ulng in 0..span_len {
+        let skip_before: ulng = start + 1
+        let k: ulng = 0
+        for k < span_len {
+            let id: ulng = start + 1 + k
+            if id < skip_before {
+                k += 1
+                cont
+            }
+            if nodes.(id).kind == Kind.unevaluated() {
+                if nodes.(id).left != Ast.absent() && nodes.(id).left > id { skip_before = nodes.(id).left }
+                k += 1
+                cont
+            }
             if !seen.(k) {
-                let id: ulng = start + 1 + k
                 let kind: chr = nodes.(id).kind
-                if kind != Kind.unevaluated() && kind != Kind.logical_rhs() && kind != Kind.enter_block() {
+                if kind != Kind.logical_rhs() && kind != Kind.enter_block() {
                     error = Diag.error(nodes.(id).span.start, "expression is not a compile-time constant")
                     break
                 }
             }
+            k += 1
         }
         seen.free()
         work.free()
         error
+    }
+
+    fn validate_const_initializer(ref declarations: Catalog, id: ulng): Diag.Error {
+        let entry: ConstEntry = declarations.consts.(id)
+        let nodes: Vec(Ast.Node) = entry.syntax.nodes
+        let typed: Vec(Node) = entry.typed
+        let i: ulng = 0
+        for i < nodes.len() {
+            let ast: Ast.Node = nodes.(i)
+            if ast.kind == Kind.unevaluated() {
+                i = ast.left
+                cont
+            }
+            if ast.kind == Kind.end_block() {
+                let error: Diag.Error = validate_const_block(declarations, entry, i)
+                if !error.message.is_empty() { ret error }
+            }
+            if ast.kind == Kind.builtin() && ast.op == 'p' {
+                ret Diag.error(ast.span.start, "expression is not a compile-time constant")
+            }
+            let node: Node = typed.(i)
+            let kind: chr = node.kind
+            if kind == 'j' {
+                if !is_std_str(declarations, node.ty) {
+                    ret const_str_error(declarations, ast.span.start)
+                }
+            } else if kind == 'Q' {
+                if !is_std_str(declarations, typed.(node.left).ty) {
+                    ret Diag.error(ast.span.start, "expression is not a compile-time constant")
+                }
+            } else {
+                let allowed: bln = kind == '\0' || kind == 'i' || kind == 'c' || kind == 'a'
+                    || kind == 'u' || kind == 'b' || kind == '&' || kind == 'I' || kind == 'T'
+                    || kind == 'E' || kind == '?' || kind == 'X' || kind == 'P' || kind == 'g'
+                    || kind == 'v' || kind == 'm' || kind == 'M' || kind == 'U'
+                if !allowed {
+                    ret Diag.error(ast.span.start, "expression is not a compile-time constant")
+                }
+            }
+            i += 1
+        }
+        Diag.none()
     }
 
     // ---- iterative evaluator ----
@@ -845,6 +909,10 @@ mod Sema {
                         ret ConstVal['\0', 0, Ast.absent()]
                     }
                 }
+            }
+            if !Types.is_pointer(node.ty) {
+                fail_task(task, offset, "cannot dereference null reference field in constant")
+                ret ConstVal['\0', 0, Ast.absent()]
             }
             ret const_value(field_ty, 0)
         }
@@ -940,13 +1008,6 @@ mod Sema {
             let frame: EvalFrame = task.frames.last()
             let node_id: ulng = frame.node
             let ast: Ast.Node = nodes.(node_id)
-            if frame.stage == 0 && ast.kind == Kind.end_block() {
-                let block_error: Diag.Error = validate_const_block(declarations, entry, node_id)
-                if !block_error.message.is_empty() {
-                    task.error = block_error
-                    ret 'e'
-                }
-            }
             let node: Node = typed.(node_id)
             let kind: chr = node.kind
             if kind == 'i' {
@@ -966,7 +1027,7 @@ mod Sema {
             }
             if kind == 'j' {
                 if !is_std_str(declarations, node.ty) {
-                    fail_task(task, ast.span.start, "string literal in constant requires `std.Str`")
+                    task.error = const_str_error(declarations, ast.span.start)
                     ret 'e'
                 }
                 let length: ulng = node.left

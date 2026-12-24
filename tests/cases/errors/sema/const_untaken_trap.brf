@@ -1,0 +1,4 @@
+// expect-error: expression is not a compile-time constant
+
+const X: int = if true { 1 } else { @trap() }
+fn main(): int { X - 1 }
