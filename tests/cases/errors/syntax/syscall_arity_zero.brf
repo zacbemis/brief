@@ -1,0 +1,6 @@
+// expect-error: expects 1 to 7 arguments
+
+fn main(): int {
+    @syscall()
+    0
+}

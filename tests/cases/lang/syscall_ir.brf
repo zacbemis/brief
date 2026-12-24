@@ -1,0 +1,13 @@
+// compile-flag: --emit-llvm
+// expect-ir-contains: call i64 asm sideeffect "syscall"
+// expect-ir-contains: "={rax},{rax}
+// expect-ir-not-contains: memory(none)
+// expect-ir-not-contains: memory(read)
+
+fn pid(): lng {
+    @syscall(39)
+}
+
+fn main(): int {
+    if pid() > 0 { 0 } else { 1 }
+}

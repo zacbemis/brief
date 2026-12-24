@@ -24,8 +24,16 @@ mod Syntax {
             let marker: ulng = if layout {
                 push(cursor, Ast.Node[name.span, Kind.unevaluated(), '\0', 0, Ast.absent()])
             } else { Ast.absent() }
-            let args: Arguments = arguments(cursor, false, Ast.absent())
+            let linked: bln = op == 'y'
+            let args: Arguments = arguments(cursor, linked, Ast.absent(), if linked { Kind.list_arg() } else { '\0' })
             if !cursor.error.message.is_empty() { ret Ast.absent() }
+            if op == 'y' {
+                if args.count == 0 || args.count > 7 {
+                    cursor.error = Diag.named(start, "compiler builtin", text, " expects 1 to 7 arguments")
+                    ret Ast.absent()
+                }
+                ret push(cursor, Ast.Node[Diag.Span[start, args.end], Kind.builtin(), 'y', args.last, args.count])
+            }
             let two: bln = op == 'c' || op == 'p' || op == 'k'
             let arity: ulng = if two { 2 } else { if op == 't' { 0 } else { 1 } }
             if arity != args.count {
@@ -69,6 +77,7 @@ mod Syntax {
             if name == "max" { ret '>' }
             if name == "trap" { ret 't' }
             if name == "hash" { ret 'h' }
+            if name == "syscall" { ret 'y' }
             '\0'
         }
     }

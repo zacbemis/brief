@@ -1,0 +1,7 @@
+// expect-error: expression is not a compile-time constant
+
+const X: lng = @syscall(39)
+
+fn main(): int {
+    @convert(int, X)
+}

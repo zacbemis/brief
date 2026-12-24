@@ -11,6 +11,7 @@ mod Sema {
         if node.op == 's' || node.op == 'a' { ret check_layout(state, node) }
         if node.op == '<' || node.op == '>' { ret check_limit(state, node) }
         if node.op == 'h' { ret check_hash(state, node) }
+        if node.op == 'y' { ret check_syscall(state, node) }
         if node.op == 't' {
             state.scope.mark_diverging()
             ret Node['!', 'n', '\0', 0, 0, 0]
@@ -148,6 +149,32 @@ mod Sema {
             }
         }
         true
+    }
+
+    fn check_syscall(ref state: Checker, node: Ast.Node): Node {
+        if state.declarations.arch == 'u' {
+            state.error = Diag.error(node.span.start, "`@syscall` is only supported on x86_64 and aarch64 targets")
+            ret no_value('u')
+        }
+        let current: ulng = node.left
+        for current != Ast.absent() {
+            let marker: Ast.Node = state.syntax.nodes.(current)
+            let expr: ulng = marker.left
+            resolve_numeric(state, expr, 'l')
+            let ty: chr = state.typed.(expr).ty
+            if ty == '0' {
+                resolve_null(state, expr, Types.address('B'))
+                ty = state.typed.(expr).ty
+            }
+            if state.error.message.is_empty()
+                && !(Types.is_int(ty) || Types.is_address(ty) || ty == 'c' || ty == 'b' || ty == 'n') {
+                state.error = Diag.typed(state.syntax.nodes.(expr).span.start,
+                    "syscall argument must be an integer or address, found", ty, "")
+                break
+            }
+            current = marker.right
+        }
+        Node['Y', 'l', '\0', node.left, node.right, 0]
     }
 
     fn check_hash(ref state: Checker, node: Ast.Node): Node {

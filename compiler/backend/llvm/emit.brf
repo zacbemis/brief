@@ -7,12 +7,13 @@ use std.memory
 mod Backend {
     pub mod Llvm {
         type EmitState [kinds: Vec(chr), next_scratch: ulng, terminated: bln, failed: bln,
-            debug: bln, loc: ulng, trap_msg: ulng, trap_len: ulng, cold_true: ulng, cold_false: ulng]
+            debug: bln, loc: ulng, trap_msg: ulng, trap_len: ulng, cold_true: ulng, cold_false: ulng,
+            arch: chr]
         type ProfInfo [cold_true: ulng, cold_false: ulng, need_true: bln, need_false: bln]
         type Writer [ref data: byt, used: ulng, capacity: ulng, failed: bln]
 
         pub fn emit(program: Ir.Program, files: Source.Files, small: bln, debug: bln,
-            sanitize_address: bln): bln {
+            sanitize_address: bln, arch: chr): bln {
             let reachable: Vec(bln) = Ir.reachable_functions(program)
             let used: Vec(bln) = Ir.used_strings(program, reachable)
             let mutates: Vec(bln) = function_mutations(program)
@@ -30,7 +31,7 @@ mod Backend {
             }
             let out: Writer = Writer[buffer, 0, 32768, false]
             let ok: bln = emit_program(out, program, files, reachable, used, small, mutates, effects, prof, dbg,
-                sanitize_address)
+                sanitize_address, arch)
             if ok && !flush(out) { ok = false }
             memory.free(buffer)
             free_debug(dbg)
@@ -165,7 +166,7 @@ mod Backend {
 
         fn emit_program(ref out: Writer, program: Ir.Program, files: Source.Files, reachable: Vec(bln),
             used: Vec(bln), small: bln, mutates: Vec(bln), effects: Vec(chr), prof: ProfInfo,
-            dbg: DebugInfo, sanitize_address: bln): bln {
+            dbg: DebugInfo, sanitize_address: bln, arch: chr): bln {
             let used_consts: Vec(bln) = Ir.used_consts(program, reachable)
             let any_strings: bln = false
             for i: ulng in 0..program.strings.len() {
@@ -245,14 +246,14 @@ mod Backend {
             let any_functions: bln = false
             for i: ulng in 0..program.functions.len() {
                 if !reachable.(i) { cont }
-                if !emit_function(out, program, i, small, mutates, effects, prof, dbg, sanitize_address) {
+                if !emit_function(out, program, i, small, mutates, effects, prof, dbg, sanitize_address, arch) {
                     ret false
                 }
                 any_functions = true
             }
             if program.main_args.str_ty != '\0' {
                 if any_functions && !write(out, "\n") { ret false }
-                if !emit_main_args(out, program, small, dbg, sanitize_address) { ret false }
+                if !emit_main_args(out, program, small, dbg, sanitize_address, arch) { ret false }
             }
             if dbg.enabled {
                 if !write(out, "\n") { ret false }
@@ -614,6 +615,124 @@ mod Backend {
             true
         }
 
+        fn write_syscall_constraint(ref out: Writer, aarch64: bln, k: ulng): bln {
+            if aarch64 {
+                if k == 1 { ret write(out, ",{x0}") }
+                if k == 2 { ret write(out, ",{x1}") }
+                if k == 3 { ret write(out, ",{x2}") }
+                if k == 4 { ret write(out, ",{x3}") }
+                if k == 5 { ret write(out, ",{x4}") }
+                ret write(out, ",{x5}")
+            }
+            if k == 1 { ret write(out, ",{rdi}") }
+            if k == 2 { ret write(out, ",{rsi}") }
+            if k == 3 { ret write(out, ",{rdx}") }
+            if k == 4 { ret write(out, ",{r10}") }
+            if k == 5 { ret write(out, ",{r8}") }
+            write(out, ",{r9}")
+        }
+
+        fn emit_syscall(ref out: Writer, program: Ir.Program, function: Ir.Function, inst: Ir.Inst,
+            index: ulng, ref state: EmitState): bln {
+            let count: ulng = inst.otherwise
+            let first: ulng = inst.target
+            let aarch64: bln = state.arch == 'a'
+            let scratches: Vec(ulng) = Vec(ulng).with_capacity(count)
+            for k: ulng in 0..count {
+                let arg: Ir.Argument = function.arguments.(first + k)
+                let ty: chr = arg.ty
+                let scratch: ulng = @max(ulng)
+                if Types.is_pointer(ty) {
+                    if arg.value.is_temp {
+                        let prepared: ulng = prepare_operand(out, arg.value, 'p', state)
+                        scratch = next_scratch(state)
+                        if !(write(out, "    %x") && emit_number(out, scratch)
+                            && write(out, " = ptrtoint ptr ")
+                            && emit_prepared(out, arg.value, 'p', prepared)
+                            && write(out, " to i64") && end_inst(out, state)) {
+                            scratches.free()
+                            ret false
+                        }
+                    }
+                } else if ty == 'l' || ty == 'L' {
+                    if arg.value.is_temp {
+                        scratch = prepare_operand(out, arg.value, 'l', state)
+                    }
+                } else {
+                    let prepared: ulng = prepare_operand(out, arg.value, 'w', state)
+                    scratch = next_scratch(state)
+                    if !(write(out, "    %x") && emit_number(out, scratch) && write(out, " = ")) {
+                        scratches.free()
+                        ret false
+                    }
+                    if Types.is_signed(ty) {
+                        if !write(out, "sext") { scratches.free()
+                            ret false
+                        }
+                    } else if !write(out, "zext") { scratches.free()
+                        ret false
+                    }
+                    if !(write(out, " i32 ") && emit_prepared(out, arg.value, 'w', prepared)
+                        && write(out, " to i64") && end_inst(out, state)) {
+                        scratches.free()
+                        ret false
+                    }
+                }
+                scratches.add(scratch)
+            }
+            if !(write(out, "    %t") && emit_number(out, index) && write(out, " = call i64 asm sideeffect ")) {
+                scratches.free()
+                ret false
+            }
+            if aarch64 {
+                if !write(out, "\"svc #0\", \"={x0},{x8}") { scratches.free()
+                    ret false
+                }
+            } else if !write(out, "\"syscall\", \"={rax},{rax}") { scratches.free()
+                ret false
+            }
+            for k: ulng in 1..count {
+                if !write_syscall_constraint(out, aarch64, k) { scratches.free()
+                    ret false
+                }
+            }
+            if aarch64 {
+                if !write(out, ",~{memory}\"(") { scratches.free()
+                    ret false
+                }
+            } else if !write(out, ",~{rcx},~{r11},~{memory}\"(") { scratches.free()
+                ret false
+            }
+            for k: ulng in 0..count {
+                if k != 0 && !write(out, ", ") { scratches.free()
+                    ret false
+                }
+                let arg: Ir.Argument = function.arguments.(first + k)
+                if !write(out, "i64 ") { scratches.free()
+                    ret false
+                }
+                if Types.is_pointer(arg.ty) {
+                    if arg.value.is_temp {
+                        if !(write(out, "%x") && emit_number(out, scratches.(k))) { scratches.free()
+                            ret false
+                        }
+                    } else if !emit_number(out, arg.value.constant) { scratches.free()
+                        ret false
+                    }
+                } else if arg.ty == 'l' || arg.ty == 'L' {
+                    if !emit_prepared(out, arg.value, 'l', scratches.(k)) { scratches.free()
+                        ret false
+                    }
+                } else if !(write(out, "%x") && emit_number(out, scratches.(k))) { scratches.free()
+                    ret false
+                }
+            }
+            scratches.free()
+            if !(write(out, ")") && end_inst(out, state)) { ret false }
+            state.kinds.(index) = 'l'
+            true
+        }
+
         fn emit_inst(ref out: Writer, program: Ir.Program, function: Ir.Function, id: ulng, index: ulng,
             trap_blocks: Vec(bln), ref state: EmitState): bln {
             let inst: Ir.Inst = function.instructions.(index)
@@ -628,6 +747,7 @@ mod Backend {
             if state.terminated { ret true }
 
             if inst.op == 'C' { ret emit_call(out, program, function, inst, index, state) }
+            if inst.op == 'Y' { ret emit_syscall(out, program, function, inst, index, state) }
             if inst.op == 'K' { ret emit_const_address(out, inst, index, state) }
             if inst.op == 'b' { ret emit_blit(out, program, inst, state) }
             if inst.op == 'j' {

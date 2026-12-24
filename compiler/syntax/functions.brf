@@ -100,7 +100,7 @@ mod Syntax {
             let end: ulng = name.end
             for {
                 let open: ulng = cursor.lookahead.span.start
-                let args: Arguments = arguments(cursor, true, last)
+                let args: Arguments = arguments(cursor, true, last, Kind.call_arg())
                 if !cursor.error.message.is_empty() { ret Ast.absent() }
                 group = push(cursor, Ast.Node[Diag.Span[open, args.end], Kind.call_group(), '\0', args.count, group])
                 last = args.last
@@ -119,17 +119,17 @@ mod Syntax {
         // only need the IDs of the first and last expressions.
         type Arguments [first: ulng, last: ulng, count: ulng, end: ulng]
 
-        fn arguments(ref cursor: Cursor, linked: bln, previous: ulng): Arguments {
+        fn arguments(ref cursor: Cursor, linked: bln, previous: ulng, marker_kind: chr): Arguments {
             let open: Diag.Span = cursor.lookahead.span
             expect(cursor, "(", "expected `(`")
             if !cursor.error.message.is_empty() { ret Arguments[Ast.absent(), previous, 0, cursor.lookahead.span.end] }
             if !enter_depth(cursor, open) { ret Arguments[Ast.absent(), previous, 0, cursor.lookahead.span.end] }
-            let result: Arguments = arguments_body(cursor, linked, previous)
+            let result: Arguments = arguments_body(cursor, linked, previous, marker_kind)
             leave_depth(cursor)
             result
         }
 
-        fn arguments_body(ref cursor: Cursor, linked: bln, previous: ulng): Arguments {
+        fn arguments_body(ref cursor: Cursor, linked: bln, previous: ulng, marker_kind: chr): Arguments {
             let first: ulng = Ast.absent()
             let last: ulng = previous
             let count: ulng = 0
@@ -144,7 +144,7 @@ mod Syntax {
                     if !cursor.error.message.is_empty() { break }
                     if count == 0 { first = arg }
                     last = if linked {
-                        push(cursor, Ast.Node[cursor.nodes.(arg).span, Kind.call_arg(), '\0', arg, last])
+                        push(cursor, Ast.Node[cursor.nodes.(arg).span, marker_kind, '\0', arg, last])
                     } else { arg }
                     count += 1
                     if cursor.lookahead.symbol != ',' { break }

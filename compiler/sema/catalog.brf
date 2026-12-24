@@ -11,14 +11,14 @@ mod Sema {
     type Catalog [program: Ast.Program, fragments: Vec(Fragment), resolver: Resolver, types: Types.Table,
         records: Vec(RecordEntry), next_record: ulng, functions: FunctionTable, contracts: ContractTable,
         strings: Vec(Vec(byt)), string_index: Map(Str, ulng), consts: Vec(ConstEntry), const_data: Vec(ConstData),
-        std_file_start: ulng]
+        std_file_start: ulng, arch: chr]
 
-    fn catalog(source: Arr(byt), program: Ast.Program, std_file_start: ulng): Catalog {
+    fn catalog(source: Arr(byt), program: Ast.Program, std_file_start: ulng, arch: chr): Catalog {
         let resolver: Resolver = new_resolver(source)
         resolver.modules.add(namespace(Ast.absent(), "", "", false, Ast.absent(), 0))
         Catalog[program, index_fragments(program), resolver, Types.Table.new(), Vec(RecordEntry).new(), 0,
             function_table(), contract_table(), Vec(Vec(byt)).new(), Map(Str, ulng).new(),
-            Vec(ConstEntry).new(), Vec(ConstData).new(), std_file_start]
+            Vec(ConstEntry).new(), Vec(ConstData).new(), std_file_start, arch]
     }
 
     fn index_fragments(program: Ast.Program): Vec(Fragment) {

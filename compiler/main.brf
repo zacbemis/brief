@@ -275,9 +275,6 @@ mod Cli {
         if opts.lto && !opts.release && !opts.small {
             ret Result[opts, 'c', "--lto requires `--release` or `--small`", false]
         }
-        if opts.emit_llvm && !opts.target.is_empty() {
-            ret Result[opts, 'c', "conflicting options `--emit-llvm` and `--target`", false]
-        }
         if opts.emit_llvm && !opts.cpu.is_empty() {
             ret Result[opts, 'c', "conflicting options `--emit-llvm` and `--cpu`", false]
         }
@@ -397,8 +394,9 @@ mod Cli {
                 ret 1
             }
         }
+        let arch: chr = Driver.syscall_arch(parsed.options.target)
         let result: Compiler.Result = Compiler.compile(files, parsed.options.no_std, args.0, first,
-            parsed.options.small, parsed.options.debug, parsed.options.sanitize_address)
+            parsed.options.small, parsed.options.debug, parsed.options.sanitize_address, parsed.options.target, arch)
         C.fflush(null)
         if !result.error.message.is_empty() {
             Diag.report(files, result.types, result.error)

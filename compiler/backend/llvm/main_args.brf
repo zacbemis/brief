@@ -2,7 +2,7 @@ use std.Vec
 mod Backend {
     pub mod Llvm {
         fn emit_main_args(ref out: Writer, program: Ir.Program, small: bln, dbg: DebugInfo,
-            sanitize_address: bln): bln {
+            sanitize_address: bln, arch: chr): bln {
             let spec: Sema.MainArgsSpec = program.main_args
             let types: Types.Table = program.types
             let str_size: ulng = types.size(spec.str_ty)
@@ -13,7 +13,7 @@ mod Backend {
             let arr_register: bln = is_register_record(types, spec.arr_ty)
             let state: EmitState = EmitState[Vec(chr).new(), 0, false, false,
                 dbg.enabled && dbg.wrapper_active, if dbg.enabled { dbg.wrapper_loc } else { 0 }, @max(ulng), 0,
-                @max(ulng), @max(ulng)]
+                @max(ulng), @max(ulng), arch]
 
             if !write(out, "define i32 @main(i32 %argc, ptr %argv)") { ret false }
             if !write_function_attributes(out, small, 'w', sanitize_address) { ret false }

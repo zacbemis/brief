@@ -1,0 +1,21 @@
+mod std {
+    pub mod Sys {
+        pub mod Linux {
+            pub const SYS_READ: lng = 63
+            pub const SYS_WRITE: lng = 64
+            pub const SYS_CLOSE: lng = 57
+            pub const SYS_MMAP: lng = 222
+            pub const SYS_MUNMAP: lng = 215
+            pub const SYS_MREMAP: lng = 216
+            pub const SYS_MADVISE: lng = 233
+            pub const SYS_GETPID: lng = 172
+            pub const SYS_EXECVE: lng = 221
+            pub const SYS_EXIT: lng = 93
+            pub const SYS_EXIT_GROUP: lng = 94
+            pub const SYS_WAIT4: lng = 260
+            pub const SYS_GETCWD: lng = 17
+            pub const SYS_OPENAT: lng = 56
+            pub const SYS_UNLINKAT: lng = 35
+        }
+    }
+}

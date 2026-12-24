@@ -89,6 +89,7 @@ mod Backend {
                 let inst: Ir.Inst = function.instructions.(i)
                 if inst.op == '\0' { cont }
                 if inst.op == 'x' { ret 'w' }
+                if inst.op == 'Y' { ret 'w' }
                 if inst.op == 'M' || inst.op == 'b' {
                     let destination: LocalPointer = resolve_local(function, inst.right)
                     if !destination.found { ret 'w' }
@@ -222,6 +223,7 @@ mod Backend {
         fn direct_external_mutation(function: Ir.Function): bln {
             for i: ulng in 0..function.instructions.len() {
                 let inst: Ir.Inst = function.instructions.(i)
+                if inst.op == 'Y' { ret true }
                 if inst.op != 'M' && inst.op != 'b' { cont }
                 let destination: LocalPointer = resolve_local(function, inst.right)
                 if !destination.found { ret true }
@@ -377,7 +379,7 @@ mod Backend {
 
         fn emit_function(ref out: Writer, program: Ir.Program, id: ulng, small: bln,
             mutates: Vec(bln), effects: Vec(chr), prof: ProfInfo, dbg: DebugInfo,
-            sanitize_address: bln): bln {
+            sanitize_address: bln, arch: chr): bln {
             let function: Ir.Function = program.functions.(id)
             if !function.extern_name.is_empty() { ret true }
             let elided: Vec(bln) = param_elisions(program, id, function, mutates)
@@ -388,7 +390,7 @@ mod Backend {
             let sp: ulng = if dbg.enabled { dbg.functions.(id).sp } else { @max(ulng) }
             let decl_loc: ulng = if dbg.enabled { dbg.functions.(id).decl_loc } else { 0 }
             let state: EmitState = EmitState[kinds, 0, false, false, dbg.enabled, decl_loc, @max(ulng), 0,
-                prof.cold_true, prof.cold_false]
+                prof.cold_true, prof.cold_false, arch]
             let effect: chr = if id < effects.len() { effects.(id) } else { 'w' }
             let header: bln = emit_function_header(out, program, id, function, small, elided, sp, effect,
                 sanitize_address)

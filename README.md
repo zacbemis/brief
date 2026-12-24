@@ -44,7 +44,7 @@ LLVM IR emission marks safe non-exported functions with `memory(none)` or `memor
 
 Positional inputs ending in `.o` or `.a` are passed to Clang as object files or archives in command-line order before `-L` and `-l` flags; at least one `.brf` source input is still required, and object inputs conflict with `--emit-llvm` and `-c`.
 
-`--static` passes `-static` for a statically linked executable. `--target <triple>` and `--cpu <name>` pass the Clang target triple and `-march`/`-mcpu` selection; without `--target`, `--cpu` uses the host architecture. Repeatable `-l <lib>`/`-l<lib>` and `-L <dir>`/`-L<dir>` options pass through to the C linker. `--emit-llvm` conflicts with all of these linker, object, and target options.
+`--static` passes `-static` for a statically linked executable. `--target <triple>` and `--cpu <name>` pass the Clang target triple and `-march`/`-mcpu` selection; without `--target`, `--cpu` uses the host architecture. Repeatable `-l <lib>`/`-l<lib>` and `-L <dir>`/`-L<dir>` options pass through to the C linker. `--emit-llvm` conflicts with linker, object, and `--cpu` options; combining it with `--target` selects the matching `@syscall` ABI (`svc #0` for AArch64, `syscall` for x86_64).
 
 ## Example
 
@@ -239,6 +239,10 @@ Generic function bodies are type-checked when specialized.
 - `std.Arr(T)` / `std.Vec(T)` — fixed-length views and heap-allocated growable arrays
 - `std.Map(K, V)` / `std.Set(T)` — hash map and hash set for keys satisfying `@Hash`. Traverse with `Map.key_at(i)` and `Map.values().(i)`, or `Set.value_at(i)`.
 - `std.Arena` — bump allocator over chained chunks: `alloc`/`alloc_zeroed` (size + power-of-two alignment), `create(T)` for a single value, `alloc_array(T)` returning an `Arr(T)`, `reset` (keeps the newest chunk), and `free`. Allocation failures and invalid alignments trap.
+- `std.Scratch` — fixed-buffer bump allocator over an `Arr(byt)` or `(base, capacity)`: `from`, `from_raw`, `alloc(size, align)`, `alloc_zeroed`, `create(T)`, `alloc_array(T)`, `mark`, `rewind`, `reset`, `used`, and `remaining`. Allocation returns `null` on zero, OOM, or overflow; alignment is computed from the actual address.
+- `std.Pool(T)` — typed slab allocator backed by `std.Sys.Linux` pages with an intrusive free list and slab bump pointer: `new`, `with_slab_capacity`, `alloc`, `alloc_zeroed`, `release`, `reset` (keeps the newest slab), and `free`. Zero-sized element types are rejected like other std collections.
+- `std.Heap` — general-purpose allocator over `std.Sys.Linux` pages with O(1) small size-class slabs (16 to 1024 bytes) and large aligned mappings: `new`, `alloc`, `alloc_zeroed`, `alloc_aligned`, `realloc`, `free`, `free_all`, and `usable_size`.
+- `std.Sys.Linux` — zero-libc Linux syscall bindings: architecture-specific `SYS_*` numbers for x86_64 or aarch64, `PROT_*`/`MAP_*`/`O_*`/`AT_FDCWD`/`PAGE_SIZE` flags, wrappers (`read`, `write`, `openat`, `close`, `unlinkat`, `mmap`, `munmap`, `madvise`, `getpid`, `exit_group`), `is_err`, `errno_of`, and page helpers `alloc_pages`/`free_pages`.
 - `std.IO` — `print`, `println`, `eprint`, `eprintln`, and `flush`
 - `std.File` — file I/O (`open`, `read`, `write`, `write_str`, `read_all`, `has_error`, `flush`, `close`)
 - `std.Process` — subprocess execution (`run`)
@@ -325,8 +329,9 @@ pointee type is undefined behavior.
 
 Stage 1 also supports `@min` and `@max` for numeric types, `@size` and `@align`
 for scalar, record, unit, and `ref` types and unevaluated expressions, `@hash`
-for integers, `bln`, and `chr`, and `@trap()` to halt execution.
-`extern fn` calls a C symbol by its unmangled name; parameters
+for integers, `bln`, and `chr`, `@syscall(number, args...)` for Linux syscalls
+with 1 to 7 integer or address arguments (returning `lng`), and `@trap()` to
+halt execution. `extern fn` calls a C symbol by its unmangled name; parameters
 and returns can be scalars or references, and a return may be `[]` (C `void`).
 Pass records by reference at the C boundary. Declarations in different modules
 that link to the same C symbol must have matching signatures.

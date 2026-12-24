@@ -1,0 +1,145 @@
+use std.Sys.Linux
+
+mod std {
+    pub mod Pool(T: Any) {
+        type Entry [ref next: Entry]
+
+        type Slab [
+            ref prev: Slab
+            next_slot: ulng
+        ]
+
+        pub type Pool [
+            ref free: Entry
+            ref head: Slab
+            capacity: ulng
+            slab_bytes: ulng
+        ]
+
+        fn align_up(value: ulng, align: ulng): ulng {
+            let remainder: ulng = value % align
+            if remainder == 0 {
+                ret value
+            }
+            value + align - remainder
+        }
+
+        fn slot_align(): ulng {
+            let align: ulng = @align(T)
+            let minimum: ulng = @align(Entry)
+            if align < minimum {
+                align = minimum
+            }
+            align
+        }
+
+        fn slot_stride(): ulng {
+            let stride: ulng = @size(T)
+            let minimum: ulng = @size(Entry)
+            if stride < minimum {
+                stride = minimum
+            }
+            align_up(stride, slot_align())
+        }
+
+        fn header_offset(): ulng {
+            align_up(@size(Slab), slot_align())
+        }
+
+        pub fn new(): Pool {
+            with_slab_capacity(128)
+        }
+
+        pub fn with_slab_capacity(capacity: ulng): Pool {
+            if capacity == 0 {
+                @trap()
+            }
+            let header: ulng = header_offset()
+            let stride: ulng = slot_stride()
+            if capacity > (@max(ulng) - header) / stride {
+                @trap()
+            }
+            let bytes: ulng = header + capacity * stride
+            Pool[null, null, capacity, bytes]
+        }
+
+        pub fn alloc(ref self: Pool): ref T {
+            if @size(T) == 0 {
+                ret null
+            }
+            if self.free.adr != null {
+                ref entry: Entry = self.free
+                self.free.adr = entry.next.adr
+                @cast(T, entry.adr)
+            } else {
+                if self.head.adr == null || self.head.next_slot >= self.capacity {
+                    push_slab(self)
+                }
+                let index: ulng = self.head.next_slot
+                self.head.next_slot = index + 1
+                let offset: ulng = header_offset() + index * slot_stride()
+                @cast(T, @cast(byt, self.head.adr) + offset)
+            }
+        }
+
+        pub fn alloc_zeroed(ref self: Pool): ref T {
+            ref value: T = alloc(self)
+            if value.adr != null {
+                let size: ulng = @size(T)
+                for i: ulng in 0..size {
+                    ref byte: byt = @cast(byt, value.adr) + i
+                    byte = 0
+                }
+            }
+            value
+        }
+
+        pub fn release(ref self: Pool, ref value: T) {
+            // Double-release is unchecked; callers must release a value at most once.
+            if @size(T) == 0 || value.adr == null {
+                ret
+            }
+            ref slot: Entry = @cast(Entry, value.adr)
+            slot.next.adr = self.free.adr
+            self.free.adr = @cast(Entry, value.adr)
+        }
+
+        fn push_slab(ref self: Pool) {
+            ref raw: byt = Linux.alloc_pages(self.slab_bytes)
+            if raw.adr == null {
+                @trap()
+            }
+            ref fresh: Slab = @cast(Slab, raw.adr)
+            fresh = Slab[self.head.adr, 0]
+            self.head.adr = fresh.adr
+        }
+
+        fn free_slabs(ref first: Slab, bytes: ulng) {
+            ref current: Slab = first
+            for current.adr != null {
+                ref prev: Slab = current.prev
+                Linux.free_pages(@cast(byt, current.adr), bytes)
+                current.adr = prev.adr
+            }
+        }
+
+        pub fn reset(ref self: Pool) {
+            if self.head.adr == null {
+                ret
+            }
+            free_slabs(self.head.prev, self.slab_bytes)
+            self.head.prev.adr = null
+            self.head.next_slot = 0
+            self.free.adr = null
+        }
+
+        pub fn free(ref self: Pool) {
+            if self.head.adr == null {
+                ret
+            }
+            free_slabs(self.head, self.slab_bytes)
+            self.head.adr = null
+            self.free.adr = null
+        }
+    }
+}

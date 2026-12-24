@@ -21,7 +21,7 @@ mod StdSources {
 
     // The program is passed by reference: appending files grows its vectors,
     // and the caller must observe the reallocated buffers.
-    pub fn add(ref program: Ast.Program, ref files: Source.Files, argv0: Str, first: Str): Result {
+    pub fn add(ref program: Ast.Program, ref files: Source.Files, argv0: Str, first: Str, arch: chr): Result {
         let root: Root = find_root(argv0, first)
         let source: Arr(byt) = files.bytes.values()
         let needed: Vec(Selection) = Vec(Selection).with_capacity(count())
@@ -41,6 +41,10 @@ mod StdSources {
         for i: ulng in 0..count() {
             // Earlier entries may have loaded this module from a shared file.
             if !needed.(i).selected || already_defined(program, files.bytes.values(), entry(i)) { cont }
+            if entry(i).file == "sys/linux.brf" && arch == 'u' {
+                result = Result[Diag.error(0, "`std.Sys.Linux` requires an x86_64 or aarch64 target"), false]
+                break
+            }
             let path: Str = join(root.value, entry(i).file)
             let failure: Str = Source.read_owned(files, path)
             if !failure.is_empty() && entry(i).file == "sys/errno_linux.brf" {
@@ -60,10 +64,31 @@ mod StdSources {
                 result = Result[parsed, false]
                 break
             }
+            if entry(i).file == "sys/linux.brf" {
+                let arch_file: Str = if arch == 'x' { "sys/linux_x86_64.brf" } else { "sys/linux_aarch64.brf" }
+                if !append_file(program, files, root.value, arch_file, result) { break }
+            }
         }
         if root.owned { memory.free(root.value.data) }
         needed.free()
         result
+    }
+
+    fn append_file(ref program: Ast.Program, ref files: Source.Files, root: Str, rel: Str, ref result: Result): bln {
+        let path: Str = join(root, rel)
+        let failure: Str = Source.read_owned(files, path)
+        if !failure.is_empty() {
+            memory.free(path.data)
+            result = Result[Diag.error(0, failure), true]
+            ret false
+        }
+        let index: ulng = files.inputs.len() - 1
+        let parsed: Diag.Error = Syntax.Parser.append(program, files.bytes.values(), files.inputs.(index), index)
+        if !parsed.message.is_empty() {
+            result = Result[parsed, false]
+            ret false
+        }
+        true
     }
 
     // Entries follow stage 0's embedded table. A path matches when either the
@@ -71,7 +96,7 @@ mod StdSources {
     // loads every `std.Sys.*` module. Every name declared by num.brf gets its
     // own entry, and `std.num` itself resolves so its privacy is reported the
     // same way stage 0 does.
-    fn count(): ulng { 24 }
+    fn count(): ulng { 28 }
 
     fn entry(i: ulng): Entry {
         if i == 0 { ret Entry["std", "memory", "", "mem/memory.brf"] }
@@ -97,7 +122,11 @@ mod StdSources {
         if i == 20 { ret Entry["std", "Lng", "", "num.brf"] }
         if i == 21 { ret Entry["std", "Ulng", "", "num.brf"] }
         if i == 22 { ret Entry["std", "Flt", "", "num.brf"] }
-        Entry["std", "Dbl", "", "num.brf"]
+        if i == 23 { ret Entry["std", "Dbl", "", "num.brf"] }
+        if i == 24 { ret Entry["std", "Sys", "Linux", "sys/linux.brf"] }
+        if i == 25 { ret Entry["std", "Scratch", "", "mem/scratch.brf"] }
+        if i == 26 { ret Entry["std", "Pool", "", "mem/pool.brf"] }
+        Entry["std", "Heap", "", "mem/heap.brf"]
     }
 
     fn scan(ref needed: Vec(Selection), source: Arr(byt), input: Source.Input) {
@@ -165,6 +194,10 @@ mod StdSources {
             require(needed, 7)
             require(needed, 0)
             require(needed, 8)
+        } else if data.b == "Scratch" {
+            require(needed, 1) // Arr
+        } else if data.b == "Pool" || data.b == "Heap" {
+            require(needed, 24) // Linux
         }
     }
 

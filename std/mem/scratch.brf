@@ -1,0 +1,124 @@
+use std.Arr
+
+mod std {
+    pub mod Scratch {
+        type PtrWord [ref p: byt]
+
+        pub type Scratch [
+            ref base: byt
+            capacity: ulng
+            used: ulng
+        ]
+
+        fn word_of(ref p: byt): ulng {
+            let holder: PtrWord = PtrWord[p]
+            ref bits: ulng = @cast(ulng, holder.adr)
+            bits
+        }
+
+        fn is_power_of_two(value: ulng): bln {
+            value != 0 && (value & (value - 1)) == 0
+        }
+
+        fn zero_bytes(ref data: byt, count: ulng) {
+            for i: ulng in 0..count {
+                ref byte: byt = data.adr + i
+                byte = 0
+            }
+        }
+
+        pub fn from(buffer: Arr(byt)): Scratch {
+            from_raw(buffer.data, buffer.length)
+        }
+
+        pub fn from_raw(ref base: byt, capacity: ulng): Scratch {
+            let cap: ulng = if base.adr == null { 0 } else { capacity }
+            Scratch[base, cap, 0]
+        }
+
+        pub fn alloc(ref self: Scratch, size: ulng, align: ulng): ref byt {
+            if !is_power_of_two(align) {
+                @trap()
+            }
+            if size == 0 || self.base.adr == null || self.capacity == 0 {
+                ret null
+            }
+            let base_word: ulng = word_of(self.base.adr)
+            if base_word > @max(ulng) - self.used {
+                ret null
+            }
+            let current: ulng = base_word + self.used
+            let delta: ulng = self.used
+            let remainder: ulng = current % align
+            if remainder != 0 {
+                let padding: ulng = align - remainder
+                if delta > @max(ulng) - padding {
+                    ret null
+                }
+                delta += padding
+            }
+            if delta > self.capacity || size > self.capacity - delta {
+                ret null
+            }
+            self.used = delta + size
+            @cast(byt, self.base.adr) + delta
+        }
+
+        pub fn alloc_zeroed(ref self: Scratch, size: ulng, align: ulng): ref byt {
+            ref raw: byt = alloc(self, size, align)
+            if raw.adr != null {
+                zero_bytes(raw, size)
+            }
+            raw
+        }
+
+        pub fn create(T: type)(ref self: Scratch): ref T {
+            @cast(T, alloc(self, @size(T), @align(T)).adr)
+        }
+
+        pub fn alloc_array(T: type)(ref self: Scratch, count: ulng): Arr(T) {
+            if count == 0 {
+                ret Arr(T).empty()
+            }
+            let elem: ulng = @size(T)
+            if elem == 0 {
+                ret Arr(T).empty()
+            }
+            if count > @max(ulng) / elem {
+                ret Arr(T).empty()
+            }
+            let total: ulng = count * elem
+            ref raw: byt = alloc(self, total, @align(T))
+            if raw.adr == null {
+                ret Arr(T).empty()
+            }
+            Arr(T).from(@cast(T, raw.adr), count)
+        }
+
+        pub fn mark(self: Scratch): ulng {
+            self.used
+        }
+
+        pub fn rewind(ref self: Scratch, saved: ulng) {
+            if saved > self.used {
+                @trap()
+            }
+            self.used = saved
+        }
+
+        pub fn reset(ref self: Scratch) {
+            self.used = 0
+        }
+
+        pub fn used(self: Scratch): ulng {
+            self.used
+        }
+
+        pub fn remaining(self: Scratch): ulng {
+            if self.used > self.capacity {
+                ret 0
+            }
+            self.capacity - self.used
+        }
+    }
+}

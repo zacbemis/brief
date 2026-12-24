@@ -1,0 +1,313 @@
+// opt-modes
+
+use std.Arr
+use std.Scratch
+use std.Pool
+use std.Heap
+
+type PtrWord [ref p: byt]
+type Node [value: int, ref next: Node]
+type Slot [ref p: byt]
+
+fn bits(ref p: byt): ulng {
+    let holder: PtrWord = PtrWord[p]
+    ref word: ulng = @cast(ulng, holder.adr)
+    word
+}
+
+fn scratch_checks(): int {
+    let buf: Arr(byt) = Arr(byt).from(@stack(byt, 512), 512)
+    let sub: Arr(byt) = buf.slice(1, 512)
+    let scratch: Scratch = Scratch.from(sub)
+    if scratch.used() != 0 || scratch.mark() != 0 || scratch.remaining() != 511 { ret 1 }
+    let saved: ulng = scratch.mark()
+    ref a: byt = scratch.alloc(1, 1)
+    if a.adr == null || a.adr != sub.data.adr { ret 2 }
+    a = 77
+    ref aligned: lng = @cast(lng, scratch.alloc(8, 8).adr)
+    if aligned.adr == null || (bits(@cast(byt, aligned.adr)) & 7) != 0 { ret 3 }
+    aligned = 123456789
+    if a != 77 || aligned != 123456789 { ret 4 }
+    let used: ulng = scratch.used()
+    if used <= saved || scratch.remaining() != 511 - used { ret 5 }
+    scratch.rewind(saved)
+    if scratch.used() != 0 || scratch.remaining() != 511 { ret 6 }
+    if scratch.alloc(512, 1).adr != null { ret 7 }
+    if scratch.alloc(0, 1).adr != null { ret 8 }
+    scratch.reset()
+    ref dirty: byt = scratch.alloc(16, 1)
+    if dirty.adr == null { ret 9 }
+    for i: ulng in 0..16 {
+        ref b: byt = dirty.adr + i
+        b = 255
+    }
+    scratch.reset()
+    ref clean: byt = scratch.alloc_zeroed(16, 1)
+    if clean.adr == null || clean.adr != dirty.adr { ret 10 }
+    for i: ulng in 0..16 {
+        ref b: byt = clean.adr + i
+        if b != 0 { ret 11 }
+    }
+    scratch.reset()
+    ref node: Node = scratch.create(Node)()
+    if node.adr == null { ret 12 }
+    node = Node[5, null]
+    if node.value != 5 || node.next.adr != null { ret 13 }
+    scratch.reset()
+    let xs: Arr(int) = scratch.alloc_array(int)(20)
+    if xs.len() != 20 { ret 14 }
+    for i: ulng in 0..20 {
+        xs.(i) = @convert(int, i)
+    }
+    if xs.(19) != 19 { ret 15 }
+    if scratch.alloc_array(int)(0).len() != 0 { ret 16 }
+    if scratch.alloc_array(lng)(@max(ulng)).len() != 0 { ret 17 }
+    let empty: Scratch = Scratch.from_raw(null, 100)
+    if empty.remaining() != 0 || empty.alloc(1, 1).adr != null || empty.alloc(0, 1).adr != null { ret 18 }
+    let empty_arr: Arr(byt) = Arr(byt).empty()
+    let empty_scratch: Scratch = Scratch.from(empty_arr)
+    if empty_scratch.remaining() != 0 || empty_scratch.alloc(1, 1).adr != null { ret 19 }
+    0
+}
+
+fn pool_checks(): int {
+    let pool: Pool(Node) = Pool(Node).with_slab_capacity(8)
+    ref head: Node = null
+    for i: int in 0..1200 {
+        ref n: Node = pool.alloc()
+        if n.adr == null { ret 3 }
+        n.value = i
+        n.next.adr = head.adr
+        head.adr = n.adr
+    }
+    let expected: int = 1199
+    for head.adr != null {
+        if head.value != expected { ret 4 }
+        ref next: Node = head.next.adr
+        pool.release(head)
+        head.adr = next.adr
+        expected -= 1
+    }
+    if expected != -1 { ret 5 }
+
+    ref a: Node = pool.alloc()
+    if a.adr == null { ret 6 }
+    a = Node[10, null]
+    pool.release(a)
+    ref reuse: Node = pool.alloc()
+    if reuse.adr == null || reuse.adr != a.adr { ret 7 }
+    reuse = Node[99, head.adr]
+    pool.release(reuse)
+    ref zeroed: Node = pool.alloc_zeroed()
+    if zeroed.adr == null || zeroed.adr != a.adr || zeroed.value != 0 || zeroed.next.adr != null { ret 8 }
+    pool.release(zeroed)
+
+    let slabs: Pool(Node) = Pool(Node).with_slab_capacity(2)
+    ref last: Node = null
+    for i: int in 0..10 {
+        ref n: Node = slabs.alloc()
+        if n.adr == null { ret 9 }
+        n.value = i
+        last.adr = n.adr
+    }
+    if last.value != 9 { ret 10 }
+    slabs.reset()
+    ref after_reset: Node = slabs.alloc()
+    if after_reset.adr == null { ret 11 }
+    after_reset.value = 42
+    slabs.reset()
+    slabs.free()
+    slabs.free()
+    pool.free()
+    pool.free()
+    0
+}
+
+fn fill_pattern(ref p: byt, count: ulng, seed: byt) {
+    for i: ulng in 0..count {
+        ref b: byt = p.adr + i
+        b = @convert(byt, (@convert(ulng, seed) + i) & 255)
+    }
+}
+
+fn check_pattern(ref p: byt, count: ulng, seed: byt): int {
+    for i: ulng in 0..count {
+        ref b: byt = p.adr + i
+        if b != @convert(byt, (@convert(ulng, seed) + i) & 255) {
+            ret 1
+        }
+    }
+    0
+}
+
+fn heap_checks(): int {
+    let heap: Heap = Heap.new()
+    if heap.alloc(0).adr != null || heap.usable_size(null) != 0 { ret 1 }
+    let classes: Arr(ulng) = [16, 32, 64, 128, 256, 512, 1024]
+    for i: ulng in 0..7 {
+        let size: ulng = classes.(i)
+        ref p: byt = heap.alloc(size)
+        if p.adr == null || heap.usable_size(p) != size { ret 2 }
+        fill_pattern(p, size, @convert(byt, i * 13 + 1))
+        if check_pattern(p, size, @convert(byt, i * 13 + 1)) != 0 { ret 3 }
+        heap.free(p)
+    }
+
+    let small_aligns: Arr(ulng) = [1, 16, 32, 64]
+    for i: ulng in 0..4 {
+        let align: ulng = small_aligns.(i)
+        ref p: byt = heap.alloc_aligned(8, align)
+        if p.adr == null || (bits(p) & (align - 1)) != 0 || heap.usable_size(p) < 8 { ret 4 }
+        heap.free(p)
+    }
+
+    let large_sizes: Arr(ulng) = [1025, 4096, 10000]
+    for i: ulng in 0..3 {
+        let size: ulng = large_sizes.(i)
+        ref p: byt = heap.alloc(size)
+        if p.adr == null || heap.usable_size(p) != size { ret 5 }
+        fill_pattern(p, size, @convert(byt, i + 3))
+        if check_pattern(p, size, @convert(byt, i + 3)) != 0 { ret 6 }
+        heap.free(p)
+    }
+
+    let large_aligns: Arr(ulng) = [128, 512, 2048, 4096, 65536]
+    for i: ulng in 0..5 {
+        let align: ulng = large_aligns.(i)
+        ref p: byt = heap.alloc_aligned(100, align)
+        if p.adr == null || (bits(p) & (align - 1)) != 0 || heap.usable_size(p) != 100 { ret 7 }
+        fill_pattern(p, 100, @convert(byt, i + 9))
+        if check_pattern(p, 100, @convert(byt, i + 9)) != 0 { ret 8 }
+        heap.free(p)
+    }
+    if heap.alloc_aligned(10, 3).adr != null || heap.alloc_aligned(0, 16).adr != null { ret 9 }
+
+    ref dirty: byt = heap.alloc(33)
+    if dirty.adr == null { ret 10 }
+    fill_pattern(dirty, 33, 200)
+    heap.free(dirty)
+    ref zeroed: byt = heap.alloc_zeroed(33, 1)
+    if zeroed.adr == null { ret 11 }
+    for i: ulng in 0..33 {
+        ref b: byt = zeroed.adr + i
+        if b != 0 { ret 12 }
+    }
+    heap.free(zeroed)
+    if heap.alloc_zeroed(18446744073709551615, 2).adr != null { ret 13 }
+    if heap.alloc_zeroed(0, 4).adr != null || heap.alloc_zeroed(4, 0).adr != null { ret 14 }
+
+    ref s: byt = heap.alloc(8)
+    if s.adr == null { ret 15 }
+    for i: ulng in 0..8 {
+        ref b: byt = s.adr + i
+        b = @convert(byt, i + 1)
+    }
+    ref large: byt = heap.realloc(s, 4000)
+    if large.adr == null || heap.usable_size(large) != 4000 { ret 16 }
+    for i: ulng in 0..8 {
+        ref b: byt = large.adr + i
+        if b != @convert(byt, i + 1) { ret 17 }
+    }
+    ref small: byt = heap.realloc(large, 12)
+    if small.adr == null || heap.usable_size(small) != 16 { ret 18 }
+    for i: ulng in 0..8 {
+        ref b: byt = small.adr + i
+        if b != @convert(byt, i + 1) { ret 19 }
+    }
+    ref big: byt = heap.realloc(small, 2048)
+    if big.adr == null || heap.usable_size(big) != 2048 { ret 20 }
+    for i: ulng in 0..8 {
+        ref b: byt = big.adr + i
+        if b != @convert(byt, i + 1) { ret 21 }
+    }
+    heap.free(big)
+
+    ref pair: byt = heap.alloc(20)
+    if pair.adr == null || heap.usable_size(pair) != 32 { ret 22 }
+    fill_pattern(pair, 20, 55)
+    ref same: byt = heap.realloc(pair, 24)
+    if same.adr == null || heap.usable_size(same) != 32 { ret 23 }
+    if check_pattern(same, 20, 55) != 0 { ret 24 }
+    ref oom: byt = heap.realloc(same, @max(ulng) - 2)
+    if oom.adr != null { ret 25 }
+    if heap.usable_size(same) != 32 || check_pattern(same, 20, 55) != 0 { ret 26 }
+    ref gone: byt = heap.realloc(same, 0)
+    if gone.adr != null { ret 27 }
+    ref fresh: byt = heap.realloc(null, 16)
+    if fresh.adr == null || heap.usable_size(fresh) != 16 { ret 28 }
+    heap.free(fresh)
+
+    let slots: Arr(Slot) = Arr(Slot).from(@stack(Slot, 500), 500)
+    for round: ulng in 0..11 {
+        for i: ulng in 0..500 {
+            let size: ulng = classes.(i % 7)
+            ref p: byt = heap.alloc(size)
+            if p.adr == null || heap.usable_size(p) != size { ret 29 }
+            ref first: byt = p
+            first = @convert(byt, (round + i) & 127)
+            slots.(i).p.adr = p.adr
+        }
+        for i: ulng in 0..500 {
+            ref p: byt = slots.(i).p
+            if p.adr == null || p != @convert(byt, (round + i) & 127) { ret 30 }
+            heap.free(p)
+        }
+    }
+
+    let many: Arr(Slot) = Arr(Slot).from(@stack(Slot, 600), 600)
+    for i: ulng in 0..600 {
+        ref p: byt = heap.alloc(16)
+        if p.adr == null || (bits(p) & 4095) < 64 { ret 31 }
+        ref first: byt = p
+        first = @convert(byt, i & 127)
+        many.(i).p.adr = p.adr
+    }
+    for i: ulng in 0..600 {
+        ref p: byt = many.(i).p
+        if p != @convert(byt, i & 127) { ret 32 }
+        heap.free(p)
+    }
+    for i: ulng in 0..300 {
+        ref p: byt = heap.alloc(16)
+        if p.adr == null { ret 33 }
+        heap.free(p)
+    }
+
+    let many_large: Arr(Slot) = Arr(Slot).from(@stack(Slot, 15000), 15000)
+    for i: ulng in 0..15000 {
+        ref p: byt = heap.alloc(1000)
+        if p.adr == null { ret 34 }
+        ref first: byt = p
+        first = @convert(byt, i & 127)
+        ref last: byt = p.adr + 999
+        last = @convert(byt, (i * 3) & 127)
+        many_large.(i).p.adr = p.adr
+    }
+    for i: ulng in 0..15000 {
+        ref p: byt = many_large.(i).p
+        if p != @convert(byt, i & 127) { ret 35 }
+        ref last: byt = p.adr + 999
+        if last != @convert(byt, (i * 3) & 127) { ret 36 }
+        heap.free(p)
+    }
+
+    ref kept_small: byt = heap.alloc(64)
+    ref kept_large: byt = heap.alloc(5000)
+    if kept_small.adr == null || kept_large.adr == null { ret 37 }
+    heap.free_all()
+    heap.free_all()
+    ref again: byt = heap.alloc(32)
+    if again.adr == null { ret 38 }
+    heap.free_all()
+    0
+}
+
+fn main(): int {
+    let result: int = scratch_checks()
+    if result != 0 { ret result }
+    result = pool_checks()
+    if result != 0 { ret 100 + result }
+    result = heap_checks()
+    if result != 0 { ret 200 + result }
+    0
+}

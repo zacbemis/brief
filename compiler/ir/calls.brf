@@ -24,6 +24,24 @@ mod Ir {
         call_result(state, id, node, abi_ty, value)
     }
 
+    fn lower_syscall(ref state: Lowerer, nodes: Vec(Sema.Node), node: Sema.Node): Value {
+        let first: ulng = state.arguments.len()
+        let current: ulng = node.left
+        for current != Ast.absent() {
+            let marker: Sema.Node = nodes.(current)
+            let arg: Sema.Node = nodes.(marker.left)
+            if state.types.size(arg.ty) != 0 {
+                state.arguments.add(Argument[arg.ty, state.values.(marker.left)])
+            }
+            current = marker.right
+        }
+        let count: ulng = state.arguments.len() - first
+        for i: ulng in 0..(count / 2) {
+            state.arguments.swap(first + i, first + count - 1 - i)
+        }
+        emit_temp(state, Inst['Y', 'l', constant(0), constant(0), first, count, state.current_offset])
+    }
+
     fn lower_index(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node): Value {
         let receiver: Sema.Node = nodes.(node.left)
         let first: ulng = state.arguments.len()

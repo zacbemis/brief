@@ -1,0 +1,21 @@
+// opt-modes
+// expect-stdout: ok
+
+use std.Str
+
+fn main(): int {
+    let first: lng = @syscall(39)
+    let second: lng = @syscall(39)
+    if first <= 0 || first != second { ret 1 }
+    let text: Str = "ok\n"
+    let written: lng = @syscall(1, 1, text.data.adr, text.len())
+    if written != 3 { ret 2 }
+    let mapped: lng = @syscall(9, 0, 4096, 3, 34, -1, 0)
+    if mapped <= 0 { ret 3 }
+    if @syscall(11, mapped, 4096) != 0 { ret 4 }
+    let dot: Str = "."
+    let fd: lng = @syscall(257, -100, dot.data.adr, 0, 0)
+    if fd < 0 { ret 5 }
+    if @syscall(3, fd) != 0 { ret 6 }
+    0
+}

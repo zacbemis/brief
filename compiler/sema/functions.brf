@@ -9,8 +9,8 @@ mod Sema {
     pub type Result [program: TypedProgram, error: Diag.Error]
     type CallFrame [callee: ulng, next: ulng, diverges: bln]
 
-    pub fn check(source: Arr(byt), program: Ast.Program, std_file_start: ulng): Result {
-        let declarations: Catalog = catalog(source, program, std_file_start)
+    pub fn check(source: Arr(byt), program: Ast.Program, std_file_start: ulng, arch: chr): Result {
+        let declarations: Catalog = catalog(source, program, std_file_start, arch)
         let error: Diag.Error = collect_program(declarations)
         if error.message.is_empty() { error = flush_layouts(declarations) }
         let entry: Item = member(declarations.resolver, 0, "main")

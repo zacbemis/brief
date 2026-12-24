@@ -1,0 +1,18 @@
+// opt-modes
+// stdin: MUTATED!
+
+use std.Sys.Linux
+
+type Big [a: lng, b: lng, c: lng]
+
+fn check(value: Big, consumed: lng): int {
+    if value.a != 123456789 { ret 1 }
+    if value.b != 2 || value.c != 3 { ret 2 }
+    if consumed != 8 { ret 3 }
+    0
+}
+
+fn main(): int {
+    let rec: Big = Big[123456789, 2, 3]
+    check(rec, @syscall(Linux.SYS_READ, 0, @cast(byt, rec.adr), 8))
+}

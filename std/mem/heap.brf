@@ -1,0 +1,511 @@
+use std.Sys.Linux
+
+mod std {
+    pub mod Heap {
+        pub const SLAB_MAGIC: ulng = 1397576275
+        pub const LARGE_MAGIC: ulng = 1279541831
+
+        const PAGE_BYTES: ulng = 4096
+        const SLOT_START: ulng = 64
+
+        type PtrWord [ref p: byt]
+
+        type FreeSlot [ref next: byt]
+
+        type SlabHeader [
+            magic: ulng
+            class_idx: ulng
+            live_count: ulng
+            bump: ulng
+            ref free_head: byt
+            ref prev: SlabHeader
+            ref next: SlabHeader
+        ]
+
+        type LargeHeader [
+            magic: ulng
+            ref map_base: byt
+            map_size: ulng
+            user_size: ulng
+            ref prev: LargeHeader
+            ref next: LargeHeader
+        ]
+
+        pub type Heap [
+            ref avail0: SlabHeader
+            ref avail1: SlabHeader
+            ref avail2: SlabHeader
+            ref avail3: SlabHeader
+            ref avail4: SlabHeader
+            ref avail5: SlabHeader
+            ref avail6: SlabHeader
+            ref full0: SlabHeader
+            ref full1: SlabHeader
+            ref full2: SlabHeader
+            ref full3: SlabHeader
+            ref full4: SlabHeader
+            ref full5: SlabHeader
+            ref full6: SlabHeader
+            ref large_head: LargeHeader
+        ]
+
+        fn word_of(ref p: byt): ulng {
+            let holder: PtrWord = PtrWord[p]
+            ref bits: ulng = @cast(ulng, holder.adr)
+            bits
+        }
+
+        fn is_power_of_two(value: ulng): bln {
+            value != 0 && (value & (value - 1)) == 0
+        }
+
+        fn round_pages(size: ulng): ulng {
+            if size == 0 || size > @max(ulng) - (PAGE_BYTES - 1) {
+                ret 0
+            }
+            let remainder: ulng = size % PAGE_BYTES
+            if remainder == 0 {
+                ret size
+            }
+            size + PAGE_BYTES - remainder
+        }
+
+        fn align_up(value: ulng, align: ulng): ulng {
+            let remainder: ulng = value % align
+            if remainder == 0 {
+                ret value
+            }
+            value + align - remainder
+        }
+
+        fn class_size(idx: ulng): ulng {
+            if idx == 0 { ret 16 }
+            if idx == 1 { ret 32 }
+            if idx == 2 { ret 64 }
+            if idx == 3 { ret 128 }
+            if idx == 4 { ret 256 }
+            if idx == 5 { ret 512 }
+            1024
+        }
+
+        fn slots_per_slab(size: ulng): ulng {
+            (PAGE_BYTES - SLOT_START) / size
+        }
+
+        fn class_index(size: ulng, align: ulng): ulng {
+            let needed: ulng = if size > align { size } else { align }
+            let idx: ulng = 0
+            let cap: ulng = 16
+            for cap < needed {
+                cap *= 2
+                idx += 1
+            }
+            idx
+        }
+
+        fn zero_bytes(ref data: byt, count: ulng) {
+            for i: ulng in 0..count {
+                ref byte: byt = data.adr + i
+                byte = 0
+            }
+        }
+
+        fn copy_bytes(ref dst: byt, ref src: byt, count: ulng) {
+            for i: ulng in 0..count {
+                ref db: byt = @cast(byt, dst.adr) + i
+                ref sb: byt = @cast(byt, src.adr) + i
+                db = sb
+            }
+        }
+
+        pub fn new(): Heap {
+            Heap[null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null]
+        }
+
+        fn head_of(ref self: Heap, idx: ulng, full: bln): ref SlabHeader {
+            if full {
+                if idx == 0 { ret self.full0 }
+                if idx == 1 { ret self.full1 }
+                if idx == 2 { ret self.full2 }
+                if idx == 3 { ret self.full3 }
+                if idx == 4 { ret self.full4 }
+                if idx == 5 { ret self.full5 }
+                self.full6
+            } else {
+                if idx == 0 { ret self.avail0 }
+                if idx == 1 { ret self.avail1 }
+                if idx == 2 { ret self.avail2 }
+                if idx == 3 { ret self.avail3 }
+                if idx == 4 { ret self.avail4 }
+                if idx == 5 { ret self.avail5 }
+                self.avail6
+            }
+        }
+
+        fn set_head(ref self: Heap, idx: ulng, full: bln, ref value: SlabHeader) {
+            if full {
+                if idx == 0 { self.full0.adr = value.adr
+                    ret }
+                if idx == 1 { self.full1.adr = value.adr
+                    ret }
+                if idx == 2 { self.full2.adr = value.adr
+                    ret }
+                if idx == 3 { self.full3.adr = value.adr
+                    ret }
+                if idx == 4 { self.full4.adr = value.adr
+                    ret }
+                if idx == 5 { self.full5.adr = value.adr
+                    ret }
+                self.full6.adr = value.adr
+            } else {
+                if idx == 0 { self.avail0.adr = value.adr
+                    ret }
+                if idx == 1 { self.avail1.adr = value.adr
+                    ret }
+                if idx == 2 { self.avail2.adr = value.adr
+                    ret }
+                if idx == 3 { self.avail3.adr = value.adr
+                    ret }
+                if idx == 4 { self.avail4.adr = value.adr
+                    ret }
+                if idx == 5 { self.avail5.adr = value.adr
+                    ret }
+                self.avail6.adr = value.adr
+            }
+        }
+
+        fn push_slab(ref self: Heap, idx: ulng, full: bln, ref slab: SlabHeader) {
+            ref old: SlabHeader = head_of(self, idx, full)
+            slab.prev.adr = null
+            slab.next.adr = old.adr
+            if old.adr != null {
+                old.prev.adr = slab.adr
+            }
+            set_head(self, idx, full, slab)
+        }
+
+        fn unlink_slab(ref self: Heap, idx: ulng, full: bln, ref slab: SlabHeader) {
+            if slab.prev.adr != null {
+                slab.prev.next.adr = slab.next.adr
+            } else {
+                ref replacement: SlabHeader = slab.next
+                set_head(self, idx, full, replacement)
+            }
+            if slab.next.adr != null {
+                slab.next.prev.adr = slab.prev.adr
+            }
+            slab.prev.adr = null
+            slab.next.adr = null
+        }
+
+        fn new_slab(ref self: Heap, idx: ulng): ref SlabHeader {
+            ref raw: byt = Linux.alloc_pages(PAGE_BYTES)
+            if raw.adr == null {
+                ret null
+            }
+            ref slab: SlabHeader = @cast(SlabHeader, raw.adr)
+            slab = SlabHeader[SLAB_MAGIC, idx, 0, 0, null, null, null]
+            push_slab(self, idx, false, slab)
+            slab
+        }
+
+        fn alloc_small(ref self: Heap, idx: ulng): ref byt {
+            let size: ulng = class_size(idx)
+            let cap: ulng = slots_per_slab(size)
+            ref slab: SlabHeader = head_of(self, idx, false)
+            if slab.adr == null {
+                ref fresh: SlabHeader = new_slab(self, idx)
+                if fresh.adr == null {
+                    ret null
+                }
+                slab.adr = fresh.adr
+            }
+            if slab.free_head.adr != null {
+                ref slot: FreeSlot = @cast(FreeSlot, slab.free_head.adr)
+                slab.free_head.adr = slot.next.adr
+                slab.live_count += 1
+                if slab.live_count >= cap {
+                    unlink_slab(self, idx, false, slab)
+                    push_slab(self, idx, true, slab)
+                }
+                ret @cast(byt, slot.adr)
+            }
+            let index: ulng = slab.bump
+            slab.bump = index + 1
+            slab.live_count += 1
+            if slab.live_count >= cap {
+                unlink_slab(self, idx, false, slab)
+                push_slab(self, idx, true, slab)
+            }
+            let offset: ulng = SLOT_START + index * size
+            @cast(byt, slab.adr) + offset
+        }
+
+        fn alloc_large(ref self: Heap, size: ulng, align: ulng): ref byt {
+            if align <= 2048 {
+                let pad: ulng = if align > 64 { align } else { 64 }
+                if size > @max(ulng) - pad {
+                    ret null
+                }
+                let map_size: ulng = round_pages(pad + size)
+                if map_size == 0 {
+                    ret null
+                }
+                ref raw: byt = Linux.alloc_pages(map_size)
+                if raw.adr == null {
+                    ret null
+                }
+                ref header: LargeHeader = @cast(LargeHeader, raw.adr)
+                ref old: LargeHeader = self.large_head
+                header = LargeHeader[LARGE_MAGIC, raw, map_size, size, null, null]
+                if old.adr != null {
+                    old.prev.adr = header.adr
+                    header.next.adr = old.adr
+                }
+                self.large_head.adr = header.adr
+                ret @cast(byt, raw.adr) + pad
+            }
+            if align > @max(ulng) - PAGE_BYTES {
+                ret null
+            }
+            if size > @max(ulng) - PAGE_BYTES - align {
+                ret null
+            }
+            let need: ulng = PAGE_BYTES + align + size
+            let map_size: ulng = round_pages(need)
+            if map_size == 0 {
+                ret null
+            }
+            ref raw: byt = Linux.alloc_pages(map_size)
+            if raw.adr == null {
+                ret null
+            }
+            let base_word: ulng = word_of(raw)
+            if base_word > @max(ulng) - PAGE_BYTES {
+                Linux.free_pages(raw, map_size)
+                ret null
+            }
+            let start: ulng = base_word + PAGE_BYTES
+            if start > @max(ulng) - (align - 1) {
+                Linux.free_pages(raw, map_size)
+                ret null
+            }
+            let delta: ulng = align_up(start, align) - base_word
+            ref aligned: byt = raw.adr + delta
+            ref header: LargeHeader = @cast(LargeHeader, aligned.adr - 64)
+            ref old: LargeHeader = self.large_head
+            header = LargeHeader[LARGE_MAGIC, raw, map_size, size, null, null]
+            if old.adr != null {
+                old.prev.adr = header.adr
+                header.next.adr = old.adr
+            }
+            self.large_head.adr = header.adr
+            aligned
+        }
+
+        pub fn alloc(ref self: Heap, size: ulng): ref byt {
+            alloc_aligned(self, size, 16)
+        }
+
+        pub fn alloc_aligned(ref self: Heap, size: ulng, align: ulng): ref byt {
+            if size == 0 || !is_power_of_two(align) {
+                ret null
+            }
+            if size <= 1024 && align <= 64 {
+                ret alloc_small(self, class_index(size, align))
+            }
+            alloc_large(self, size, align)
+        }
+
+        pub fn alloc_zeroed(ref self: Heap, count: ulng, elem_size: ulng): ref byt {
+            if count == 0 || elem_size == 0 || count > @max(ulng) / elem_size {
+                ret null
+            }
+            let size: ulng = count * elem_size
+            ref raw: byt = alloc(self, size)
+            if raw.adr != null {
+                zero_bytes(raw, size)
+            }
+            raw
+        }
+
+        fn size_of_ptr(ref ptr: byt): ulng {
+            let bits: ulng = word_of(ptr)
+            let offset: ulng = bits & (PAGE_BYTES - 1)
+            if offset == 0 {
+                ref header: LargeHeader = @cast(LargeHeader, ptr.adr - 64)
+                if header.magic != LARGE_MAGIC {
+                    @trap()
+                }
+                ret header.user_size
+            }
+            if offset < SLOT_START {
+                @trap()
+            }
+            ref page: byt = ptr.adr - offset
+            ref magic_cell: ulng = @cast(ulng, page.adr)
+            let magic: ulng = magic_cell
+            if magic == LARGE_MAGIC {
+                ref header: LargeHeader = @cast(LargeHeader, page.adr)
+                ret header.user_size
+            }
+            if magic != SLAB_MAGIC {
+                @trap()
+            }
+            ref slab: SlabHeader = @cast(SlabHeader, page.adr)
+            if slab.class_idx >= 7 {
+                @trap()
+            }
+            class_size(slab.class_idx)
+        }
+
+        pub fn usable_size(self: Heap, ref ptr: byt): ulng {
+            if ptr.adr == null {
+                ret 0
+            }
+            size_of_ptr(ptr)
+        }
+
+        fn unlink_large(ref self: Heap, ref header: LargeHeader) {
+            if header.prev.adr != null {
+                header.prev.next.adr = header.next.adr
+            } else {
+                self.large_head.adr = header.next.adr
+            }
+            if header.next.adr != null {
+                header.next.prev.adr = header.prev.adr
+            }
+        }
+
+        fn free_large_header(ref self: Heap, ref header: LargeHeader) {
+            let map_size: ulng = header.map_size
+            ref map_base: byt = header.map_base
+            unlink_large(self, header)
+            Linux.free_pages(map_base, map_size)
+        }
+
+        // Double-free is unchecked; callers must not free an already-freed pointer.
+        pub fn free(ref self: Heap, ref ptr: byt) {
+            if ptr.adr == null {
+                ret
+            }
+            let bits: ulng = word_of(ptr)
+            let offset: ulng = bits & (PAGE_BYTES - 1)
+            if offset == 0 {
+                ref header: LargeHeader = @cast(LargeHeader, ptr.adr - 64)
+                if header.magic != LARGE_MAGIC {
+                    @trap()
+                }
+                free_large_header(self, header)
+                ret
+            }
+            if offset < SLOT_START {
+                @trap()
+            }
+            ref page: byt = ptr.adr - offset
+            ref magic_cell: ulng = @cast(ulng, page.adr)
+            let magic: ulng = magic_cell
+            if magic == LARGE_MAGIC {
+                ref header: LargeHeader = @cast(LargeHeader, page.adr)
+                free_large_header(self, header)
+                ret
+            }
+            if magic != SLAB_MAGIC {
+                @trap()
+            }
+            ref slab: SlabHeader = @cast(SlabHeader, page.adr)
+            if slab.class_idx >= 7 {
+                @trap()
+            }
+            let size: ulng = class_size(slab.class_idx)
+            let cap: ulng = slots_per_slab(size)
+            if (offset - SLOT_START) % size != 0 {
+                @trap()
+            }
+            let index: ulng = (offset - SLOT_START) / size
+            if index >= cap || slab.live_count == 0 {
+                @trap()
+            }
+            let was_full: bln = slab.live_count == cap
+            ref slot: FreeSlot = @cast(FreeSlot, ptr.adr)
+            slot.next.adr = slab.free_head.adr
+            slab.free_head.adr = ptr.adr
+            slab.live_count -= 1
+            let idx: ulng = slab.class_idx
+            if was_full {
+                unlink_slab(self, idx, true, slab)
+                push_slab(self, idx, false, slab)
+            }
+            if slab.live_count == 0 && (slab.prev.adr != null || slab.next.adr != null) {
+                unlink_slab(self, idx, false, slab)
+                Linux.free_pages(@cast(byt, slab.adr), PAGE_BYTES)
+            }
+        }
+
+        // Realloc returns standard (16-byte) alignment; over-alignment from
+        // alloc_aligned is not preserved.
+        pub fn realloc(ref self: Heap, ref ptr: byt, new_size: ulng): ref byt {
+            if ptr.adr == null {
+                ret alloc(self, new_size)
+            }
+            if new_size == 0 {
+                free(self, ptr)
+                ret null
+            }
+            let bits: ulng = word_of(ptr)
+            let offset: ulng = bits & (PAGE_BYTES - 1)
+            if offset >= SLOT_START && new_size <= 1024 {
+                ref page: byt = ptr.adr - offset
+                ref magic_cell: ulng = @cast(ulng, page.adr)
+                let magic: ulng = magic_cell
+                if magic == SLAB_MAGIC {
+                    ref slab: SlabHeader = @cast(SlabHeader, page.adr)
+                    if slab.class_idx < 7 && class_index(new_size, 16) == slab.class_idx {
+                        ret ptr
+                    }
+                }
+            }
+            let old_size: ulng = size_of_ptr(ptr)
+            ref fresh: byt = alloc(self, new_size)
+            if fresh.adr == null {
+                ret null
+            }
+            let copy_size: ulng = if old_size < new_size { old_size } else { new_size }
+            copy_bytes(fresh, ptr, copy_size)
+            free(self, ptr)
+            fresh
+        }
+
+        fn free_class(ref self: Heap, idx: ulng, full: bln) {
+            ref slab: SlabHeader = head_of(self, idx, full)
+            ref none: SlabHeader = null
+            set_head(self, idx, full, none)
+            for slab.adr != null {
+                ref next: SlabHeader = slab.next
+                Linux.free_pages(@cast(byt, slab.adr), PAGE_BYTES)
+                slab.adr = next.adr
+            }
+        }
+
+        fn free_large_all(ref self: Heap) {
+            ref header: LargeHeader = self.large_head
+            self.large_head.adr = null
+            for header.adr != null {
+                let map_size: ulng = header.map_size
+                ref map_base: byt = header.map_base
+                ref next: LargeHeader = header.next
+                Linux.free_pages(map_base, map_size)
+                header.adr = next.adr
+            }
+        }
+
+        pub fn free_all(ref self: Heap) {
+            for idx: ulng in 0..7 {
+                free_class(self, idx, false)
+                free_class(self, idx, true)
+            }
+            free_large_all(self)
+        }
+    }
+}

@@ -1281,6 +1281,77 @@ mod CliTests {
         record(s, run.code == 0 || failure(pool, name, "deep const binary exiting 0", run))
     }
 
+    fn target_syscall_ir(ref pool: Arena, ref s: Suite) {
+        let name: Str = "cli/target/aarch64-linux"
+        if !contains(name, s.filter) { ret }
+        let path: Str = join(pool, [s.dir, "/syscall_target.brf"])
+        let source: Str = "use std.Sys.Linux\nfn main(): int {\n    let pid: lng = Linux.getpid()\n    ref p: byt = Linux.alloc_pages(4096)\n    if p.adr != null { Linux.free_pages(p, 4096) }\n    if pid > 0 { 0 } else { 1 }\n}\n"
+        if !write_file(path, source) {
+            record(s, failure(pool, name, "write syscall source", failed("write failed")))
+            ret
+        }
+        let r: Result = Child.execute(pool, s,
+            [s.compiler, path, "--target", "aarch64-linux-gnu", "--emit-llvm"], "", false)
+        C.unlink(path.data)
+        let ok: bln = r.code == 0 && contains(r.out, "svc #0")
+            && contains(r.out, "{x8}") && contains(r.out, "{x0}")
+            && contains(r.out, "(i64 172)") && contains(r.out, "(i64 222,")
+            && !contains(r.out, "(i64 39)") && !contains(r.out, "(i64 9,")
+            && !contains(r.out, "asm sideeffect \"syscall\"")
+        record(s, ok || failure(pool, name, "aarch64 IR with svc #0 and aarch64 syscall numbers", r))
+    }
+
+    fn unsupported_syscall_target(ref pool: Arena, ref s: Suite) {
+        let raw_name: Str = "cli/target/unsupported-syscall"
+        if contains(raw_name, s.filter) {
+            let path: Str = join(pool, [s.dir, "/unsupported_syscall.brf"])
+            let source: Str = "fn main(): int {\n    @syscall(39)\n    0\n}\n"
+            if !write_file(path, source) {
+                record(s, failure(pool, raw_name, "write syscall source", failed("write failed")))
+            } else {
+                let r: Result = Child.execute(pool, s,
+                    [s.compiler, path, "--target", "riscv64-linux-gnu", "--emit-llvm"], "", false)
+                C.unlink(path.data)
+                let ok: bln = r.code == 1
+                    && contains(r.err, "`@syscall` is only supported on x86_64 and aarch64 targets")
+                record(s, ok || failure(pool, raw_name, "clean unsupported @syscall diagnostic", r))
+            }
+        }
+        let linux_name: Str = "cli/target/unsupported-linux"
+        if contains(linux_name, s.filter) {
+            let path: Str = join(pool, [s.dir, "/unsupported_linux.brf"])
+            let source: Str = "use std.Sys.Linux\nfn main(): int {\n    @convert(int, Linux.getpid())\n}\n"
+            if !write_file(path, source) {
+                record(s, failure(pool, linux_name, "write Linux source", failed("write failed")))
+            } else {
+                let r: Result = Child.execute(pool, s,
+                    [s.compiler, path, "--target", "riscv64-linux-gnu", "--emit-llvm"], "", false)
+                C.unlink(path.data)
+                let ok: bln = r.code == 1
+                    && contains(r.err, "`std.Sys.Linux` requires an x86_64 or aarch64 target")
+                record(s, ok || failure(pool, linux_name, "clean unsupported Linux diagnostic", r))
+            }
+        }
+    }
+
+    fn allocator_ir(ref pool: Arena, ref s: Suite) {
+        let name: Str = "cli/allocators/no-libc-symbols"
+        if !contains(name, s.filter) { ret }
+        let path: Str = join(pool, [s.dir, "/allocator_symbols.brf"])
+        let source: Str = "use std.Arr\nuse std.Sys.Linux\nuse std.Scratch\nuse std.Pool\nuse std.Heap\ntype Item [value: lng]\nfn main(): int {\n    let pid: lng = Linux.getpid()\n    let buf: Arr(byt) = Arr(byt).from(@stack(byt, 64), 64)\n    let scratch: Scratch = Scratch.from(buf)\n    ref s: byt = scratch.alloc(8, 8)\n    let pool: Pool(Item) = Pool(Item).with_slab_capacity(4)\n    ref item: Item = pool.alloc()\n    item = Item[1]\n    pool.release(item)\n    let heap: Heap = Heap.new()\n    ref p: byt = heap.alloc(32)\n    p = 1\n    if heap.usable_size(p) < 32 { ret 1 }\n    heap.free(p)\n    ref large: byt = heap.alloc(5000)\n    ref grown: byt = heap.realloc(large, 6000)\n    heap.free(grown)\n    ref zero: byt = heap.alloc_zeroed(2, 8)\n    heap.free(zero)\n    heap.free_all()\n    pool.free()\n    if pid <= 0 || s.adr == null { ret 2 }\n    0\n}\n"
+        if !write_file(path, source) {
+            record(s, failure(pool, name, "write allocator source", failed("write failed")))
+            ret
+        }
+        let r: Result = Child.execute(pool, s, [s.compiler, path, "--emit-llvm"], "", false)
+        C.unlink(path.data)
+        let bad: bln = contains(r.out, "@malloc") || contains(r.out, "@free")
+            || contains(r.out, "@calloc") || contains(r.out, "@realloc")
+            || contains(r.out, "@aligned_alloc") || contains(r.out, "@mmap")
+        let ok: bln = r.code == 0 && !bad
+        record(s, ok || failure(pool, name, "no libc allocator symbols", r))
+    }
+
     pub fn run(ref pool: Arena, ref s: Suite) {
         let c: Str = s.compiler
         let src: Str = "examples/add.brf"
@@ -1298,8 +1369,8 @@ mod CliTests {
         check(pool, s, "cli/llvm-small", [c, src, "--emit-llvm", "--small"], 0, "minsize optsize")
         check(pool, s, "cli/conflict-llvm-static", [c, src, "--emit-llvm", "--static"], 1,
             "conflicting options `--emit-llvm` and `--static`")
-        check(pool, s, "cli/conflict-llvm-target", [c, src, "--emit-llvm", "--target", "x86_64-pc-linux-gnu"], 1,
-            "conflicting options `--emit-llvm` and `--target`")
+        check(pool, s, "cli/llvm-target", [c, src, "--emit-llvm", "--target", "x86_64-pc-linux-gnu"], 0,
+            "define i32 @main")
         check(pool, s, "cli/conflict-llvm-cpu", [c, src, "--emit-llvm", "--cpu", "x86-64"], 1,
             "conflicting options `--emit-llvm` and `--cpu`")
         check(pool, s, "cli/conflict-llvm-lib", [c, src, "--emit-llvm", "-lm"], 1,
@@ -1310,8 +1381,8 @@ mod CliTests {
         check(pool, s, "cli/missing-cpu", [c, src, "--cpu"], 1, "missing value after `--cpu`")
         check(pool, s, "cli/missing-lib", [c, src, "-l"], 1, "missing value after `-l`")
         check(pool, s, "cli/missing-libdir", [c, src, "-L"], 1, "missing value after `-L`")
-        check(pool, s, "cli/target-equals", [c, src, "--target=x86_64-pc-linux-gnu", "--emit-llvm"], 1,
-            "conflicting options `--emit-llvm` and `--target`")
+        check(pool, s, "cli/target-equals", [c, src, "--target=x86_64-pc-linux-gnu", "--emit-llvm"], 0,
+            "define i32 @main")
         check(pool, s, "cli/lib-missing", [c, src, "-l", "brief_missing_library", "-o", s.exe], 1,
             "failed to run the C compiler")
         check(pool, s, "cli/empty-target", [c, src, "--target", ""], 1,
@@ -1426,6 +1497,9 @@ mod CliTests {
         lto(pool, s)
         debug_cases(pool, s)
         const_stress(pool, s)
+        target_syscall_ir(pool, s)
+        unsupported_syscall_target(pool, s)
+        allocator_ir(pool, s)
         if contains("cli/build", s.filter) {
             record(s, build(pool, s, "cli/build", [c, "build", src, "-o", s.exe], false))
         }

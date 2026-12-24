@@ -1,0 +1,116 @@
+mod std {
+    pub mod Sys {
+        pub mod Linux {
+            pub const PROT_READ: int = 1
+            pub const PROT_WRITE: int = 2
+            pub const MAP_PRIVATE: int = 2
+            pub const MAP_ANONYMOUS: int = 32
+            pub const AT_FDCWD: int = -100
+            pub const O_RDONLY: int = 0
+            pub const O_WRONLY: int = 1
+            pub const O_CREAT: int = 64
+            pub const O_TRUNC: int = 512
+            pub const PAGE_SIZE: ulng = 4096
+
+            type PtrWord [ref p: byt]
+
+            fn word_of(ref p: byt): ulng {
+                let holder: PtrWord = PtrWord[p]
+                ref bits: ulng = @cast(ulng, holder.adr)
+                bits
+            }
+
+            fn from_word(value: ulng): ref byt {
+                let holder: PtrWord = PtrWord[null]
+                ref bits: ulng = @cast(ulng, holder.adr)
+                bits = value
+                holder.p
+            }
+
+            pub fn is_err(r: lng): bln {
+                r < 0 && r >= -4095
+            }
+
+            pub fn errno_of(r: lng): int {
+                if !is_err(r) {
+                    ret 0
+                }
+                @convert(int, -r)
+            }
+
+            pub fn read(fd: int, ref buf: byt, count: ulng): lng {
+                @syscall(SYS_READ, fd, buf.adr, count)
+            }
+
+            pub fn write(fd: int, ref buf: byt, count: ulng): lng {
+                @syscall(SYS_WRITE, fd, buf.adr, count)
+            }
+
+            pub fn openat(dirfd: int, ref path: byt, flags: int, mode: uint): lng {
+                @syscall(SYS_OPENAT, dirfd, path.adr, flags, mode)
+            }
+
+            pub fn close(fd: int): lng {
+                @syscall(SYS_CLOSE, fd)
+            }
+
+            pub fn unlinkat(dirfd: int, ref path: byt, flags: int): lng {
+                @syscall(SYS_UNLINKAT, dirfd, path.adr, flags)
+            }
+
+            pub fn mmap(ref addr: byt, length: ulng, prot: int, flags: int, fd: int, offset: lng): lng {
+                @syscall(SYS_MMAP, addr.adr, length, prot, flags, fd, offset)
+            }
+
+            pub fn munmap(ref addr: byt, length: ulng): lng {
+                @syscall(SYS_MUNMAP, addr.adr, length)
+            }
+
+            pub fn madvise(ref addr: byt, length: ulng, advice: int): lng {
+                @syscall(SYS_MADVISE, addr.adr, length, advice)
+            }
+
+            pub fn getpid(): lng {
+                @syscall(SYS_GETPID)
+            }
+
+            pub fn exit_group(status: int): lng {
+                @syscall(SYS_EXIT_GROUP, status)
+            }
+
+            fn round_up_pages(size: ulng): ulng {
+                if size == 0 || size > @max(ulng) - (PAGE_SIZE - 1) {
+                    ret 0
+                }
+                (size + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1)
+            }
+
+            pub fn alloc_pages(size: ulng): ref byt {
+                if size == 0 {
+                    ret null
+                }
+                let bytes: ulng = round_up_pages(size)
+                if bytes == 0 {
+                    ret null
+                }
+                let mapped: lng = mmap(null, bytes, PROT_READ | PROT_WRITE,
+                    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
+                if is_err(mapped) {
+                    ret null
+                }
+                from_word(@convert(ulng, mapped))
+            }
+
+            pub fn free_pages(ref ptr: byt, size: ulng) {
+                if ptr.adr == null || size == 0 {
+                    ret
+                }
+                let bytes: ulng = round_up_pages(size)
+                if bytes == 0 {
+                    ret
+                }
+                munmap(ptr, bytes)
+            }
+        }
+    }
+}

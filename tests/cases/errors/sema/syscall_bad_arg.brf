@@ -1,0 +1,6 @@
+// expect-error: syscall argument must be an integer or address, found `dbl`
+
+fn main(): int {
+    @syscall(1.5)
+    0
+}

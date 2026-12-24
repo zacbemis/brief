@@ -315,6 +315,17 @@ mod Ir {
                             }
                             cont
                         }
+                        if op == 'Y' {
+                            for k: ulng in 0..inst.otherwise {
+                                let arg: Argument = function.arguments.(inst.target + k)
+                                if Types.is_pointer(arg.ty)
+                                    || stack_value_tainted(function, arg.value, tainted_temp, tainted_local) {
+                                    escapes.(fi) = true
+                                    break
+                                }
+                            }
+                            cont
+                        }
                         let left_tainted: bln = stack_value_tainted(function, inst.left,
                             tainted_temp, tainted_local)
                         let right_tainted: bln = stack_value_tainted(function, inst.right,
@@ -600,6 +611,17 @@ mod Ir {
                     }
                     cont
                 }
+                if op == 'Y' {
+                    for k: ulng in 0..inst.otherwise {
+                        let arg: Argument = function.arguments.(inst.target + k)
+                        if Types.is_pointer(arg.ty)
+                            || stack_value_tainted(function, arg.value, tainted_temp, tainted_local) {
+                            escaped = true
+                            break
+                        }
+                    }
+                    cont
+                }
                 if Ops.is_equality(op) || Ops.is_ordering(op) {
                     if stack_value_tainted(function, inst.left, tainted_temp, tainted_local)
                         || stack_value_tainted(function, inst.right, tainted_temp, tainted_local) {
@@ -752,6 +774,7 @@ mod Ir {
         }
 
         if node.kind == 'C' { ret lower_call(state, nodes, id, node) }
+        if node.kind == 'Y' { ret lower_syscall(state, nodes, node) }
         if node.kind == 'c' { ret lower_const_node(state, node) }
         if node.kind == 'j' { ret lower_string(state, node) }
         if node.kind == 'l' { ret lower_list(state, nodes, node) }

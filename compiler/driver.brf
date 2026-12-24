@@ -189,6 +189,30 @@ mod Driver {
         machine == 62 || machine == 3
     }
 
+    pub fn syscall_arch(target: Str): chr {
+        if !target.is_empty() {
+            if target.starts_with("x86_64") || target.starts_with("amd64") { ret 'x' }
+            if target.starts_with("aarch64") || target.starts_with("arm64") { ret 'a' }
+            ret 'u'
+        }
+        let path: Str = "/proc/self/exe"
+        let fd: int = open(path.data, 0, 0)
+        if fd < 0 { ret 'x' }
+        ref header: byt = @stack(byt, 20)
+        let n: lng = read(fd, header, 20)
+        close(fd)
+        if n < 20 { ret 'x' }
+        if buffer_byte(header, 0) != 127 || buffer_byte(header, 1) != 69
+            || buffer_byte(header, 2) != 76 || buffer_byte(header, 3) != 70 {
+            ret 'u'
+        }
+        let machine: ulng = @convert(ulng, buffer_byte(header, 18))
+            | (@convert(ulng, buffer_byte(header, 19)) << 8)
+        if machine == 62 { ret 'x' }
+        if machine == 183 { ret 'a' }
+        'u'
+    }
+
     fn is_x86_target(target: Str): bln {
         if target.is_empty() { ret host_is_x86() }
         target.starts_with("x86") || target.starts_with("amd64") || target.starts_with("i386")

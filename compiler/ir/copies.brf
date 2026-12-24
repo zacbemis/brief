@@ -85,7 +85,7 @@ mod Ir {
             for k: ulng in i + 1..target {
                 let mid: Inst = function.instructions.(k)
                 if mid.op == '\0' || mid.op == 'K' { cont }
-                if mid.op == 'C' || mid.op == ':' || mid.op == 'j' || mid.op == '?'
+                if mid.op == 'C' || mid.op == 'Y' || mid.op == ':' || mid.op == 'j' || mid.op == '?'
                     || mid.op == 'r' || mid.op == 'x' {
                     safe = false
                     break
