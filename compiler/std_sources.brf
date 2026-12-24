@@ -16,36 +16,53 @@ mod StdSources {
     // overrides those guesses.
     type Root [value: Str, owned: bln]
     type Entry [a: Str, b: Str, c: Str, file: Str]
-    type Selection [defined: bln, selected: bln]
+    type Selection [defined: bln, selected: bln, explicit: bln]
     pub type Result [error: Diag.Error, owned_message: bln]
 
     // The program is passed by reference: appending files grows its vectors,
     // and the caller must observe the reallocated buffers.
-    pub fn add(ref program: Ast.Program, ref files: Source.Files, argv0: Str, first: Str, arch: chr): Result {
+    pub fn add(ref program: Ast.Program, ref files: Source.Files, argv0: Str, first: Str, arch: chr,
+        no_libc: bln): Result {
         let root: Root = find_root(argv0, first)
         let source: Arr(byt) = files.bytes.values()
         let needed: Vec(Selection) = Vec(Selection).with_capacity(count())
         for i: ulng in 0..count() {
-            needed.add(Selection[already_defined(program, source, entry(i)), false])
+            needed.add(Selection[already_defined(program, source, entry(i)), false, false])
         }
         for i: ulng in 0..program.imports.len() {
             let path: Diag.Span = program.imports.(i).path
             let lexer: Lexer = Lexer.start(source.slice(0, path.end), path.start)
             let first_token: Lexer.Token = lexer.next()
-            if lexer.matches(first_token, "std") { scan_path(needed, lexer, true) }
+            if lexer.matches(first_token, "std") { scan_path(needed, lexer, true, no_libc, arch) }
         }
         for i: ulng in 0..files.inputs.len() {
-            scan(needed, source, files.inputs.(i))
+            scan(needed, source, files.inputs.(i), no_libc, arch)
+        }
+        let user_num_needs_parse: bln = needed.(14).defined && needed.(23).defined && !has_num_parse(program, source)
+        if user_num_needs_parse {
+            require(needed, 1, no_libc)
+            require(needed, 7, no_libc)
+            require(needed, 0, no_libc)
+            if !no_libc { require(needed, 8, no_libc) }
         }
         let result: Result = Result[Diag.none(), false]
+        let num_loaded: bln = false
         for i: ulng in 0..count() {
             // Earlier entries may have loaded this module from a shared file.
-            if !needed.(i).selected || already_defined(program, files.bytes.values(), entry(i)) { cont }
+            if !needed.(i).selected { cont }
+            if unavailable(i, no_libc) {
+                if needed.(i).explicit {
+                    result = Result[Diag.error(0, unavailable_message(i)), false]
+                    break
+                }
+                cont
+            }
+            if already_defined(program, files.bytes.values(), entry(i)) { cont }
             if entry(i).file == "sys/linux.brf" && arch == 'u' {
                 result = Result[Diag.error(0, "`std.Sys.Linux` requires an x86_64 or aarch64 target"), false]
                 break
             }
-            let path: Str = join(root.value, entry(i).file)
+            let path: Str = join(root.value, entry_file(i, no_libc))
             let failure: Str = Source.read_owned(files, path)
             if !failure.is_empty() && entry(i).file == "sys/errno_linux.brf" {
                 memory.free(failure.data)
@@ -68,10 +85,34 @@ mod StdSources {
                 let arch_file: Str = if arch == 'x' { "sys/linux_x86_64.brf" } else { "sys/linux_aarch64.brf" }
                 if !append_file(program, files, root.value, arch_file, result) { break }
             }
+            if entry(i).file == "num.brf" { num_loaded = true }
+        }
+        if (num_loaded || user_num_needs_parse) && result.error.message.is_empty() {
+            let parse_file: Str = if no_libc { "num_parse_nolibc.brf" } else { "num_parse_libc.brf" }
+            append_file(program, files, root.value, parse_file, result)
         }
         if root.owned { memory.free(root.value.data) }
         needed.free()
         result
+    }
+
+    fn unavailable(i: ulng, no_libc: bln): bln {
+        no_libc && (i == 8 || i == 10 || i == 13)
+    }
+
+    fn unavailable_message(i: ulng): Str {
+        if i == 8 { ret "`std.Sys.LibC` is unavailable with `--no-libc`" }
+        if i == 10 { ret "`std.Sys.Errno` is unavailable with `--no-libc`" }
+        "`std.Process` is unavailable with `--no-libc`"
+    }
+
+    fn entry_file(i: ulng, no_libc: bln): Str {
+        if no_libc {
+            if i == 0 { ret "mem/memory_nolibc.brf" }
+            if i == 11 { ret "io/io_nolibc.brf" }
+            if i == 12 { ret "io/file_nolibc.brf" }
+        }
+        entry(i).file
     }
 
     fn append_file(ref program: Ast.Program, ref files: Source.Files, root: Str, rel: Str, ref result: Result): bln {
@@ -129,19 +170,23 @@ mod StdSources {
         Entry["std", "Heap", "", "mem/heap.brf"]
     }
 
-    fn scan(ref needed: Vec(Selection), source: Arr(byt), input: Source.Input) {
+    fn scan(ref needed: Vec(Selection), source: Arr(byt), input: Source.Input, no_libc: bln,
+        arch: chr) {
         let lexer: Lexer = Lexer.start(source.slice(0, input.end), input.start)
         let after_dot: bln = false
         for {
             let first: Lexer.Token = lexer.next()
             if first.span.start == input.end { break }
-            if !after_dot && lexer.matches(first, "std") { scan_path(needed, lexer, false) }
+            if !after_dot && lexer.matches(first, "std") {
+                scan_path(needed, lexer, false, no_libc, arch)
+            }
             after_dot = lexer.matches(first, ".")
         }
     }
 
     // Only parsed imports and module aliases can request the entire std root.
-    fn scan_path(ref needed: Vec(Selection), probe: Lexer, allow_root: bln) {
+    fn scan_path(ref needed: Vec(Selection), probe: Lexer, allow_root: bln, no_libc: bln,
+        arch: chr) {
         let name: Str = ""
         let child: Str = ""
         for i: ulng in 0..2 {
@@ -153,51 +198,68 @@ mod StdSources {
             else { child = probe.text(segment) }
         }
         if name.is_empty() && !allow_root { ret }
+        let broad_sys: bln = name == "Sys" && child.is_empty()
         for i: ulng in 0..count() {
             let data: Entry = entry(i)
             if !name.is_empty() && data.b != name { cont }
             if !child.is_empty() && !data.c.is_empty() && data.c != child { cont }
-            require(needed, i)
+            if broad_sys && no_libc && unavailable(i, no_libc) { cont }
+            if broad_sys && arch == 'u' && data.file == "sys/linux.brf" { cont }
+            needed.(i).explicit = true
+            require(needed, i, no_libc)
         }
     }
 
     // Mark before descending: hash and numeric modules share source files.
-    fn require(ref needed: Vec(Selection), i: ulng) {
+    fn require(ref needed: Vec(Selection), i: ulng, no_libc: bln) {
         if needed.(i).defined || needed.(i).selected { ret }
         needed.(i).selected = true
         let data: Entry = entry(i)
         if data.b == "Vec" || data.b == "Arena" {
-            require(needed, 1) // Arr
-            require(needed, 0) // memory
+            require(needed, 1, no_libc) // Arr
+            require(needed, 0, no_libc) // memory
         } else if data.b == "Arr" || data.b == "Str" {
-            require(needed, 0) // memory
+            require(needed, 0, no_libc) // memory
         } else if data.file == "collections/hash.brf" {
-            require(needed, 2) // Vec
-            require(needed, 3) // HashTable
+            require(needed, 2, no_libc) // Vec
+            require(needed, 3, no_libc) // HashTable
         } else if data.c == "CString" {
-            require(needed, 7) // Str
-            require(needed, 0)
+            require(needed, 7, no_libc) // Str
+            require(needed, 0, no_libc)
         } else if data.b == "IO" {
-            require(needed, 7)
-            require(needed, 8) // LibC
-            require(needed, 10) // Errno
-            require(needed, 0) // memory
+            require(needed, 7, no_libc)
+            require(needed, 0, no_libc) // memory
+            if no_libc {
+                require(needed, 24, no_libc) // Linux
+            } else {
+                require(needed, 8, no_libc) // LibC
+                require(needed, 10, no_libc) // Errno
+            }
         } else if data.b == "File" || data.b == "Process" {
-            require(needed, 1)
-            require(needed, 8)
-            require(needed, 9) // CString
-            if data.b == "File" { require(needed, 2) }
-            else { require(needed, 10) }
+            require(needed, 1, no_libc)
+            require(needed, 9, no_libc) // CString
+            if no_libc {
+                if data.b == "File" {
+                    require(needed, 24, no_libc) // Linux
+                    require(needed, 2, no_libc) // Vec
+                }
+            } else {
+                require(needed, 8, no_libc)
+                if data.b == "File" { require(needed, 2, no_libc) }
+                else { require(needed, 10, no_libc) }
+            }
         } else if data.file == "num.brf" {
-            require(needed, 14) // num
-            require(needed, 1)
-            require(needed, 7)
-            require(needed, 0)
-            require(needed, 8)
+            require(needed, 14, no_libc) // num
+            require(needed, 1, no_libc)
+            require(needed, 7, no_libc)
+            require(needed, 0, no_libc)
+            if !no_libc { require(needed, 8, no_libc) }
         } else if data.b == "Scratch" {
-            require(needed, 1) // Arr
+            require(needed, 1, no_libc) // Arr
         } else if data.b == "Pool" || data.b == "Heap" {
-            require(needed, 24) // Linux
+            require(needed, 24, no_libc) // Linux
+        } else if no_libc && data.b == "memory" {
+            require(needed, 27, no_libc) // Heap
         }
     }
 
@@ -226,6 +288,22 @@ mod StdSources {
         }
         parent.parent != Ast.absent() && program.modules.(parent.parent).parent == Ast.absent()
             && spelling(source, parent.name) == data.a && spelling(source, name) == data.b
+    }
+
+    fn has_num_parse(program: Ast.Program, source: Arr(byt)): bln {
+        for i: ulng in 0..program.functions.len() {
+            let func: Ast.Function = program.functions.(i)
+            if spelling(source, func.name) != "parse_dbl" { cont }
+            if func.scope == Ast.absent() { cont }
+            let num_module: Ast.Module = program.modules.(func.scope)
+            if spelling(source, num_module.name) != "num" { cont }
+            if num_module.parent == Ast.absent() { cont }
+            let std_module: Ast.Module = program.modules.(num_module.parent)
+            if spelling(source, std_module.name) != "std" { cont }
+            if std_module.parent == Ast.absent() { cont }
+            if program.modules.(std_module.parent).parent == Ast.absent() { ret true }
+        }
+        false
     }
 
     fn spelling(source: Arr(byt), span: Diag.Span): Str {

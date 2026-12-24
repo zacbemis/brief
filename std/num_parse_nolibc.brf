@@ -1,0 +1,345 @@
+use std.Arr
+use std.Str
+
+mod std {
+    mod num {
+        fn big_trim(ref a: BigInt) {
+            for a.len > 0 && a.limbs.(a.len - 1) == 0 {
+                a.len -= 1
+            }
+        }
+
+        fn big_copy(ref dst: BigInt, ref src: BigInt) {
+            for i: ulng in 0..src.len {
+                dst.limbs.(i) = src.limbs.(i)
+            }
+            dst.len = src.len
+        }
+
+        fn big_mul_pow5(ref a: BigInt, exp: int) {
+            if exp <= 0 || a.len == 0 {
+                ret
+            }
+            let remaining: int = exp
+            for remaining >= 12 {
+                big_mul_small(a, 244140625)
+                remaining -= 12
+            }
+            if remaining > 0 {
+                let factor: ulng = 1
+                for 0..remaining {
+                    factor *= 5
+                }
+                big_mul_small(a, factor)
+            }
+        }
+
+        fn big_div2(ref a: BigInt) {
+            if a.len == 0 {
+                ret
+            }
+            let carry: ulng = 0
+            let i: ulng = a.len
+            for i > 0 {
+                i -= 1
+                let cur: ulng = carry * 1000000000 + a.limbs.(i)
+                a.limbs.(i) = cur / 2
+                carry = cur % 2
+            }
+            big_trim(a)
+        }
+
+        fn big_strip_zeros(ref a: BigInt): ulng {
+            let zeros: ulng = 0
+            if a.len == 0 { ret 0 }
+            for a.len > 0 && a.limbs.(0) == 0 {
+                for i: ulng in 0..(a.len - 1) {
+                    a.limbs.(i) = a.limbs.(i + 1)
+                }
+                a.len -= 1
+                zeros += 9
+            }
+            if a.len == 0 { ret zeros }
+            for a.limbs.(0) % 10 == 0 {
+                let carry: ulng = 0
+                let i: ulng = a.len
+                for i > 0 {
+                    i -= 1
+                    let cur: ulng = carry * 1000000000 + a.limbs.(i)
+                    a.limbs.(i) = cur / 10
+                    carry = cur % 10
+                }
+                zeros += 1
+                big_trim(a)
+                if a.len == 0 { break }
+            }
+            zeros
+        }
+
+        fn big_add_digit(ref a: BigInt, digit: ulng) {
+            if digit == 0 && a.len == 0 {
+                ret
+            }
+            let carry: ulng = digit
+            let i: ulng = 0
+            for carry > 0 {
+                if i >= a.len {
+                    a.limbs.(i) = carry
+                    a.len = i + 1
+                    ret
+                }
+                let sum: ulng = a.limbs.(i) + carry
+                a.limbs.(i) = sum % 1000000000
+                carry = sum / 1000000000
+                i += 1
+            }
+        }
+
+        fn limb_digits(value: ulng): ulng {
+            let count: ulng = 1
+            let n: ulng = value
+            for n >= 10 {
+                n /= 10
+                count += 1
+            }
+            count
+        }
+
+        fn big_decimal_digits(ref a: BigInt): ulng {
+            if a.len == 0 {
+                ret 0
+            }
+            (a.len - 1) * 9 + limb_digits(a.limbs.(a.len - 1))
+        }
+
+        fn compare_pow2(ref n: BigInt, ref d: BigInt, base_exp: int, e: int,
+            ref tmp: BigInt): int {
+            let shift: int = base_exp - e
+            if shift >= 0 {
+                big_copy(tmp, n)
+                big_mul_pow2(tmp, shift)
+                ret big_cmp(tmp, d)
+            }
+            big_copy(tmp, d)
+            big_mul_pow2(tmp, -shift)
+            big_cmp(n, tmp)
+        }
+
+        fn big_div_round(ref n: BigInt, ref d: BigInt, shift: int, ref a: BigInt,
+            ref r: BigInt, ref tmp: BigInt): ulng {
+            big_copy(a, n)
+            big_copy(r, d)
+            if shift >= 0 {
+                big_mul_pow2(a, shift)
+            } else {
+                big_mul_pow2(r, -shift)
+            }
+            let k: int = 0
+            big_copy(tmp, r)
+            for k < 60 && big_cmp(tmp, a) <= 0 {
+                big_mul_small(tmp, 2)
+                k += 1
+            }
+            let q: ulng = 0
+            if k > 0 {
+                big_div2(tmp)
+                let j: int = k - 1
+                let one: ulng = 1
+                for j >= 0 {
+                    if big_cmp(a, tmp) >= 0 {
+                        big_sub_in_place(a, tmp)
+                        let bit: ulng = one << @convert(ulng, j)
+                        q = q | bit
+                    }
+                    big_div2(tmp)
+                    j -= 1
+                }
+            }
+            big_mul_small(a, 2)
+            let cmp: int = big_cmp(a, r)
+            if cmp > 0 || (cmp == 0 && (q & 1) == 1) {
+                q += 1
+            }
+            q
+        }
+
+        fn parse_bits(s: Str, is_double: bln): ulng {
+            if !is_valid_float_str(s) {
+                @trap()
+            }
+            let digits: BigInt = BigInt[Arr(ulng).from(@stack(ulng, 140), 140), 0]
+            let n_big: BigInt = BigInt[Arr(ulng).from(@stack(ulng, 140), 140), 0]
+            let d_big: BigInt = BigInt[Arr(ulng).from(@stack(ulng, 140), 140), 0]
+            let tmp: BigInt = BigInt[Arr(ulng).from(@stack(ulng, 140), 140), 0]
+            let a_big: BigInt = BigInt[Arr(ulng).from(@stack(ulng, 140), 140), 0]
+            let r_big: BigInt = BigInt[Arr(ulng).from(@stack(ulng, 140), 140), 0]
+
+            let len: ulng = s.len()
+            let i: ulng = 0
+            let neg: bln = false
+            let first: byt = s.byte_at(0)
+            if first == 45 {
+                neg = true
+                i = 1
+            } else if first == 43 {
+                i = 1
+            }
+            let frac_digits: lng = 0
+            let seen_dot: bln = false
+            let exp_val: lng = 0
+            let exp_neg: bln = false
+            let has_exp: bln = false
+            let started: bln = false
+            let sig_count: ulng = 0
+            let dropped_digits: lng = 0
+            let sticky: bln = false
+            for i < len {
+                let b: byt = s.byte_at(i)
+                if b >= 48 && b <= 57 {
+                    if has_exp {
+                        if exp_val < 1000000000000000 {
+                            exp_val = exp_val * 10 + @convert(lng, b - 48)
+                            if exp_val > 1000000000000000 {
+                                exp_val = 1000000000000000
+                            }
+                        }
+                    } else {
+                        let digit: ulng = @convert(ulng, b - 48)
+                        if seen_dot && frac_digits < 1000000000000000 {
+                            frac_digits += 1
+                        }
+                        if !started {
+                            if digit != 0 {
+                                started = true
+                                sig_count = 1
+                                big_mul_small(digits, 10)
+                                big_add_digit(digits, digit)
+                            }
+                        } else if sig_count < 770 {
+                            big_mul_small(digits, 10)
+                            big_add_digit(digits, digit)
+                            sig_count += 1
+                        } else {
+                            if dropped_digits < 1000000000000000 {
+                                dropped_digits += 1
+                            }
+                            if digit != 0 {
+                                sticky = true
+                            }
+                        }
+                    }
+                } else if b == 46 {
+                    seen_dot = true
+                } else if b == 101 || b == 69 {
+                    has_exp = true
+                    if i + 1 < len && (s.byte_at(i + 1) == 43 || s.byte_at(i + 1) == 45) {
+                        exp_neg = s.byte_at(i + 1) == 45
+                        i += 1
+                    }
+                }
+                i += 1
+            }
+
+            let signed_exp: lng = if exp_neg { -exp_val } else { exp_val }
+            let sign_bit: ulng = if neg {
+                if is_double { 9223372036854775808 } else { 2147483648 }
+            } else {
+                0
+            }
+            if digits.len == 0 {
+                ret sign_bit
+            }
+            let q: lng = signed_exp - frac_digits + dropped_digits
+            if sticky {
+                big_mul_small(digits, 10)
+                big_add_digit(digits, 1)
+                q -= 1
+            } else {
+                let trailing: ulng = big_strip_zeros(digits)
+                q += @convert(lng, trailing)
+            }
+
+            let dec_exp: lng = @convert(lng, big_decimal_digits(digits)) + q
+            if dec_exp > 315 {
+                @trap()
+            }
+            if dec_exp < -330 {
+                ret sign_bit
+            }
+            let floor_log10: lng = dec_exp - 1
+
+            let precision_bits: int = if is_double { 53 } else { 24 }
+            let mantissa_bits: int = if is_double { 52 } else { 23 }
+            let exp_bias: int = if is_double { 1023 } else { 127 }
+            let min_normal_exp: int = if is_double { -1022 } else { -126 }
+            let max_exp: int = if is_double { 1023 } else { 127 }
+            let subnormal_scale: int = if is_double { 1074 } else { 149 }
+
+            let q_int: int = @convert(int, q)
+            if q_int >= 0 {
+                big_copy(n_big, digits)
+                big_mul_pow5(n_big, q_int)
+                big_set_u64(d_big, 1)
+            } else {
+                big_copy(n_big, digits)
+                big_set_u64(d_big, 1)
+                big_mul_pow5(d_big, -q_int)
+            }
+
+            let approx: dbl = @convert(dbl, floor_log10) * 3.321928094887362
+            let e: int = @convert(int, approx)
+            for compare_pow2(n_big, d_big, q_int, e + 1, tmp) >= 0 {
+                e += 1
+            }
+            for compare_pow2(n_big, d_big, q_int, e, tmp) < 0 {
+                e -= 1
+            }
+
+            if e >= min_normal_exp {
+                if e > max_exp {
+                    @trap()
+                }
+                let scale: int = mantissa_bits - e
+                let q_rounded: ulng = big_div_round(n_big, d_big, q_int + scale,
+                    a_big, r_big, tmp)
+                let limit: ulng = 1 << @convert(ulng, precision_bits)
+                if q_rounded >= limit {
+                    q_rounded = q_rounded >> 1
+                    e += 1
+                    if e > max_exp {
+                        @trap()
+                    }
+                }
+                let exp_field: ulng = @convert(ulng, e + exp_bias)
+                let mask: ulng = (1 << @convert(ulng, mantissa_bits)) - 1
+                let mantissa: ulng = q_rounded & mask
+                ret sign_bit | (exp_field << @convert(ulng, mantissa_bits)) | mantissa
+            }
+
+            let q_sub: ulng = big_div_round(n_big, d_big, q_int + subnormal_scale,
+                a_big, r_big, tmp)
+            let sub_limit: ulng = 1 << @convert(ulng, mantissa_bits)
+            if q_sub >= sub_limit {
+                if q_sub > sub_limit {
+                    @trap()
+                }
+                ret sign_bit | sub_limit
+            }
+            sign_bit | q_sub
+        }
+
+        pub fn parse_dbl(s: Str): dbl {
+            let raw: ulng = parse_bits(s, true)
+            let slot: ulng = raw
+            ref value: dbl = @cast(dbl, slot.adr)
+            value
+        }
+
+        pub fn parse_flt(s: Str): flt {
+            let raw: ulng = parse_bits(s, false)
+            let slot: uint = @convert(uint, raw)
+            ref value: flt = @cast(flt, slot.adr)
+            value
+        }
+    }
+}

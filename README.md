@@ -29,7 +29,7 @@ brief examples/base.brf --emit-llvm
 ```
 
 ```text
-usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [-g] [-c] [--emit-llvm] [--no-std] [--small] [--release] [--lto] [--static] [--sanitize=address] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]
+usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [-g] [-c] [--emit-llvm] [--no-std] [--no-libc] [--small] [--release] [--lto] [--static] [--sanitize=address] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]
 ```
 
 Clang (`$CLANG` or `clang`) defaults to `-O0`. Use `--release` for `-O2` or `--small` for `-Oz`; both strip the executable (`-s`) unless `-g` is given, use section GC and compact ELF layout (`--gc-sections`, `-z noseparate-code`, `--build-id=none`), and omit unwind/ident/PLT metadata. When `BRIEF_LD` is unset, optimized modes use `ld.lld` if found; when `BRIEF_LD` is set to an executable file, it is passed via `--ld-path` (otherwise Clang's default linker is used). `--small` also passes `--icf=safe` when using `ld.lld`. `--emit-llvm` writes to stdout or `-o` without linking. It supports `--small` to add `minsize optsize` function attributes. `--release` conflicts with both `--small` and `--emit-llvm`.
@@ -37,6 +37,8 @@ Clang (`$CLANG` or `clang`) defaults to `-O0`. Use `--release` for `-O2` or `--s
 `-c` compiles `.brf` inputs to an object file without linking. Without `-o` it writes `<stem>.o`, using the default output stem and avoiding input paths. It is compatible with `--release`, `--small`, `-g`, `--target`, `--cpu`, `--no-std`, and `--sanitize`, but omits linker-only flags (`-s`, `-Wl,...`, `-fuse-ld`, `--ld-path`, `-static`, `-L`, `-l`, and object inputs). `-c` conflicts with `--emit-llvm`, `--static`, `--lto`, `.o`/`.a` inputs, `-l`, and `-L`.
 
 `--sanitize=address` (or `--sanitize address`) enables AddressSanitizer: emitted Brief functions carry `sanitize_address` and `"frame-pointer"="all"` attributes, and Clang receives `-fsanitize=address` and `-fno-omit-frame-pointer` when compiling or linking. It is compatible with `--emit-llvm` and `-c`, but conflicts with `--static`. Unknown sanitizer names and repeated `--sanitize` options are rejected. `--lto` enables ThinLTO (`-flto=thin`) in `--release` or `--small` builds; it requires one of those modes and conflicts with `--emit-llvm` and `-c`.
+
+`--no-libc` builds zero-libc static Linux executables for x86_64 or aarch64 targets. It emits a naked `_start` entrypoint that calls a hidden `__brief_start` wrapper, which invokes the program's internal `__brief_main` and exits through the `exit_group` syscall. When `main(args: Arr(Str))` is used, the wrapper copies `argv` strings with an inline loop and directly maps and unmaps the argument array with `mmap`/`munmap`. LLVM emits local `memcpy`/`memmove`/`memset`/`memcmp`/`bcmp` routines and a 256-byte zero-initialized heap slot for `std.memory`, and links with `-nostdlib -static` (with section GC in unoptimized builds). `--no-libc` requires an x86_64 or aarch64 Linux target, conflicts with `--sanitize`, `-l`, and `-L`, and otherwise composes with `-g`, `-c`, `--emit-llvm`, `--static`, `--target`, `--cpu`, `--no-std`, `.o`/`.a` inputs, and `--release`/`--small`/`--lto`. Under `--no-libc`, `std.IO`, `std.File`, `std.memory`, and floating-point parsing use syscall and pure-Brief backends; `std.Sys.LibC`, `std.Sys.Errno`, and `std.Process` are unavailable. Keep `@stack` allocations outside any loop that passes stack pointers to syscalls (for example an `EINTR` retry loop), so stack reclamation cannot invalidate a buffer between iterations. When linking external C `.o` files with `--no-libc`, compile them with `-fno-stack-protector` to avoid unresolved stack-protector runtime symbols.
 
 LLVM IR emission marks safe non-exported functions with `memory(none)` or `memory(read)`, attaches cold `!prof` branch weights to trap blocks, and lowers matching `memcpy`/`memmove`/`memset` calls to LLVM intrinsics.
 
@@ -245,9 +247,10 @@ Generic function bodies are type-checked when specialized.
 - `std.Sys.Linux` — zero-libc Linux syscall bindings: architecture-specific `SYS_*` numbers for x86_64 or aarch64, `PROT_*`/`MAP_*`/`O_*`/`AT_FDCWD`/`PAGE_SIZE` flags, wrappers (`read`, `write`, `openat`, `close`, `unlinkat`, `mmap`, `munmap`, `madvise`, `getpid`, `exit_group`), `is_err`, `errno_of`, and page helpers `alloc_pages`/`free_pages`.
 - `std.IO` — `print`, `println`, `eprint`, `eprintln`, and `flush`
 - `std.File` — file I/O (`open`, `read`, `write`, `write_str`, `read_all`, `has_error`, `flush`, `close`)
-- `std.Process` — subprocess execution (`run`)
-- `std.Byt` / `std.Sht` / `std.Usht` / `std.Int` / `std.Uint` / `std.Lng` / `std.Ulng` / `std.Flt` / `std.Dbl` — numeric `parse` and `to_str`. Floating-point `parse` accepts finite numbers only. Release strings from `to_str` with `std.memory.free(s.data)` when done.
-- `std.memory` — `alloc`, `alloc_zeroed`, `alloc_array`, `alloc_aligned`, `realloc`, `realloc_array`, and `free`
+- `std.Process` — subprocess execution (`run`); unavailable under `--no-libc`
+- `std.Byt` / `std.Sht` / `std.Usht` / `std.Int` / `std.Uint` / `std.Lng` / `std.Ulng` / `std.Flt` / `std.Dbl` — numeric `parse` and `to_str`. Floating-point `parse` accepts finite numbers only and uses a pure-Brief decimal parser under `--no-libc`. Release strings from `to_str` with `std.memory.free(s.data)` when done.
+- `std.memory` — `alloc`, `alloc_zeroed`, `alloc_array`, `alloc_aligned`, `realloc`, `realloc_array`, `free`, `copy`, `move`, `set`, `compare`, and `layout`; under `--no-libc` it delegates to `std.Heap` in a static heap slot
+- `std.Sys.LibC` / `std.Sys.Errno` — libc bindings and errno; unavailable under `--no-libc`
 
 ## Bootstrap
 

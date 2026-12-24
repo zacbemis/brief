@@ -34,7 +34,9 @@ mod Sema {
         let name: Str = spelling(declarations.resolver.source, func.name)
         if func.body == Ast.absent() {
             if name == "main" { ret Diag.error(func.name.start, "cannot declare `main` as `extern`") }
-            if name.starts_with("__brief_") { ret Diag.error(func.name.start, "cannot declare `extern` function with reserved `__brief_` prefix") }
+            if name.starts_with("__brief_") && name != "__brief_heap_slot" {
+                ret Diag.error(func.name.start, "cannot declare `extern` function with reserved `__brief_` prefix")
+            }
         }
         let id: ulng = declarations.functions.decls.len()
         let error: Diag.Error = if func.is_contract { declare_contract_function(declarations, func, context, id) }

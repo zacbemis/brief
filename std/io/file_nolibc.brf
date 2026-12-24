@@ -1,0 +1,152 @@
+use std.Arr
+use std.Str
+use std.Vec
+use std.memory
+use std.Sys.CString
+use std.Sys.Linux
+
+mod std {
+    pub mod File {
+        pub type File [
+            fd: int
+            errored: bln
+        ]
+
+        const O_APPEND: int = 1024
+        const O_RDWR: int = 2
+        const MODE_0666: uint = 438
+
+        fn mode_flags(mode: Str, ref valid: bln): int {
+            valid = true
+            if mode == "r" || mode == "rb" { ret Linux.O_RDONLY }
+            if mode == "w" || mode == "wb" { ret Linux.O_WRONLY | Linux.O_CREAT | Linux.O_TRUNC }
+            if mode == "a" || mode == "ab" { ret Linux.O_WRONLY | Linux.O_CREAT | O_APPEND }
+            if mode == "r+" || mode == "rb+" || mode == "r+b" { ret O_RDWR }
+            if mode == "w+" || mode == "wb+" || mode == "w+b" {
+                ret O_RDWR | Linux.O_CREAT | Linux.O_TRUNC
+            }
+            if mode == "a+" || mode == "ab+" || mode == "a+b" {
+                ret O_RDWR | Linux.O_CREAT | O_APPEND
+            }
+            valid = false
+            0
+        }
+
+        pub fn open(path: Str, mode: Str): File {
+            if path.is_empty() || mode.is_empty() {
+                ret File[-1, false]
+            }
+            let valid: bln = false
+            let flags: int = mode_flags(mode, valid)
+            if !valid {
+                ret File[-1, false]
+            }
+            ref c_path: byt = CString.alloc(path)
+            if c_path.adr == null {
+                ret File[-1, false]
+            }
+            let result: lng = Linux.openat(Linux.AT_FDCWD, c_path, flags, MODE_0666)
+            for result == -4 {
+                result = Linux.openat(Linux.AT_FDCWD, c_path, flags, MODE_0666)
+            }
+            memory.free(c_path)
+            if Linux.is_err(result) {
+                ret File[-1, false]
+            }
+            File[@convert(int, result), false]
+        }
+
+        pub fn is_open(ref self: File): bln {
+            self.fd >= 0
+        }
+
+        // Check before closing to distinguish a short read at EOF from an I/O error.
+        pub fn has_error(ref self: File): bln {
+            self.fd >= 0 && self.errored
+        }
+
+        pub fn read(ref self: File, buffer: Arr(byt)): ulng {
+            if self.fd < 0 || buffer.length == 0 || buffer.data.adr == null {
+                ret 0
+            }
+            let total: ulng = 0
+            for total < buffer.length {
+                ref dst: byt = buffer.data.adr + total
+                let n: lng = Linux.read(self.fd, dst, buffer.length - total)
+                if n > 0 {
+                    total += @convert(ulng, n)
+                } else if n == -4 {
+                    cont
+                } else if n == 0 {
+                    break
+                } else {
+                    self.errored = true
+                    break
+                }
+            }
+            total
+        }
+
+        pub fn write(ref self: File, buffer: Arr(byt)): ulng {
+            if self.fd < 0 || buffer.length == 0 || buffer.data.adr == null {
+                ret 0
+            }
+            let total: ulng = 0
+            for total < buffer.length {
+                ref src: byt = buffer.data.adr + total
+                let n: lng = Linux.write(self.fd, src, buffer.length - total)
+                if n > 0 {
+                    total += @convert(ulng, n)
+                } else if n == -4 {
+                    cont
+                } else {
+                    if n < 0 {
+                        self.errored = true
+                    }
+                    break
+                }
+            }
+            total
+        }
+
+        pub fn write_str(ref self: File, value: Str): ulng {
+            write(self, Arr(byt).from(value.data, value.len()))
+        }
+
+        pub fn read_all(ref self: File): Vec(byt) {
+            let out: Vec(byt) = Vec(byt).new()
+            if self.fd < 0 {
+                ret out
+            }
+            let chunk: ulng = 4096
+            for {
+                out.reserve(chunk)
+                let avail: ulng = out.capacity - out.length
+                ref dst: byt = out.data.adr + out.length
+                let n: ulng = read(self, Arr(byt).from(dst, avail))
+                out.length += n
+                if n < avail {
+                    break
+                }
+            }
+            if out.length == 0 {
+                out.free()
+            }
+            out
+        }
+
+        pub fn flush(ref self: File) {
+            []
+        }
+
+        pub fn close(ref self: File) {
+            if self.fd >= 0 {
+                let result: lng = Linux.close(self.fd)
+                if result < 0 {
+                    self.errored = true
+                }
+                self.fd = -1
+            }
+        }
+    }
+}

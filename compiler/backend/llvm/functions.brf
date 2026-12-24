@@ -361,11 +361,14 @@ mod Backend {
         }
 
         fn write_function_attributes(ref out: Writer, small: bln, effect: chr,
-            sanitize_address: bln): bln {
+            sanitize_address: bln, no_libc: bln): bln {
             if small {
                 if !write(out, " minsize optsize") { ret false }
             }
             if !write(out, " nounwind") { ret false }
+            if no_libc {
+                if !write(out, " \"no-builtins\"") { ret false }
+            }
             if effect == 'n' {
                 if !write(out, " memory(none)") { ret false }
             } else if effect == 'r' {
@@ -379,7 +382,7 @@ mod Backend {
 
         fn emit_function(ref out: Writer, program: Ir.Program, id: ulng, small: bln,
             mutates: Vec(bln), effects: Vec(chr), prof: ProfInfo, dbg: DebugInfo,
-            sanitize_address: bln, arch: chr): bln {
+            sanitize_address: bln, arch: chr, no_libc: bln): bln {
             let function: Ir.Function = program.functions.(id)
             if !function.extern_name.is_empty() { ret true }
             let elided: Vec(bln) = param_elisions(program, id, function, mutates)
@@ -390,10 +393,10 @@ mod Backend {
             let sp: ulng = if dbg.enabled { dbg.functions.(id).sp } else { @max(ulng) }
             let decl_loc: ulng = if dbg.enabled { dbg.functions.(id).decl_loc } else { 0 }
             let state: EmitState = EmitState[kinds, 0, false, false, dbg.enabled, decl_loc, @max(ulng), 0,
-                prof.cold_true, prof.cold_false, arch]
+                prof.cold_true, prof.cold_false, arch, no_libc]
             let effect: chr = if id < effects.len() { effects.(id) } else { 'w' }
             let header: bln = emit_function_header(out, program, id, function, small, elided, sp, effect,
-                sanitize_address)
+                sanitize_address, no_libc)
             if !header || !write(out, "start:\n") || !emit_allocas(out, program, function, used, elided, state)
                 || !emit_param_initialization(out, program, function, used, elided, state) {
                 state.kinds.free()
@@ -439,9 +442,10 @@ mod Backend {
         }
 
         fn emit_function_header(ref out: Writer, program: Ir.Program, id: ulng, function: Ir.Function,
-            small: bln, elided: Vec(bln), sp: ulng, effect: chr, sanitize_address: bln): bln {
+            small: bln, elided: Vec(bln), sp: ulng, effect: chr, sanitize_address: bln,
+            no_libc: bln): bln {
             let types: Types.Table = program.types
-            let exported: bln = id == program.main && program.main_args.str_ty == '\0'
+            let exported: bln = id == program.main && program.main_args.str_ty == '\0' && !no_libc
             if exported {
                 if !write(out, "define ") { ret false }
             } else if !write(out, "define internal ") { ret false }
@@ -459,7 +463,7 @@ mod Backend {
                 if !write(out, " ") { ret false }
             }
             if !write(out, "@") { ret false }
-            if !emit_internal_symbol(out, program, id) { ret false }
+            if !emit_internal_symbol(out, program, id, no_libc) { ret false }
             if !write(out, "(") { ret false }
             let first: bln = true
             if aggregate_ret {
@@ -496,23 +500,26 @@ mod Backend {
             }
             if !write(out, ")") { ret false }
             if !write_function_attributes(out, small, if exported { 'w' } else { effect },
-                sanitize_address) { ret false }
+                sanitize_address, no_libc) { ret false }
             if sp != @max(ulng) {
                 if !(write(out, " !dbg !") && emit_number(out, sp)) { ret false }
             }
             write(out, " {\n")
         }
 
-        fn emit_internal_symbol(ref out: Writer, program: Ir.Program, id: ulng): bln {
-            if id == program.main && program.main_args.str_ty == '\0' { ret write(out, "main") }
+        fn emit_internal_symbol(ref out: Writer, program: Ir.Program, id: ulng, no_libc: bln): bln {
+            if id == program.main {
+                if no_libc { ret write(out, "__brief_main") }
+                if program.main_args.str_ty == '\0' { ret write(out, "main") }
+            }
             write(out, "__brief_f") && emit_number(out, id)
         }
 
-        fn emit_symbol_ref(ref out: Writer, program: Ir.Program, id: ulng): bln {
+        fn emit_symbol_ref(ref out: Writer, program: Ir.Program, id: ulng, no_libc: bln): bln {
             let function: Ir.Function = program.functions.(id)
             if !write(out, "@") { ret false }
             if !function.extern_name.is_empty() { ret write(out, function.extern_name) }
-            emit_internal_symbol(out, program, id)
+            emit_internal_symbol(out, program, id, no_libc)
         }
 
         fn emit_allocas(ref out: Writer, program: Ir.Program, function: Ir.Function, used: Vec(bln),
@@ -665,7 +672,7 @@ mod Backend {
                     && write_return_abi(out, ret_ty) && write(out, " ")) { ret false }
             } else if !(write(out, "%t") && emit_number(out, index) && write(out, " = call ")
                 && write_return_abi(out, ret_ty) && write(out, " ")) { ret false }
-            if !emit_symbol_ref(out, program, call.callee) { ret false }
+            if !emit_symbol_ref(out, program, call.callee, state.no_libc) { ret false }
             if !write(out, "(") { ret false }
             let first: bln = true
             if aggregate_ret {

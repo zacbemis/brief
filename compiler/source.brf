@@ -4,7 +4,6 @@ use std.Str
 use std.Sys.CString
 use std.Sys.Errno
 use std.Sys.LibC as C
-use std.Ulng
 use std.Vec
 use std.memory
 
@@ -15,6 +14,29 @@ mod Source {
     pub type Files [bytes: Vec(byt), inputs: Vec(Input)]
 
     pub fn new(): Files { Files[Vec(byt).new(), Vec(Input).new()] }
+
+    pub fn ulng_text(value: ulng): Str {
+        let buf: Arr(byt) = Arr(byt).from(@stack(byt, 20), 20)
+        let pos: ulng = 20
+        let n: ulng = value
+        if n == 0 {
+            pos -= 1
+            buf.(pos) = 48
+        } else {
+            for n > 0 {
+                pos -= 1
+                buf.(pos) = @convert(byt, 48 + (n % 10))
+                n /= 10
+            }
+        }
+        let length: ulng = 20 - pos
+        ref data: byt = memory.alloc(length)
+        for i: ulng in 0..length {
+            ref dst: byt = data.adr + i
+            dst = buf.(pos + i)
+        }
+        Str.from(data, length)
+    }
 
     // Stage 0 reports I/O failures as `failed to read \`path\`: <reason>`, with
     // libc `strerror` text and the raw errno appended for OS errors. These
@@ -29,7 +51,7 @@ mod Source {
 
     fn failure(verb: Str, path: Str, code: int): Str {
         let reason: Str = os_reason(code)
-        let digits: Str = Ulng.to_str(@convert(ulng, code))
+        let digits: Str = ulng_text(@convert(ulng, code))
         let total: ulng = 10 + verb.len() + 2 + path.len() + 3 + reason.len() + 11 + digits.len() + 1
         ref data: byt = memory.alloc(total)
         let n: ulng = 0

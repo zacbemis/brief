@@ -1,0 +1,27 @@
+// compile-flag: --emit-llvm
+// expect-ir-not-contains: llvm.stackrestore.p0
+// expect-ir-not-contains: llvm.stacksave.p0
+// expect-ir-contains: alloca i8
+
+use std.Sys.Linux
+
+type PtrWord [ref p: byt]
+
+fn address(ref p: byt): ulng {
+    let holder: PtrWord = PtrWord[p]
+    ref word: ulng = @cast(ulng, holder.adr)
+    word
+}
+
+fn main(): int {
+    let sum: ulng = 0
+    for i: ulng in 0..64 {
+        ref buf: byt = @stack(byt, 64)
+        buf = @convert(byt, i & 255)
+        let raw: ulng = address(buf)
+        @syscall(Linux.SYS_GETPID, raw)
+        sum += raw
+    }
+    if sum == 0 { ret 1 }
+    0
+}

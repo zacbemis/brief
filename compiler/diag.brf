@@ -1,7 +1,6 @@
 use std.Arr
 use std.IO
 use std.Str
-use std.Ulng
 use std.memory
 
 mod Diag {
@@ -83,7 +82,7 @@ mod Diag {
     }
 
     fn print_number(value: ulng) {
-        let text: Str = Ulng.to_str(value)
+        let text: Str = Source.ulng_text(value)
         IO.eprint(text)
         memory.free(text.data)
     }

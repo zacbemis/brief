@@ -1,0 +1,137 @@
+use std.Heap
+
+mod std {
+    pub mod memory {
+        extern fn __brief_heap_slot(): ref byt
+
+        mod c {
+            pub extern fn memcpy(ref dst: byt, ref src: byt, count: ulng): ref byt
+            pub extern fn memmove(ref dst: byt, ref src: byt, count: ulng): ref byt
+            pub extern fn memset(ref dst: byt, value: int, count: ulng): ref byt
+        }
+
+        const HEAP_SLOT_FITS: int = if @size(Heap) <= 256 { 1 } else { 1 / 0 }
+
+        fn heap_ref(): ref Heap {
+            @cast(Heap, __brief_heap_slot().adr)
+        }
+
+        pub mod layout {
+            pub fn array_size(count: ulng, elem_size: ulng): ulng {
+                if elem_size == 0 || count > @max(ulng) / elem_size {
+                    ret 0
+                }
+                count * elem_size
+            }
+
+            pub fn is_power_of_two(value: ulng): bln {
+                value != 0 && (value & (value - 1)) == 0
+            }
+        }
+
+        pub fn alloc(size: ulng): ref byt {
+            if size == 0 {
+                ret null
+            }
+            ref heap: Heap = heap_ref()
+            heap.alloc(size)
+        }
+
+        pub fn alloc_zeroed(count: ulng, elem_size: ulng): ref byt {
+            if layout.array_size(count, elem_size) == 0 {
+                ret null
+            }
+            ref heap: Heap = heap_ref()
+            heap.alloc_zeroed(count, elem_size)
+        }
+
+        pub fn alloc_array(count: ulng, elem_size: ulng): ref byt {
+            alloc(layout.array_size(count, elem_size))
+        }
+
+        pub fn realloc(ref ptr: byt, new_size: ulng): ref byt {
+            if new_size == 0 {
+                free(ptr)
+                ret null
+            }
+            if ptr.adr == null {
+                ret alloc(new_size)
+            }
+            ref heap: Heap = heap_ref()
+            heap.realloc(ptr, new_size)
+        }
+
+        pub fn realloc_array(ref ptr: byt, count: ulng, elem_size: ulng): ref byt {
+            if count == 0 || elem_size == 0 {
+                ret realloc(ptr, 0)
+            }
+            let size: ulng = layout.array_size(count, elem_size)
+            // Overflow must not take the zero-size path, which would free ptr.
+            if size == 0 {
+                ret null
+            }
+            realloc(ptr, size)
+        }
+
+        pub fn alloc_aligned(size: ulng, align: ulng): ref byt {
+            if size == 0 || !layout.is_power_of_two(align) {
+                ret null
+            }
+            let alignment: ulng = @size(ref byt)
+            if align > alignment {
+                alignment = align
+            }
+
+            let remainder: ulng = size % alignment
+            let rounded_size: ulng = size
+            if remainder != 0 {
+                let padding: ulng = alignment - remainder
+                if size > @max(ulng) - padding {
+                    ret null
+                }
+                rounded_size += padding
+            }
+            ref heap: Heap = heap_ref()
+            heap.alloc_aligned(rounded_size, alignment)
+        }
+
+        pub fn free(ref ptr: byt) {
+            if ptr.adr != null {
+                ref heap: Heap = heap_ref()
+                heap.free(ptr)
+            }
+        }
+
+        pub fn copy(ref dst: byt, ref src: byt, count: ulng) {
+            if count != 0 {
+                c.memcpy(dst, src, count)
+            }
+        }
+
+        pub fn move(ref dst: byt, ref src: byt, count: ulng) {
+            if count != 0 {
+                c.memmove(dst, src, count)
+            }
+        }
+
+        pub fn set(ref dst: byt, value: byt, count: ulng) {
+            if count != 0 {
+                c.memset(dst, @convert(int, value), count)
+            }
+        }
+
+        pub fn compare(ref a: byt, ref b: byt, count: ulng): int {
+            let i: ulng = 0
+            for i < count {
+                ref ap: byt = a.adr + i
+                ref bp: byt = b.adr + i
+                let av: byt = ap
+                let bv: byt = bp
+                if av < bv { ret -1 }
+                if av > bv { ret 1 }
+                i += 1
+            }
+            0
+        }
+    }
+}

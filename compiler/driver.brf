@@ -189,8 +189,39 @@ mod Driver {
         machine == 62 || machine == 3
     }
 
+    fn lower_ascii(byte: byt): byt {
+        if byte >= 65 && byte <= 90 { ret byte + 32 }
+        byte
+    }
+
+    fn contains_text(value: Str, needle: Str): bln {
+        if needle.is_empty() { ret true }
+        if needle.len() > value.len() { ret false }
+        for i: ulng in 0..=(value.len() - needle.len()) {
+            let same: bln = true
+            for j: ulng in 0..needle.len() {
+                if lower_ascii(value.byte_at(i + j)) != lower_ascii(needle.byte_at(j)) {
+                    same = false
+                    break
+                }
+            }
+            if same { ret true }
+        }
+        false
+    }
+
+    fn non_linux_target(target: Str): bln {
+        contains_text(target, "apple") || contains_text(target, "darwin")
+            || contains_text(target, "windows") || contains_text(target, "win32")
+            || contains_text(target, "mingw") || contains_text(target, "msvc")
+            || contains_text(target, "freebsd") || contains_text(target, "openbsd")
+            || contains_text(target, "netbsd") || contains_text(target, "wasm")
+    }
+
     pub fn syscall_arch(target: Str): chr {
         if !target.is_empty() {
+            if non_linux_target(target) || !contains_text(target, "linux") { ret 'u' }
+            if contains_text(target, "ilp32") || target.starts_with("aarch64_be") { ret 'u' }
             if target.starts_with("x86_64") || target.starts_with("amd64") { ret 'x' }
             if target.starts_with("aarch64") || target.starts_with("arm64") { ret 'a' }
             ret 'u'
@@ -223,7 +254,7 @@ mod Driver {
     // small optimizes for code size; both strip and use compact ELF layout.
     pub fn link_llvm(output: Str, il: Str, release: bln, small: bln, static_link: bln,
         target: Str, cpu: Str, objects: Arr(Str), libs: Arr(Str), lib_dirs: Arr(Str), debug: bln,
-        compile_only: bln, sanitize_address: bln, lto: bln): Str {
+        compile_only: bln, sanitize_address: bln, lto: bln, no_libc: bln): Str {
         let clang: Str = env("CLANG")
         if clang.is_empty() { clang = "clang" }
         let linker: Str = resolve_linker()
@@ -255,7 +286,7 @@ mod Driver {
                 if configured.is_empty() && !linker.is_empty() {
                     args.add("-fuse-ld=lld")
                 }
-                if small && linker_is_lld {
+                if small && linker_is_lld && !sanitize_address {
                     args.add("-Wl,--icf=safe")
                 }
             }
@@ -266,6 +297,11 @@ mod Driver {
             args.add("-o")
             args.add(output)
             if compile_only { args.add("-c") }
+            else if no_libc {
+                args.add("-ffunction-sections")
+                args.add("-fdata-sections")
+                args.add("-Wl,--gc-sections")
+            }
         }
         if lto { args.add("-flto=thin") }
         if sanitize_address {
@@ -278,7 +314,8 @@ mod Driver {
                 owned.add(flag)
                 args.add(flag)
             }
-            if static_link { args.add("-static") }
+            if no_libc { args.add("-nostdlib") }
+            if static_link || no_libc { args.add("-static") }
         }
         if !target.is_empty() {
             let flag: Str = concat("--target=", target)

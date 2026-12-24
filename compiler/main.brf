@@ -12,7 +12,7 @@ mod Cli {
     type Options [
         inputs: Vec(ulng), objects: Vec(Str), output: Str, emit_llvm: bln, no_std: bln, small: bln,
         debug: bln, release: bln, static_link: bln, target: Str, cpu: Str, libs: Vec(Str), lib_dirs: Vec(Str),
-        compile_only: bln, sanitize_address: bln, lto: bln
+        compile_only: bln, sanitize_address: bln, lto: bln, no_libc: bln
     ]
     // `error` is '\0' when parsing succeeds: 'o' unknown option with
     // `argument`, 'm' missing `-o` path, 'v' missing option value with the
@@ -74,7 +74,7 @@ mod Cli {
 
     fn parse(args: Arr(Str)): Result {
         let opts: Options = Options[Vec(ulng).new(), Vec(Str).new(), "", false, false, false,
-            false, false, false, "", "", Vec(Str).new(), Vec(Str).new(), false, false, false]
+            false, false, false, "", "", Vec(Str).new(), Vec(Str).new(), false, false, false, false]
         let i: ulng = 1
         if args.len() > 1 && args.(1) == "build" { i = 2 }
         let positional: bln = false
@@ -140,6 +140,11 @@ mod Cli {
                 }
                 if argument == "--no-std" {
                     opts.no_std = true
+                    i += 1
+                    cont
+                }
+                if argument == "--no-libc" {
+                    opts.no_libc = true
                     i += 1
                     cont
                 }
@@ -242,6 +247,15 @@ mod Cli {
         if opts.release && opts.small {
             ret Result[opts, 'c', "conflicting options `--release` and `--small`", false]
         }
+        if opts.no_libc && opts.sanitize_address {
+            ret Result[opts, 'c', "--no-libc cannot be combined with `--sanitize`", false]
+        }
+        if opts.no_libc && !opts.libs.is_empty() {
+            ret Result[opts, 'c', "--no-libc cannot be combined with `-l`", false]
+        }
+        if opts.no_libc && !opts.lib_dirs.is_empty() {
+            ret Result[opts, 'c', "--no-libc cannot be combined with `-L`", false]
+        }
         if opts.emit_llvm && opts.release {
             ret Result[opts, 'c', "conflicting options `--emit-llvm` and `--release`", false]
         }
@@ -298,6 +312,9 @@ mod Cli {
         if !is_supported_target(opts.target) {
             ret Result[opts, 't', opts.target, false]
         }
+        if opts.no_libc && Driver.syscall_arch(opts.target) == 'u' {
+            ret Result[opts, 'c', "--no-libc requires an x86_64 or aarch64 Linux target", false]
+        }
         if opts.inputs.is_empty() {
             ret Result[opts, 'u', "", false]
         }
@@ -305,7 +322,7 @@ mod Cli {
     }
 
     fn usage(to_stderr: bln) {
-        let text: Str = "usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [-g] [-c] [--emit-llvm] [--no-std] [--small] [--release] [--lto] [--static] [--sanitize=address] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]"
+        let text: Str = "usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [-g] [-c] [--emit-llvm] [--no-std] [--no-libc] [--small] [--release] [--lto] [--static] [--sanitize=address] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]"
         if to_stderr { IO.eprintln(text) } else { IO.println(text) }
     }
 
@@ -396,7 +413,8 @@ mod Cli {
         }
         let arch: chr = Driver.syscall_arch(parsed.options.target)
         let result: Compiler.Result = Compiler.compile(files, parsed.options.no_std, args.0, first,
-            parsed.options.small, parsed.options.debug, parsed.options.sanitize_address, parsed.options.target, arch)
+            parsed.options.small, parsed.options.debug, parsed.options.sanitize_address,
+            parsed.options.no_libc, arch)
         C.fflush(null)
         if !result.error.message.is_empty() {
             Diag.report(files, result.types, result.error)
@@ -416,7 +434,7 @@ mod Cli {
             parsed.options.static_link, parsed.options.target, parsed.options.cpu,
             parsed.options.objects.values(), parsed.options.libs.values(), parsed.options.lib_dirs.values(),
             parsed.options.debug, parsed.options.compile_only, parsed.options.sanitize_address,
-            parsed.options.lto)
+            parsed.options.lto, parsed.options.no_libc)
         Driver.remove_temp(il)
         if output_owned { memory.free(output.data) }
         if !failure.is_empty() {

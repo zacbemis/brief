@@ -8,17 +8,17 @@ mod Backend {
     pub mod Llvm {
         type EmitState [kinds: Vec(chr), next_scratch: ulng, terminated: bln, failed: bln,
             debug: bln, loc: ulng, trap_msg: ulng, trap_len: ulng, cold_true: ulng, cold_false: ulng,
-            arch: chr]
+            arch: chr, no_libc: bln]
         type ProfInfo [cold_true: ulng, cold_false: ulng, need_true: bln, need_false: bln]
         type Writer [ref data: byt, used: ulng, capacity: ulng, failed: bln]
 
         pub fn emit(program: Ir.Program, files: Source.Files, small: bln, debug: bln,
-            sanitize_address: bln, arch: chr): bln {
+            sanitize_address: bln, arch: chr, no_libc: bln): bln {
             let reachable: Vec(bln) = Ir.reachable_functions(program)
             let used: Vec(bln) = Ir.used_strings(program, reachable)
             let mutates: Vec(bln) = function_mutations(program)
             let effects: Vec(chr) = function_effects(program)
-            let dbg: DebugInfo = prepare_debug(program, files, reachable, debug)
+            let dbg: DebugInfo = prepare_debug(program, files, reachable, debug, no_libc)
             let prof: ProfInfo = prepare_prof(program, reachable, dbg)
             ref buffer: byt = memory.alloc(32768)
             if buffer.adr == null {
@@ -31,7 +31,7 @@ mod Backend {
             }
             let out: Writer = Writer[buffer, 0, 32768, false]
             let ok: bln = emit_program(out, program, files, reachable, used, small, mutates, effects, prof, dbg,
-                sanitize_address, arch)
+                sanitize_address, arch, no_libc)
             if ok && !flush(out) { ok = false }
             memory.free(buffer)
             free_debug(dbg)
@@ -166,7 +166,7 @@ mod Backend {
 
         fn emit_program(ref out: Writer, program: Ir.Program, files: Source.Files, reachable: Vec(bln),
             used: Vec(bln), small: bln, mutates: Vec(bln), effects: Vec(chr), prof: ProfInfo,
-            dbg: DebugInfo, sanitize_address: bln, arch: chr): bln {
+            dbg: DebugInfo, sanitize_address: bln, arch: chr, no_libc: bln): bln {
             let used_consts: Vec(bln) = Ir.used_consts(program, reachable)
             let any_strings: bln = false
             for i: ulng in 0..program.strings.len() {
@@ -208,13 +208,13 @@ mod Backend {
                     && write(out, "declare void @llvm.stackrestore.p0(ptr) nounwind\n")) { ret false }
             }
             if !write(out, "declare void @llvm.trap() nounwind\n") { ret false }
-            if dbg.enabled && dbg.trap_enabled {
+            if dbg.enabled && dbg.trap_enabled && !no_libc {
                 if !write(out, "declare i64 @write(i32, ptr, i64) nounwind\n") { ret false }
             }
 
             let seen: Vec(Str) = Vec(Str).new()
-            if dbg.enabled && dbg.trap_enabled { seen.add("write") }
-            if program.main_args.str_ty != '\0' {
+            if dbg.enabled && dbg.trap_enabled && !no_libc { seen.add("write") }
+            if program.main_args.str_ty != '\0' && !no_libc {
                 if !(write(out, "declare ptr @malloc(i64) nounwind\n")
                     && write(out, "declare i64 @strlen(ptr) nounwind\n")
                     && write(out, "declare void @free(ptr) nounwind\n")) {
@@ -225,12 +225,15 @@ mod Backend {
                 seen.add("strlen")
                 seen.add("free")
             }
+            let heap_slot: bln = no_libc && has_reachable_extern(program, reachable, "__brief_heap_slot")
             for i: ulng in 0..program.functions.len() {
                 if !reachable.(i) { cont }
                 let function: Ir.Function = program.functions.(i)
                 if function.extern_name.is_empty() { cont }
                 if seen_contains(seen, function.extern_name) { cont }
                 seen.add(function.extern_name)
+                if heap_slot && function.extern_name == "__brief_heap_slot" { cont }
+                if no_libc && builtin_memory_name(function.extern_name) { cont }
                 if !extern_needs_decl(program, reachable, function.extern_name) { cont }
                 if !emit_extern_decl(out, program, function) {
                     seen.free()
@@ -239,19 +242,26 @@ mod Backend {
             }
             seen.free()
             if dbg.enabled && dbg.trap_enabled {
-                if !emit_trap_helper(out, sanitize_address) { ret false }
+                if !emit_trap_helper(out, sanitize_address, no_libc, arch) { ret false }
+            }
+            if no_libc {
+                if !emit_nolibc_runtime(out) { ret false }
+                if heap_slot && !emit_heap_slot(out) { ret false }
             }
             if !write(out, "\n") { ret false }
 
             let any_functions: bln = false
             for i: ulng in 0..program.functions.len() {
                 if !reachable.(i) { cont }
-                if !emit_function(out, program, i, small, mutates, effects, prof, dbg, sanitize_address, arch) {
+                if !emit_function(out, program, i, small, mutates, effects, prof, dbg, sanitize_address, arch, no_libc) {
                     ret false
                 }
                 any_functions = true
             }
-            if program.main_args.str_ty != '\0' {
+            if no_libc {
+                if any_functions && !write(out, "\n") { ret false }
+                if !emit_nolibc_start(out, program, small, dbg, sanitize_address, arch) { ret false }
+            } else if program.main_args.str_ty != '\0' {
                 if any_functions && !write(out, "\n") { ret false }
                 if !emit_main_args(out, program, small, dbg, sanitize_address, arch) { ret false }
             }
@@ -265,15 +275,55 @@ mod Backend {
             true
         }
 
-        fn emit_trap_helper(ref out: Writer, sanitize_address: bln): bln {
+        fn emit_trap_helper(ref out: Writer, sanitize_address: bln, no_libc: bln,
+            arch: chr): bln {
             if !write(out, "define private void @__brief_trap(ptr %msg, i64 %len) cold noinline noreturn nounwind") {
                 ret false
+            }
+            if no_libc {
+                if !write(out, " \"no-builtins\"") { ret false }
             }
             if sanitize_address {
                 if !write(out, " sanitize_address \"frame-pointer\"=\"all\"") { ret false }
             }
             if !write(out, " {\nstart:\n") { ret false }
-            if !write(out, "    %written = call i64 @write(i32 2, ptr %msg, i64 %len)\n    call void @llvm.trap()\n    unreachable\n}\n") { ret false }
+            if !no_libc {
+                if !write(out, "    %written = call i64 @write(i32 2, ptr %msg, i64 %len)\n    call void @llvm.trap()\n    unreachable\n}\n") { ret false }
+                ret true
+            }
+            if !write(out, "    %msg_addr = ptrtoint ptr %msg to i64\n") { ret false }
+            if arch == 'a' {
+                if !write(out, "    %written = call i64 asm sideeffect \"svc #0\", \"={x0},{x8},{x0},{x1},{x2},~{memory}\"(i64 64, i64 2, i64 %msg_addr, i64 %len)\n") { ret false }
+            } else if !write(out, "    %written = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory}\"(i64 1, i64 2, i64 %msg_addr, i64 %len)\n") { ret false }
+            write(out, "    call void @llvm.trap()\n    unreachable\n}\n")
+        }
+
+        fn builtin_memory_name(name: Str): bln {
+            name == "memcpy" || name == "memmove" || name == "memset"
+                || name == "memcmp" || name == "bcmp"
+        }
+
+        fn has_reachable_extern(program: Ir.Program, reachable: Vec(bln), name: Str): bln {
+            for i: ulng in 0..program.functions.len() {
+                if !reachable.(i) { cont }
+                let function: Ir.Function = program.functions.(i)
+                if function.extern_name == name && function.param_count == 0
+                    && Types.is_pointer(function.return_ty) { ret true }
+            }
+            false
+        }
+
+        fn emit_heap_slot(ref out: Writer): bln {
+            if !write(out, "@__brief_global_heap = internal global [256 x i8] zeroinitializer, align 16\ndefine internal ptr @__brief_heap_slot() nounwind {\nentry:\n    ret ptr @__brief_global_heap\n}\n") { ret false }
+            true
+        }
+
+        fn emit_nolibc_runtime(ref out: Writer): bln {
+            if !write(out, "define weak hidden ptr @memcpy(ptr %dst, ptr %src, i64 %n) \"no-builtins\" nounwind {\nentry:\n    %zero = icmp eq i64 %n, 0\n    br i1 %zero, label %done, label %loop\nloop:\n    %i = phi i64 [ 0, %entry ], [ %next, %loop ]\n    %dp = getelementptr inbounds i8, ptr %dst, i64 %i\n    %sp = getelementptr inbounds i8, ptr %src, i64 %i\n    %b = load i8, ptr %sp, align 1\n    store i8 %b, ptr %dp, align 1\n    %next = add i64 %i, 1\n    %more = icmp ult i64 %next, %n\n    br i1 %more, label %loop, label %done\ndone:\n    ret ptr %dst\n}\n") { ret false }
+            if !write(out, "define weak hidden ptr @memmove(ptr %dst, ptr %src, i64 %n) \"no-builtins\" nounwind {\nentry:\n    %zero = icmp eq i64 %n, 0\n    br i1 %zero, label %done, label %check\ncheck:\n    %dint = ptrtoint ptr %dst to i64\n    %sint = ptrtoint ptr %src to i64\n    %d_gt_s = icmp ugt i64 %dint, %sint\n    %send = add i64 %sint, %n\n    %d_lt_end = icmp ult i64 %dint, %send\n    %back = and i1 %d_gt_s, %d_lt_end\n    br i1 %back, label %back_loop, label %fwd_loop\nfwd_loop:\n    %fi = phi i64 [ 0, %check ], [ %fnext, %fwd_loop ]\n    %fdp = getelementptr inbounds i8, ptr %dst, i64 %fi\n    %fsp = getelementptr inbounds i8, ptr %src, i64 %fi\n    %fb = load i8, ptr %fsp, align 1\n    store i8 %fb, ptr %fdp, align 1\n    %fnext = add i64 %fi, 1\n    %fmore = icmp ult i64 %fnext, %n\n    br i1 %fmore, label %fwd_loop, label %done\nback_loop:\n    %bk = phi i64 [ %n, %check ], [ %bprev, %back_body ]\n    br label %back_body\nback_body:\n    %bprev = sub i64 %bk, 1\n    %bdp = getelementptr inbounds i8, ptr %dst, i64 %bprev\n    %bsp = getelementptr inbounds i8, ptr %src, i64 %bprev\n    %bb = load i8, ptr %bsp, align 1\n    store i8 %bb, ptr %bdp, align 1\n    %bmore = icmp ugt i64 %bk, 1\n    br i1 %bmore, label %back_loop, label %done\ndone:\n    ret ptr %dst\n}\n") { ret false }
+            if !write(out, "define weak hidden ptr @memset(ptr %dst, i32 %value, i64 %n) \"no-builtins\" nounwind {\nentry:\n    %zero = icmp eq i64 %n, 0\n    %byte = trunc i32 %value to i8\n    br i1 %zero, label %done, label %loop\nloop:\n    %i = phi i64 [ 0, %entry ], [ %next, %loop ]\n    %dp = getelementptr inbounds i8, ptr %dst, i64 %i\n    store i8 %byte, ptr %dp, align 1\n    %next = add i64 %i, 1\n    %more = icmp ult i64 %next, %n\n    br i1 %more, label %loop, label %done\ndone:\n    ret ptr %dst\n}\n") { ret false }
+            if !write(out, "define weak hidden i32 @memcmp(ptr %a, ptr %b, i64 %n) \"no-builtins\" nounwind {\nentry:\n    br label %loop\nloop:\n    %i = phi i64 [ 0, %entry ], [ %next, %next_block ]\n    %more = icmp ult i64 %i, %n\n    br i1 %more, label %body, label %equal\nbody:\n    %ap = getelementptr inbounds i8, ptr %a, i64 %i\n    %bp = getelementptr inbounds i8, ptr %b, i64 %i\n    %av = load i8, ptr %ap, align 1\n    %bv = load i8, ptr %bp, align 1\n    %diff = icmp ne i8 %av, %bv\n    br i1 %diff, label %different, label %next_block\nnext_block:\n    %next = add i64 %i, 1\n    br label %loop\ndifferent:\n    %au = zext i8 %av to i32\n    %bu = zext i8 %bv to i32\n    %res = sub i32 %au, %bu\n    ret i32 %res\nequal:\n    ret i32 0\n}\n") { ret false }
+            if !write(out, "define weak hidden i32 @bcmp(ptr %a, ptr %b, i64 %n) \"no-builtins\" nounwind {\nentry:\n    %r = call i32 @memcmp(ptr %a, ptr %b, i64 %n)\n    ret i32 %r\n}\n@llvm.compiler.used = appending global [6 x ptr] [ptr @__brief_start, ptr @memcpy, ptr @memmove, ptr @memset, ptr @memcmp, ptr @bcmp], section \"llvm.metadata\"\n") { ret false }
             true
         }
 

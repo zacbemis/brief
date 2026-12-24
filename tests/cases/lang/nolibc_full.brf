@@ -1,0 +1,276 @@
+// opt-modes
+// compile-flag: --no-libc
+// run-arg: alpha
+// run-arg: beta gamma
+// run-arg:
+// expect-stdout: nolibc ok
+// expect-stderr-contains: nolibc err
+
+use std.Arr
+use std.Arena
+use std.Dbl
+use std.File
+use std.Flt
+use std.IO
+use std.Int
+use std.Map
+use std.Str
+use std.Sys.CString
+use std.Sys.Linux
+use std.Vec
+use std.memory
+
+type PtrWord [ref p: byt]
+
+fn word_of(ref p: byt): ulng {
+    let holder: PtrWord = PtrWord[p]
+    ref bits: ulng = @cast(ulng, holder.adr)
+    bits
+}
+
+fn dbl_bits(value: dbl): ulng {
+    ref bits: ulng = @cast(ulng, value.adr)
+    bits
+}
+
+fn scan_bytes(ref data: byt): ulng {
+    let i: ulng = 0
+    for {
+        ref p: byt = data.adr + i
+        let b: byt = p
+        if b == 0 { break }
+        i += 1
+    }
+    i
+}
+
+fn scan_words(ref data: uint): ulng {
+    let i: ulng = 0
+    for {
+        ref p: uint = data.adr + i
+        let w: uint = p
+        if w == 0 { break }
+        i += 1
+    }
+    i
+}
+
+fn check_scan(): int {
+    let bytes: Arr(byt) = [65, 66, 67, 0, 68]
+    let words: Arr(uint) = [7, 9, 11, 0, 13]
+    ref first_word: uint = words.data
+    if scan_bytes(bytes.data.adr) != 3 { ret 63 }
+    if scan_words(first_word) != 3 { ret 64 }
+    0
+}
+
+fn check_memory(): int {
+    ref p: byt = memory.alloc(32)
+    if p.adr == null { ret 10 }
+    memory.set(p, 7, 32)
+    for i: ulng in 0..32 {
+        ref b: byt = p.adr + i
+        if b != 7 { ret 11 }
+    }
+    ref grown: byt = memory.realloc(p, 64)
+    if grown.adr == null { ret 12 }
+    for i: ulng in 0..32 {
+        ref b: byt = grown.adr + i
+        if b != 7 { ret 13 }
+    }
+    ref tail: byt = grown.adr + 32
+    tail = 9
+    ref copied: byt = memory.alloc(64)
+    if copied.adr == null { ret 14 }
+    memory.copy(copied, grown, 64)
+    ref copied_tail: byt = copied.adr + 32
+    if copied_tail != 9 { ret 15 }
+    memory.free(grown)
+    memory.free(copied)
+
+    ref zeroed: byt = memory.alloc_zeroed(8, 8)
+    if zeroed.adr == null { ret 16 }
+    for i: ulng in 0..64 {
+        ref b: byt = zeroed.adr + i
+        if b != 0 { ret 17 }
+    }
+    memory.free(zeroed)
+
+    ref aligned: byt = memory.alloc_aligned(80, 64)
+    if aligned.adr == null || word_of(aligned) % 64 != 0 { ret 18 }
+    memory.set(aligned, 3, 80)
+    memory.free(aligned)
+    if memory.alloc_aligned(16, 3).adr != null { ret 19 }
+
+    let buf: Arr(byt) = [97, 98, 99, 100, 101, 102, 103, 104]
+    memory.move(buf.data.adr + 2, buf.data.adr, 5)
+    if buf.0 != 97 || buf.1 != 98 || buf.2 != 97 || buf.3 != 98
+        || buf.4 != 99 || buf.5 != 100 || buf.6 != 101 || buf.7 != 104 { ret 20 }
+    let back: Arr(byt) = [97, 98, 99, 100, 101, 102, 103, 104]
+    memory.move(back.data.adr, back.data.adr + 2, 5)
+    if back.0 != 99 || back.1 != 100 || back.2 != 101 || back.3 != 102
+        || back.4 != 103 || back.5 != 102 || back.6 != 103 || back.7 != 104 { ret 21 }
+
+    let a: Arr(byt) = [1, 2, 3, 4]
+    let b: Arr(byt) = [1, 2, 3, 5]
+    if memory.compare(a.data, b.data, 3) != 0 { ret 22 }
+    if memory.compare(a.data, b.data, 4) >= 0 { ret 23 }
+    if memory.compare(b.data, a.data, 4) <= 0 { ret 24 }
+    if memory.compare(null, null, 0) != 0 { ret 25 }
+    let dst: Arr(byt) = [0, 0, 0, 0]
+    memory.set(dst.data, 42, 4)
+    if dst.0 != 42 || dst.3 != 42 { ret 26 }
+    memory.copy(dst.data, a.data, 4)
+    if dst.0 != 1 || dst.3 != 4 { ret 27 }
+    if memory.layout.array_size(4, 8) != 32 || memory.layout.array_size(@max(ulng), 2) != 0 { ret 28 }
+    if !memory.layout.is_power_of_two(16) || memory.layout.is_power_of_two(24) { ret 29 }
+    0
+}
+
+fn check_file(): int {
+    let path: Str = "nolibc_full.tmp"
+    let w: File = File.open(path, "wb")
+    if !w.is_open() { ret 30 }
+    if w.write_str("hello ") != 6 || w.write([65, 66, 0, 67]) != 4 { ret 31 }
+    w.flush()
+    w.close()
+    if w.is_open() || w.has_error() { ret 32 }
+    let a: File = File.open(path, "ab")
+    if a.write([10]) != 1 { ret 33 }
+    a.close()
+    let r: File = File.open(path, "rb")
+    if !r.is_open() { ret 34 }
+    let data: Vec(byt) = r.read_all()
+    r.close()
+    if data.len() != 11 || data.0 != 104 || data.5 != 32 || data.6 != 65
+        || data.8 != 0 || data.9 != 67 || data.10 != 10 {
+        data.free()
+        ret 35
+    }
+    data.free()
+    let missing: File = File.open("nolibc_full_missing.tmp", "rb")
+    if missing.is_open() || missing.has_error() { ret 36 }
+    let bad: File = File.open(path, "q")
+    if bad.is_open() { ret 37 }
+    ref c_path: byt = CString.alloc(path)
+    if c_path.adr == null { ret 38 }
+    let unlinked: lng = Linux.unlinkat(Linux.AT_FDCWD, c_path, 0)
+    memory.free(c_path)
+    if unlinked != 0 { ret 39 }
+    0
+}
+
+fn check_collections(): int {
+    let text: Str = "nolibc café"
+    if text.len() != 12 || text.count() != 11 || !text.starts_with("nolibc ") { ret 40 }
+    if text.slice(7, 12) != "café" { ret 41 }
+    let v: Vec(int) = Vec(int).with_capacity(2)
+    v.add(10)
+    v.add(20)
+    v.add(30)
+    if v.len() != 3 || v.(0) != 10 || v.take() != 30 || v.len() != 2 {
+        v.free()
+        ret 42
+    }
+    v.free()
+    let map: Map(Str, int) = Map(Str, int).new()
+    map.add("a", 1)
+    map.add("b", 2)
+    map.add("a", 3)
+    if map.len() != 2 || map.("a") != 3 || !map.has("b") {
+        map.free()
+        ret 43
+    }
+    if map.remove("a") != 3 || map.has("a") {
+        map.free()
+        ret 44
+    }
+    map.free()
+    let arena: Arena = Arena.with_capacity(256)
+    ref bytes: byt = arena.alloc(32, 8)
+    if bytes.adr == null || word_of(bytes) % 8 != 0 {
+        arena.free()
+        ret 45
+    }
+    memory.set(bytes, 5, 32)
+    let arr: Arr(lng) = arena.alloc_array(lng)(4)
+    if arr.len() != 4 {
+        arena.free()
+        ret 46
+    }
+    arr.(0) = 7
+    arr.(3) = 9
+    if arr.(0) != 7 || arr.(3) != 9 {
+        arena.free()
+        ret 47
+    }
+    arena.reset()
+    ref reused: byt = arena.alloc_zeroed(16, 1)
+    if reused.adr == null {
+        arena.free()
+        ret 48
+    }
+    ref first: byt = reused.adr
+    if first != 0 {
+        arena.free()
+        ret 49
+    }
+    arena.free()
+    0
+}
+
+fn check_num(): int {
+    if Int.parse("-42") != -42 || Int.parse("+7") != 7 { ret 50 }
+    let text: Str = Int.to_str(-12345)
+    if text != "-12345" {
+        memory.free(text.data)
+        ret 51
+    }
+    memory.free(text.data)
+    let d: dbl = Dbl.parse("0.30000000000000004")
+    if d != 0.1 + 0.2 { ret 52 }
+    let formatted: Str = Dbl.to_str(Dbl.parse("-1.25e2"))
+    if formatted != "-125" {
+        memory.free(formatted.data)
+        ret 53
+    }
+    memory.free(formatted.data)
+    let tiny: dbl = Dbl.parse("5e-324")
+    let one_bits: ulng = 1
+    ref tiny_expected: dbl = @cast(dbl, one_bits.adr)
+    if tiny != tiny_expected { ret 54 }
+    let huge: dbl = Dbl.parse("1.7976931348623157e308")
+    if huge != @max(dbl) { ret 55 }
+    let f: flt = Flt.parse("1.5e2")
+    if f != 150.0 { ret 56 }
+    if Dbl.parse("1.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000") != 1.0 { ret 57 }
+    if Dbl.parse("0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005e501") != 5.0 { ret 58 }
+    let min_sub_exact: dbl = Dbl.parse("0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004940656458412465441765687928682213723650598026143247644255856825006755072702087518652998363616359923797965646954457177309266567103559397963987747960107818781263007131903114045278458171678489821036887186360569987307230500063874091535649843873124733972731696151400317153853980741262385655911710266585566867681870395603106249319452715914924553293054565444011274801297099995419319894090804165633245247571478690147267801593552386115501348035264934720193790268107107491703332226844753335720832431936092382893458368060106011506169809753078342277318329247904982524730776375927247874656084778203734469699533647017972677717585125660551199131504891101451037862738167250955837389733598993664809941164205702637090279242767544565229087538682506419718265533447265625")
+    if min_sub_exact != tiny || dbl_bits(min_sub_exact) != 1 { ret 59 }
+    let min_norm_exact: dbl = Dbl.parse("0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002225073858507201383090232717332404064219215980462331830553327416887204434813918195854283159012511020564067339731035811005152434161553460108856012385377718821130777993532002330479610147442583636071921565046942503734208375250806650616658158948720491179968591639648500635908770118304874799780887753749949451580451605050915399856582470818645113537935804992115981085766051992433352114352390148795699609591288891602992641511063466313393663477586513029371762047325631781485664350872122828637642044846811407613911477062801689853244110024161447421618567166150540154285084716752901903161322778896729707373123334086988983175067838846926092773977972858659654941091369095406136467568702398678315290680984617210924625396728515625")
+    if min_norm_exact != Dbl.parse("2.2250738585072014e-308")
+        || dbl_bits(min_norm_exact) != 4503599627370496 { ret 60 }
+    if Dbl.parse("1e-1000") != 0.0 { ret 61 }
+    let neg_zero_long: dbl = Dbl.parse("-1e-1000")
+    if dbl_bits(neg_zero_long) != 9223372036854775808 { ret 62 }
+    0
+}
+
+fn main(args: Arr(Str)): int {
+    if args.len() != 4 || args.1 != "alpha" || args.2 != "beta gamma" || !args.3.is_empty() {
+        ret 1
+    }
+    IO.print("nolibc ")
+    IO.println("ok")
+    IO.eprintln("nolibc err")
+    IO.flush()
+    let code: int = check_memory()
+    if code != 0 { ret code }
+    code = check_file()
+    if code != 0 { ret code }
+    code = check_collections()
+    if code != 0 { ret code }
+    code = check_scan()
+    if code != 0 { ret code }
+    check_num()
+}

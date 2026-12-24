@@ -1,0 +1,39 @@
+use std.Str
+use std.memory
+use std.Sys.LibC as C
+
+mod std {
+    mod num {
+        pub fn parse_dbl(s: Str): dbl {
+            if !is_valid_float_str(s) {
+                @trap()
+            }
+            let len: ulng = s.len()
+            ref buf: byt = to_cstr(s)
+            let end: C.PtrSlot = C.PtrSlot[null]
+            let val: dbl = C.strtod(buf, end)
+            let consumed: bln = end.ptr.adr == buf.adr + len
+            memory.free(buf)
+            if !consumed || !(val >= @min(dbl) && val <= @max(dbl)) {
+                @trap()
+            }
+            val
+        }
+
+        pub fn parse_flt(s: Str): flt {
+            if !is_valid_float_str(s) {
+                @trap()
+            }
+            let len: ulng = s.len()
+            ref buf: byt = to_cstr(s)
+            let end: C.PtrSlot = C.PtrSlot[null]
+            let val: flt = C.strtof(buf, end)
+            let consumed: bln = end.ptr.adr == buf.adr + len
+            memory.free(buf)
+            if !consumed || !(val >= @min(flt) && val <= @max(flt)) {
+                @trap()
+            }
+            val
+        }
+    }
+}

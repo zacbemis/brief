@@ -137,7 +137,8 @@ mod Backend {
             Str.from(data, length)
         }
 
-        fn prepare_debug(program: Ir.Program, files: Source.Files, reachable: Vec(bln), debug: bln): DebugInfo {
+        fn prepare_debug(program: Ir.Program, files: Source.Files, reachable: Vec(bln), debug: bln,
+            no_libc: bln): DebugInfo {
             if !debug { ret disabled_debug() }
             let info: DebugInfo = DebugInfo[true, current_directory(), Vec(DebugFile).new(),
                 Vec(DebugFunction).new(), Vec(DebugLocation).new(), Map(LocationKey, ulng).new(),
@@ -173,7 +174,7 @@ mod Backend {
                     if function.instructions.(j).op == 'x' { has_trap = true }
                 }
             }
-            info.trap_enabled = has_trap && !incompatible_write
+            info.trap_enabled = if no_libc { true } else { has_trap && !incompatible_write }
             for i: ulng in 0..program.functions.len() {
                 if !reachable.(i) { cont }
                 let function: Ir.Function = program.functions.(i)
@@ -195,7 +196,7 @@ mod Backend {
                 f.col = col
                 info.functions.(i) = f
             }
-            info.wrapper_active = program.main_args.str_ty != '\0'
+            info.wrapper_active = !no_libc && program.main_args.str_ty != '\0'
             if info.wrapper_active {
                 if program.main < info.functions.len() {
                     let main_info: DebugFunction = info.functions.(program.main)

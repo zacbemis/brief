@@ -513,6 +513,17 @@ mod CliTests {
         ok
     }
 
+    fn static_elf_size(path: Str): ulng {
+        if !is_static_elf(path) { ret 0 }
+        let file: File = File.open(path, "rb")
+        if !file.is_open() { ret 0 }
+        let data: Vec(byt) = file.read_all()
+        file.close()
+        let size: ulng = data.len()
+        data.free()
+        size
+    }
+
     fn clang_name(ref pool: Arena): Str {
         ref configured: byt = C.getenv(cstr(pool, "CLANG"))
         if configured.adr == null || configured == 0 { ret "clang" }
@@ -1334,6 +1345,242 @@ mod CliTests {
         }
     }
 
+    fn nolibc_cases(ref pool: Arena, ref s: Suite) {
+        let base_name: Str = "cli/nolibc/base-small"
+        if contains(base_name, s.filter) {
+            C.unlink(s.exe.data)
+            let built: Result = Child.execute(pool, s,
+                [s.compiler, "examples/base.brf", "--no-libc", "--small", "-o", s.exe], "", false)
+            if built.code != 0 {
+                record(s, failure(pool, base_name, "successful no-libc static build", built))
+            } else {
+                let run: Result = Child.execute(pool, s, [s.exe], "", false)
+                let size: ulng = static_elf_size(s.exe)
+                record(s, (run.code == 0 && size > 0 && size < 16384)
+                    || failure(pool, base_name, "static ELF under 16384 bytes exiting 0", run))
+            }
+        }
+
+        let full_name: Str = "cli/nolibc/full"
+        for m: ulng in 0..4 {
+            let label: Str = if m == 0 { "" } else if m == 1 { "--release" }
+                else if m == 2 { "--small" } else { "--release --lto" }
+            let name: Str = if label.is_empty() { full_name } else { join(pool, [full_name, " ", label]) }
+            if !contains(name, s.filter) { cont }
+            let cmd: Vec(Str) = [s.compiler, "tests/cases/lang/nolibc_full.brf", "--no-libc"]
+            if m == 1 { cmd.add("--release") }
+            if m == 2 { cmd.add("--small") }
+            if m == 3 {
+                cmd.add("--release")
+                cmd.add("--lto")
+            }
+            cmd.add("-o")
+            cmd.add(s.exe)
+            C.unlink(s.exe.data)
+            let built: Result = Child.execute(pool, s, cmd.values(), "", false)
+            cmd.free()
+            if built.code != 0 {
+                record(s, failure(pool, name, "successful nolibc_full build", built))
+                cont
+            }
+            let run: Result = Child.execute(pool, s, [s.exe, "alpha", "beta gamma", ""], "", false)
+            let ok: bln = run.code == 0 && contains(run.out, "nolibc ok\n")
+                && contains(run.err, "nolibc err")
+            record(s, ok || failure(pool, name, "nolibc_full exiting 0 with arguments", run))
+        }
+
+        let verify_name: Str = "cli/nolibc/verify"
+        if contains(verify_name, s.filter)
+            && Process.run(["/bin/sh", "-c", "command -v opt >/dev/null 2>&1"]) == 0 {
+            for mode: int in 0..2 {
+                let with_g: bln = mode == 1
+                let name: Str = if with_g { join(pool, [verify_name, " -g"]) } else { verify_name }
+                let ll_path: Str = join(pool, [s.dir, "/nolibc-full.ll"])
+                C.unlink(ll_path.data)
+                let cmd: Vec(Str) = [s.compiler, "tests/cases/lang/nolibc_full.brf", "--no-libc", "--emit-llvm"]
+                if with_g { cmd.add("-g") }
+                cmd.add("-o")
+                cmd.add(ll_path)
+                let built: Result = Child.execute(pool, s, cmd.values(), "", false)
+                cmd.free()
+                if built.code != 0 {
+                    record(s, failure(pool, name, "successful no-libc IR build", built))
+                } else {
+                    let verified: Result = Child.execute(pool, s,
+                        ["opt", "-passes=verify", "-disable-output", ll_path], "", false)
+                    record(s, (verified.code == 0 && verified.err.is_empty())
+                        || failure(pool, name, "opt verify pass", verified))
+                }
+            }
+        }
+
+        let trap_name: Str = "cli/nolibc/trap"
+        if contains(trap_name, s.filter) {
+            let path: Str = join(pool, [s.dir, "/nolibc_trap.brf"])
+            if !write_file(path, "fn main(): int {\n    @trap()\n}\n") {
+                record(s, failure(pool, trap_name, "write trap fixture", failed("write failed")))
+            } else {
+                C.unlink(s.exe.data)
+                let built: Result = Child.execute(pool, s,
+                    [s.compiler, path, "--no-libc", "-g", "-o", s.exe], "", false)
+                if built.code != 0 {
+                    record(s, failure(pool, trap_name, "successful no-libc -g trap build", built))
+                } else {
+                    let run: Result = Child.execute(pool, s, [s.exe], "", false)
+                    let expected: Str = join(pool, [path, ":2:5: trap\n"])
+                    // Child reports SIGILL as -4; a shell sees status 132.
+                    let ok: bln = run.code == -4 && contains(run.err, expected)
+                        && static_elf_size(s.exe) > 0
+                    record(s, ok || failure(pool, trap_name,
+                        join(pool, ["static signal 4 with ", expected]), run))
+                }
+            }
+        }
+
+        let aarch_name: Str = "cli/nolibc/aarch64"
+        if contains(aarch_name, s.filter) {
+            let ll_path: Str = join(pool, [s.dir, "/nolibc-aarch64.ll"])
+            C.unlink(ll_path.data)
+            let built: Result = Child.execute(pool, s,
+                [s.compiler, "examples/base.brf", "--no-libc", "--target", "aarch64-linux-gnu",
+                 "--emit-llvm", "-o", ll_path], "", false)
+            if built.code != 0 {
+                record(s, failure(pool, aarch_name, "successful aarch64 no-libc IR build", built))
+            } else {
+                let ir: Str = ""
+                if !read_file(pool, ll_path, ir) {
+                    record(s, failure(pool, aarch_name, "read aarch64 IR", built))
+                } else {
+                    let ok: bln = contains(ir, "svc #0")
+                        && contains(ir, "define void @_start() naked noreturn nounwind")
+                        && contains(ir, "mov x29, #0") && contains(ir, "ldr x0, [sp]")
+                        && contains(ir, "bl __brief_start")
+                    if !ok {
+                        record(s, failure(pool, aarch_name, "aarch64 _start and svc #0 IR", built))
+                    } else if contains(aarch_name, s.filter)
+                        && Process.run(["/bin/sh", "-c", "command -v opt >/dev/null 2>&1"]) == 0 {
+                        let verified: Result = Child.execute(pool, s,
+                            ["opt", "-passes=verify", "-disable-output", ll_path], "", false)
+                        record(s, (verified.code == 0 && verified.err.is_empty())
+                            || failure(pool, aarch_name, "opt verify pass", verified))
+                    } else {
+                        record(s, true)
+                    }
+                }
+            }
+        }
+
+        let errors_name: Str = "cli/nolibc/errors"
+        if contains(errors_name, s.filter) {
+            let src: Str = "examples/add.brf"
+            check(pool, s, "cli/nolibc/errors/sanitize",
+                [s.compiler, src, "--no-libc", "--sanitize=address"], 1,
+                "--no-libc cannot be combined with `--sanitize`")
+            check(pool, s, "cli/nolibc/errors/lib",
+                [s.compiler, src, "--no-libc", "-lm"], 1,
+                "--no-libc cannot be combined with `-l`")
+            check(pool, s, "cli/nolibc/errors/libdir",
+                [s.compiler, src, "--no-libc", "-L."], 1,
+                "--no-libc cannot be combined with `-L`")
+            check(pool, s, "cli/nolibc/errors/apple-target",
+                [s.compiler, src, "--no-libc", "--target", "x86_64-apple-darwin"], 1,
+                "--no-libc requires an x86_64 or aarch64 Linux target")
+            check(pool, s, "cli/nolibc/errors/riscv-target",
+                [s.compiler, src, "--no-libc", "--target", "riscv64-linux-gnu"], 1,
+                "--no-libc requires an x86_64 or aarch64 Linux target")
+            check(pool, s, "cli/nolibc/errors/none-elf-target",
+                [s.compiler, src, "--no-libc", "--target", "x86_64-unknown-none-elf"], 1,
+                "--no-libc requires an x86_64 or aarch64 Linux target")
+            check(pool, s, "cli/nolibc/errors/ilp32-target",
+                [s.compiler, src, "--no-libc", "--target", "aarch64-linux-gnu_ilp32"], 1,
+                "--no-libc requires an x86_64 or aarch64 Linux target")
+            let libc_path: Str = join(pool, [s.dir, "/nolibc_libc.brf"])
+            if write_file(libc_path, "use std.Sys.LibC\nfn main(): int { 0 }\n") {
+                check(pool, s, "cli/nolibc/errors/libc",
+                    [s.compiler, libc_path, "--no-libc", "--emit-llvm"], 1,
+                    "`std.Sys.LibC` is unavailable with `--no-libc`")
+            } else {
+                record(s, failure(pool, "cli/nolibc/errors/libc", "write fixture", failed("write failed")))
+            }
+            let process_path: Str = join(pool, [s.dir, "/nolibc_process.brf"])
+            if write_file(process_path, "use std.Process\nfn main(): int { 0 }\n") {
+                check(pool, s, "cli/nolibc/errors/process",
+                    [s.compiler, process_path, "--no-libc", "--emit-llvm"], 1,
+                    "`std.Process` is unavailable with `--no-libc`")
+            } else {
+                record(s, failure(pool, "cli/nolibc/errors/process", "write fixture", failed("write failed")))
+            }
+        }
+
+        let sys_name: Str = "cli/nolibc/sys"
+        if contains(sys_name, s.filter) {
+            let path: Str = join(pool, [s.dir, "/nolibc_sys.brf"])
+            if write_file(path, "use std.Sys\nfn main(): int { 0 }\n") {
+                let nolib: Result = Child.execute(pool, s,
+                    [s.compiler, path, "--no-libc", "--emit-llvm"], "", false)
+                record(s, (nolib.code == 0 && contains(nolib.out, "define void @_start"))
+                    || failure(pool, sys_name, "broad std.Sys import under --no-libc", nolib))
+                let riscv: Result = Child.execute(pool, s,
+                    [s.compiler, path, "--target", "riscv64-linux-gnu", "--emit-llvm"], "", false)
+                record(s, (riscv.code == 0 && contains(riscv.out, "define i32 @main"))
+                    || failure(pool, sys_name, "broad std.Sys import on riscv64", riscv))
+            } else {
+                record(s, failure(pool, sys_name, "write fixture", failed("write failed")))
+            }
+        }
+    }
+
+    fn explicit_num_input(ref pool: Arena, ref s: Suite) {
+        let name: Str = "cli/num-explicit-input"
+        if !contains(name, s.filter) { ret }
+        let path: Str = join(pool, [s.dir, "/num_explicit.brf"])
+        let source: Str = "use std.Dbl\nuse std.Str\nuse std.memory\nfn main(): int {\n    let text: Str = Dbl.to_str(Dbl.parse(\"1.5\"))\n    let ok: bln = text == \"1.5\"\n    memory.free(text.data)\n    if ok { 0 } else { 1 }\n}\n"
+        if !write_file(path, source) {
+            record(s, failure(pool, name, "write num fixture", failed("write failed")))
+            ret
+        }
+        C.unlink(s.exe.data)
+        let built: Result = Child.execute(pool, s,
+            [s.compiler, path, "std/num.brf", "-o", s.exe], "", false)
+        if built.code != 0 {
+            record(s, failure(pool, name, "successful build with explicit std/num.brf", built))
+            ret
+        }
+        let run: Result = Child.execute(pool, s, [s.exe], "", false)
+        record(s, run.code == 0 || failure(pool, name, "explicit std/num.brf binary exiting 0", run))
+    }
+
+    fn custom_std_num(ref pool: Arena, ref s: Suite) {
+        let name: Str = "cli/custom-std-num"
+        if !contains(name, s.filter) { ret }
+        let path: Str = join(pool, [s.dir, "/custom_std_num.brf"])
+        let source: Str = "mod std { pub mod num { pub fn twice(x: int): int { x * 2 } } }\nfn main(): int { std.num.twice(21) }\n"
+        if !write_file(path, source) {
+            record(s, failure(pool, name, "write custom std.num fixture", failed("write failed")))
+            ret
+        }
+        C.unlink(s.exe.data)
+        let built: Result = Child.execute(pool, s, [s.compiler, path, "-o", s.exe], "", false)
+        if built.code != 0 {
+            record(s, failure(pool, name, "successful build with user std.num", built))
+            ret
+        }
+        let run: Result = Child.execute(pool, s, [s.exe], "", false)
+        if run.code != 42 {
+            record(s, failure(pool, name, "user std.num binary exiting 42", run))
+            ret
+        }
+        C.unlink(s.exe.data)
+        let nolibc_built: Result = Child.execute(pool, s,
+            [s.compiler, path, "--no-libc", "-o", s.exe], "", false)
+        if nolibc_built.code != 0 {
+            record(s, failure(pool, name, "successful --no-libc build with user std.num", nolibc_built))
+            ret
+        }
+        let nolibc_run: Result = Child.execute(pool, s, [s.exe], "", false)
+        record(s, nolibc_run.code == 42 || failure(pool, name, "user std.num --no-libc binary exiting 42", nolibc_run))
+    }
+
     fn allocator_ir(ref pool: Arena, ref s: Suite) {
         let name: Str = "cli/allocators/no-libc-symbols"
         if !contains(name, s.filter) { ret }
@@ -1500,6 +1747,9 @@ mod CliTests {
         target_syscall_ir(pool, s)
         unsupported_syscall_target(pool, s)
         allocator_ir(pool, s)
+        nolibc_cases(pool, s)
+        explicit_num_input(pool, s)
+        custom_std_num(pool, s)
         if contains("cli/build", s.filter) {
             record(s, build(pool, s, "cli/build", [c, "build", src, "-o", s.exe], false))
         }

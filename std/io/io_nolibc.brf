@@ -1,0 +1,79 @@
+use std.Str
+use std.Sys.Linux
+use std.memory
+
+mod std {
+    pub mod IO {
+        pub fn print(value: Str) {
+            let len: ulng = value.len()
+            if len == 0 || value.data.adr == null {
+                ret
+            }
+            write_fd(1, value.data, len)
+        }
+
+        pub fn println(value: Str) {
+            let len: ulng = value.len()
+            if len < 512 && (len == 0 || value.data.adr != null) {
+                ref buf: byt = @stack(byt, 512)
+                if len > 0 {
+                    memory.copy(buf, value.data, len)
+                }
+                ref nl: byt = buf.adr + len
+                nl = 10
+                write_fd(1, buf, len + 1)
+                ret
+            }
+            print(value)
+            let nl: byt = 10
+            write_fd(1, nl, 1)
+        }
+
+        pub fn eprint(value: Str) {
+            let len: ulng = value.len()
+            if len == 0 || value.data.adr == null {
+                ret
+            }
+            write_fd(2, value.data, len)
+        }
+
+        pub fn eprintln(value: Str) {
+            let len: ulng = value.len()
+            if len < 512 && (len == 0 || value.data.adr != null) {
+                ref buf: byt = @stack(byt, 512)
+                if len > 0 {
+                    memory.copy(buf, value.data, len)
+                }
+                ref nl: byt = buf.adr + len
+                nl = 10
+                write_fd(2, buf, len + 1)
+                ret
+            }
+            eprint(value)
+            let nl: byt = 10
+            write_fd(2, nl, 1)
+        }
+
+        fn write_fd(fd: int, ref data: byt, len: ulng) {
+            if data.adr == null {
+                ret
+            }
+            let written: ulng = 0
+            for written < len {
+                ref chunk: byt = data.adr + written
+                let n: lng = Linux.write(fd, chunk, len - written)
+                if n > 0 {
+                    written += @convert(ulng, n)
+                } else if n == -4 {
+                    cont
+                } else {
+                    ret
+                }
+            }
+        }
+
+        pub fn flush() {
+            []
+        }
+    }
+}
