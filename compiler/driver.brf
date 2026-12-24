@@ -11,6 +11,9 @@ mod Driver {
     extern fn realpath(ref path: byt, ref resolved: byt): ref byt
     extern fn mkstemps(ref template: byt, suffixlen: int): int
     extern fn close(fd: int): int
+    extern fn open(ref path: byt, flags: int, mode: uint): int
+    extern fn dup2(fd: int, target: int): int
+    extern fn access(ref path: byt, mode: int): int
 
     pub type TempResult [path: Str, error: Str]
 
@@ -48,45 +51,194 @@ mod Driver {
         TempResult[path, ""]
     }
 
-    // Emitted IL goes through stdout, so a file target only needs a redirect.
+    // Emitted IL goes through fd 1, so a file target only needs a redirect.
     // Returns "" on success and stage 0's `failed to write` message on failure.
     pub fn redirect(path: Str): Str {
         ref c_path: byt = CString.alloc(path)
         if c_path.adr == null { ret Source.write_failure(path, Errno.value()) }
-        ref mode: byt = CString.alloc("wb")
-        if mode.adr == null {
+        // Linux O_WRONLY | O_CREAT | O_TRUNC, 0666.
+        let fd: int = open(c_path, 577, 438)
+        if fd < 0 {
             let code: int = Errno.value()
             memory.free(c_path)
             ret Source.write_failure(path, code)
         }
-        // freopen requires a live stream; wrap fd 1 so it adopts the file.
-        ref base: byt = C.fdopen(1, mode)
-        if base.adr == null {
+        if dup2(fd, 1) < 0 {
             let code: int = Errno.value()
+            close(fd)
             memory.free(c_path)
-            memory.free(mode)
             ret Source.write_failure(path, code)
         }
-        ref stream: byt = C.freopen(c_path, mode, base)
-        let code: int = Errno.value()
+        if fd != 1 { close(fd) }
         memory.free(c_path)
-        memory.free(mode)
-        if stream.adr == null { ret Source.write_failure(path, code) }
         ""
+    }
+
+    fn has_slash(value: Str): bln {
+        for i: ulng in 0..value.len() {
+            if value.byte_at(i) == 47 { ret true }
+        }
+        false
+    }
+
+    fn copy_str(value: Str): Str {
+        if value.is_empty() { ret "" }
+        ref data: byt = memory.alloc(value.len())
+        memory.copy(data, value.data, value.len())
+        Str.from(data, value.len())
+    }
+
+    fn executable(path: Str): bln {
+        if path.is_empty() { ret false }
+        ref c_path: byt = CString.alloc(path)
+        if c_path.adr == null { ret false }
+        let ok: bln = false
+        if access(c_path, 1) == 0 {
+            let dot: Str = join_path(path, ".")
+            ref c_dot: byt = CString.alloc(dot)
+            memory.free(dot.data)
+            if c_dot.adr != null {
+                ok = access(c_dot, 0) != 0
+                memory.free(c_dot)
+            }
+        }
+        memory.free(c_path)
+        ok
+    }
+
+    fn join_path(dir: Str, name: Str): Str {
+        let total: ulng = dir.len() + 1 + name.len()
+        ref data: byt = memory.alloc(total)
+        memory.copy(data, dir.data, dir.len())
+        ref slash: byt = data.adr + dir.len()
+        slash = 47
+        ref rest: byt = data.adr + dir.len() + 1
+        memory.copy(rest, name.data, name.len())
+        Str.from(data, total)
+    }
+
+    fn find_in_path(name: Str): Str {
+        let path: Str = env("PATH")
+        let start: ulng = 0
+        let i: ulng = 0
+        for i <= path.len() {
+            if i == path.len() || path.byte_at(i) == 58 {
+                let dir: Str = path.slice(start, i)
+                if !dir.is_empty() {
+                    let full: Str = join_path(dir, name)
+                    if executable(full) { ret full }
+                    memory.free(full.data)
+                }
+                start = i + 1
+            }
+            i += 1
+        }
+        ""
+    }
+
+    fn resolve_linker(): Str {
+        let configured: Str = env("BRIEF_LD")
+        if !configured.is_empty() {
+            if has_slash(configured) {
+                if executable(configured) { ret copy_str(configured) }
+                ret ""
+            }
+            ret find_in_path(configured)
+        }
+        if executable("/usr/bin/ld.lld") { ret copy_str("/usr/bin/ld.lld") }
+        if executable("/usr/sbin/ld.lld") { ret copy_str("/usr/sbin/ld.lld") }
+        find_in_path("ld.lld")
+    }
+
+    fn basename(path: Str): Str {
+        let start: ulng = 0
+        for i: ulng in 0..path.len() {
+            if path.byte_at(i) == 47 { start = i + 1 }
+        }
+        path.slice(start, path.len())
+    }
+
+    fn is_lld(name: Str): bln {
+        name == "ld.lld"
+    }
+
+    fn is_x86_target(target: Str): bln {
+        if target.is_empty() { ret true }
+        target.starts_with("x86") || target.starts_with("amd64") || target.starts_with("i386")
+            || target.starts_with("i486") || target.starts_with("i586") || target.starts_with("i686")
     }
 
     // Compile LLVM IR directly with Clang. Release optimizes for speed;
     // small optimizes for code size; both strip and use compact ELF layout.
-    pub fn link_llvm(output: Str, il: Str, release: bln, small: bln): Str {
+    pub fn link_llvm(output: Str, il: Str, release: bln, small: bln, static_link: bln,
+        target: Str, cpu: Str, libs: Arr(Str), lib_dirs: Arr(Str)): Str {
         let clang: Str = env("CLANG")
         if clang.is_empty() { clang = "clang" }
-        let opt: Str = if small { "-Oz" } else { "-O2" }
-        let status: int = if release || small {
-            Process.run([clang, opt, "-Wno-override-module", il, "-o", output, "-s",
-                "-Wl,--gc-sections,-z,noseparate-code,--build-id=none"])
+        let linker: Str = resolve_linker()
+        let configured: Str = env("BRIEF_LD")
+        let linker_name: Str = if linker.is_empty() { "" } else { basename(linker) }
+        let linker_is_lld: bln = !linker.is_empty() && is_lld(linker_name)
+        let args: Vec(Str) = Vec(Str).with_capacity(16 + libs.len() + lib_dirs.len())
+        let owned: Vec(Str) = Vec(Str).new()
+        args.add(clang)
+        if release || small {
+            args.add(if small { "-Oz" } else { "-O2" })
+            args.add("-Wno-override-module")
+            args.add(il)
+            args.add("-o")
+            args.add(output)
+            args.add("-s")
+            args.add("-Wl,--gc-sections,-z,noseparate-code,--build-id=none")
+            args.add("-ffunction-sections")
+            args.add("-fdata-sections")
+            args.add("-fno-unwind-tables")
+            args.add("-fno-asynchronous-unwind-tables")
+            args.add("-fno-ident")
+            args.add("-fno-plt")
+            if configured.is_empty() && !linker.is_empty() {
+                args.add("-fuse-ld=lld")
+            }
+            if small && linker_is_lld {
+                args.add("-Wl,--icf=safe")
+            }
         } else {
-            Process.run([clang, "-O0", "-Wno-override-module", il, "-o", output])
+            args.add("-O0")
+            args.add("-Wno-override-module")
+            args.add(il)
+            args.add("-o")
+            args.add(output)
         }
+        if !configured.is_empty() && !linker.is_empty() {
+            let flag: Str = concat("--ld-path=", linker)
+            owned.add(flag)
+            args.add(flag)
+        }
+        if static_link { args.add("-static") }
+        if !target.is_empty() {
+            let flag: Str = concat("--target=", target)
+            owned.add(flag)
+            args.add(flag)
+        }
+        if !cpu.is_empty() {
+            let flag: Str = concat(if is_x86_target(target) { "-march=" } else { "-mcpu=" }, cpu)
+            owned.add(flag)
+            args.add(flag)
+        }
+        for i: ulng in 0..lib_dirs.len() {
+            let flag: Str = concat("-L", lib_dirs.(i))
+            owned.add(flag)
+            args.add(flag)
+        }
+        for i: ulng in 0..libs.len() {
+            let flag: Str = concat("-l", libs.(i))
+            owned.add(flag)
+            args.add(flag)
+        }
+        let status: int = Process.run(args.values())
+        for i: ulng in 0..owned.len() { memory.free(owned.(i).data) }
+        owned.free()
+        args.free()
+        if !linker.is_empty() { memory.free(linker.data) }
         if status != 0 {
             ret "failed to run the C compiler (clang); install `clang` or set `CLANG`"
         }

@@ -28,6 +28,7 @@ extern fn unsetenv(ref key: byt): int
 extern fn open(ref path: byt, flags: int, mode: uint): int
 extern fn dup2(fd: int, target: int): int
 extern fn close(fd: int): int
+extern fn chmod(ref path: byt, mode: uint): int
 
 // All constructed strings are arena-owned and NUL terminated, including
 // copies of slices passed across the C boundary.
@@ -385,10 +386,13 @@ mod CliTests {
         if tool.adr == null { ret 1 }
         // The compiler still has stdout redirected to its LLVM file.
         let flags: Str = ""
+        let all: Str = ""
         for i: ulng in 1..args.len() {
             if args.(i).starts_with("-O") { flags = join(pool, [flags, args.(i), "\n"]) }
+            all = join(pool, [all, args.(i), "\n"])
         }
         if !write_file(join(pool, [args.0, ".args"]), flags) { ret 1 }
+        if !write_file(join(pool, [args.0, ".all"]), all) { ret 1 }
         args.0 = Str[tool, C.strlen(tool)]
         Process.run(args)
     }
@@ -470,6 +474,168 @@ mod CliTests {
         run.code == 2 || failure(pool, name, "exit 2", run)
     }
 
+    fn elf_u16(data: Vec(byt), offset: ulng): ulng {
+        @convert(ulng, data.(offset)) | (@convert(ulng, data.(offset + 1)) << 8)
+    }
+
+    fn elf_u64(data: Vec(byt), offset: ulng): ulng {
+        let value: ulng = 0
+        for i: ulng in 0..8 {
+            value = value | (@convert(ulng, data.(offset + i)) << (i * 8))
+        }
+        value
+    }
+
+    fn is_static_elf(path: Str): bln {
+        let file: File = File.open(path, "rb")
+        if !file.is_open() { ret false }
+        let data: Vec(byt) = file.read_all()
+        file.close()
+        let ok: bln = false
+        if data.len() >= 64 && data.(0) == 127 && data.(1) == 69 && data.(2) == 76 && data.(3) == 70 {
+            let phoff: ulng = elf_u64(data, 32)
+            let phentsize: ulng = elf_u16(data, 54)
+            let phnum: ulng = elf_u16(data, 56)
+            if phnum > 0 && phentsize >= 4 && phoff <= data.len()
+                && phnum <= (data.len() - phoff) / phentsize {
+                ok = true
+                for i: ulng in 0..phnum {
+                    let base: ulng = phoff + i * phentsize
+                    let ptype: ulng = elf_u16(data, base) | (elf_u16(data, base + 2) << 16)
+                    if ptype == 3 {
+                        ok = false
+                        break
+                    }
+                }
+            }
+        }
+        data.free()
+        ok
+    }
+
+    fn static_case(ref pool: Arena, ref s: Suite, name: Str, mode: Str) {
+        if !contains(name, s.filter) { ret }
+        let args: Vec(Str) = [s.compiler, "examples/add.brf", "--static"]
+        if !mode.is_empty() { args.add(mode) }
+        args.add("-o")
+        args.add(s.exe)
+        C.unlink(s.exe.data)
+        let compiled: Result = Child.execute(pool, s, args.values(), "", false)
+        args.free()
+        if compiled.code != 0 {
+            record(s, failure(pool, name, "successful static build", compiled))
+            ret
+        }
+        let run: Result = Child.execute(pool, s, [s.exe], "", false)
+        record(s, (run.code == 2 && is_static_elf(s.exe))
+            || failure(pool, name, "statically linked binary exiting 2", run))
+    }
+
+    fn probe_args(ref pool: Arena, ref s: Suite, name: Str, extra: Arr(Str), ld: Str,
+        required: Arr(Str), forbidden: Arr(Str)) {
+        if !contains(name, s.filter) { ret }
+        let probe_path: Str = join(pool, [s.dir, "/clang-probe"])
+        let args_log: Str = join(pool, [probe_path, ".args"])
+        let all_log: Str = join(pool, [probe_path, ".all"])
+        C.unlink(args_log.data)
+        C.unlink(all_log.data)
+        ref exe: byt = realpath(cstr(pool, "/proc/self/exe"), null)
+        if exe.adr == null || symlink(exe, probe_path.data) != 0 {
+            memory.free(exe)
+            record(s, failure(pool, name, "CLANG wrapper", failed("cannot create probe")))
+            ret
+        }
+        memory.free(exe)
+        ref configured: byt = C.getenv(cstr(pool, "CLANG"))
+        let tool: Str = if configured.adr == null || configured == 0 { "clang" }
+            else { Str[configured, C.strlen(configured)] }
+        let cmd: Vec(Str) = ["env", join(pool, ["BRIEF_TEST_CC=", tool]),
+            join(pool, ["CLANG=", probe_path])]
+        if !ld.is_empty() { cmd.add(join(pool, ["BRIEF_LD=", ld])) }
+        cmd.add(s.compiler)
+        cmd.add("examples/add.brf")
+        cmd.add("-o")
+        cmd.add(s.exe)
+        for i: ulng in 0..extra.len() { cmd.add(extra.(i)) }
+        let result: Result = Child.execute(pool, s, cmd.values(), "", false)
+        cmd.free()
+        C.unlink(probe_path.data)
+        let log: Str = ""
+        let ok: bln = result.code == 0 && read_file(pool, all_log, log)
+        if !ok {
+            record(s, failure(pool, name, "successful build with probe", result))
+            ret
+        }
+        for i: ulng in 0..required.len() {
+            if !contains(log, required.(i)) {
+                record(s, failure(pool, name, join(pool, ["clang flag ", required.(i)]), result))
+                ret
+            }
+        }
+        for i: ulng in 0..forbidden.len() {
+            if contains(log, forbidden.(i)) {
+                record(s, failure(pool, name, join(pool, ["clang without ", forbidden.(i)]), result))
+                ret
+            }
+        }
+        let run: Result = Child.execute(pool, s, [s.exe], "", false)
+        record(s, run.code == 2 || failure(pool, name, "built binary exiting 2", run))
+    }
+
+    fn make_exec(ref pool: Arena, path: Str, text: Str): bln {
+        if !write_file(path, text) { ret false }
+        chmod(cstr(pool, path), 493) == 0
+    }
+
+    fn fake_clang(ref pool: Arena, ref s: Suite, name: Str, extra: Arr(Str), ld: Str,
+        required: Arr(Str), forbidden: Arr(Str)) {
+        if !contains(name, s.filter) { ret }
+        let script: Str = join(pool, [s.dir, "/fake-clang"])
+        let log: Str = join(pool, [s.dir, "/fake-clang.args"])
+        C.unlink(script.data)
+        C.unlink(log.data)
+        let text: Str = join(pool, ["#!/bin/sh\necho $@ > ", log, "\nexit 0\n"])
+        if !make_exec(pool, script, text) {
+            record(s, failure(pool, name, "fake clang script", failed("cannot write script")))
+            ret
+        }
+        let cmd: Vec(Str) = ["env"]
+        if ld.is_empty() {
+            cmd.add("-u")
+            cmd.add("BRIEF_LD")
+        } else {
+            cmd.add(join(pool, ["BRIEF_LD=", ld]))
+        }
+        cmd.add(join(pool, ["CLANG=", script]))
+        cmd.add(s.compiler)
+        cmd.add("examples/add.brf")
+        cmd.add("-o")
+        cmd.add(s.exe)
+        for i: ulng in 0..extra.len() { cmd.add(extra.(i)) }
+        let result: Result = Child.execute(pool, s, cmd.values(), "", false)
+        cmd.free()
+        C.unlink(script.data)
+        let logged: Str = ""
+        let ok: bln = result.code == 0 && read_file(pool, log, logged)
+        if !ok {
+            record(s, failure(pool, name, "flag probe build", result))
+            ret
+        }
+        for i: ulng in 0..required.len() {
+            if !contains(logged, required.(i)) {
+                record(s, failure(pool, name, join(pool, ["clang flag ", required.(i)]), result))
+                ret
+            }
+        }
+        for i: ulng in 0..forbidden.len() {
+            if contains(logged, forbidden.(i)) {
+                record(s, failure(pool, name, join(pool, ["clang without ", forbidden.(i)]), result))
+                ret
+            }
+        }
+        record(s, true)
+    }
+
     pub fn run(ref pool: Arena, ref s: Suite) {
         let c: Str = s.compiler
         let src: Str = "examples/add.brf"
@@ -485,9 +651,121 @@ mod CliTests {
             "conflicting options `--emit-llvm` and `--release`")
         check(pool, s, "cli/llvm-stdout", [c, src, "--emit-llvm"], 0, "define i32 @main")
         check(pool, s, "cli/llvm-small", [c, src, "--emit-llvm", "--small"], 0, "minsize optsize")
+        check(pool, s, "cli/conflict-llvm-static", [c, src, "--emit-llvm", "--static"], 1,
+            "conflicting options `--emit-llvm` and `--static`")
+        check(pool, s, "cli/conflict-llvm-target", [c, src, "--emit-llvm", "--target", "x86_64-pc-linux-gnu"], 1,
+            "conflicting options `--emit-llvm` and `--target`")
+        check(pool, s, "cli/conflict-llvm-cpu", [c, src, "--emit-llvm", "--cpu", "x86-64"], 1,
+            "conflicting options `--emit-llvm` and `--cpu`")
+        check(pool, s, "cli/conflict-llvm-lib", [c, src, "--emit-llvm", "-lm"], 1,
+            "conflicting options `--emit-llvm` and `-l`")
+        check(pool, s, "cli/conflict-llvm-dir", [c, src, "--emit-llvm", "-L/tmp"], 1,
+            "conflicting options `--emit-llvm` and `-L`")
+        check(pool, s, "cli/missing-target", [c, src, "--target"], 1, "missing value after `--target`")
+        check(pool, s, "cli/missing-cpu", [c, src, "--cpu"], 1, "missing value after `--cpu`")
+        check(pool, s, "cli/missing-lib", [c, src, "-l"], 1, "missing value after `-l`")
+        check(pool, s, "cli/missing-libdir", [c, src, "-L"], 1, "missing value after `-L`")
+        check(pool, s, "cli/target-equals", [c, src, "--target=x86_64-pc-linux-gnu", "--emit-llvm"], 1,
+            "conflicting options `--emit-llvm` and `--target`")
+        check(pool, s, "cli/lib-missing", [c, src, "-l", "brief_missing_library", "-o", s.exe], 1,
+            "failed to run the C compiler")
+        check(pool, s, "cli/empty-target", [c, src, "--target", ""], 1,
+            "missing value after `--target`")
+        check(pool, s, "cli/empty-cpu", [c, src, "--cpu", ""], 1,
+            "missing value after `--cpu`")
+        check(pool, s, "cli/empty-cpu-equals", [c, src, "--cpu="], 1,
+            "missing value after `--cpu`")
+        check(pool, s, "cli/empty-target-equals", [c, src, "--target="], 1,
+            "missing value after `--target`")
+        check(pool, s, "cli/empty-lib", [c, src, "-l", ""], 1,
+            "missing value after `-l`")
+        check(pool, s, "cli/empty-libdir", [c, src, "-L", ""], 1,
+            "missing value after `-L`")
+        check(pool, s, "cli/cpu-conflict-equals", [c, src, "--emit-llvm", "--cpu=x86-64"], 1,
+            "conflicting options `--emit-llvm` and `--cpu`")
+        check(pool, s, "cli/target-32bit", [c, src, "--target", "i686-pc-linux-gnu"], 1,
+            "unsupported target `i686-pc-linux-gnu`")
+        check(pool, s, "cli/target-x32", [c, src, "--target", "x86_64-linux-gnux32"], 1,
+            "unsupported target `x86_64-linux-gnux32`")
+        check(pool, s, "cli/target-arm32", [c, src, "--target", "aarch64_32-apple-watchos"], 1,
+            "unsupported target `aarch64_32-apple-watchos`")
         optimization(pool, s, "", "-O0")
         optimization(pool, s, "--release", "-O2")
         optimization(pool, s, "--small", "-Oz")
+        let no_flags: Arr(Str) = Arr(Str).empty()
+        probe_args(pool, s, "cli/flags/codegen",
+            ["--release", "--static", "--target", "x86_64-pc-linux-gnu", "--cpu", "haswell",
+             "-L", "/tmp", "-l", "m"],
+            "/nonexistent-brief-ld",
+            ["-O2", "-static", "--target=x86_64-pc-linux-gnu", "-march=haswell", "-L/tmp", "-lm",
+             "-ffunction-sections", "-fdata-sections", "-fno-unwind-tables",
+             "-fno-asynchronous-unwind-tables", "-fno-ident", "-fno-plt"],
+            ["-fuse-ld=lld", "--icf=all", "--icf=safe", "--ld-path="])
+        probe_args(pool, s, "cli/flags/small",
+            ["--small"], "/nonexistent-brief-ld",
+            ["-Oz", "-ffunction-sections", "-fdata-sections", "-fno-unwind-tables",
+             "-fno-asynchronous-unwind-tables", "-fno-ident", "-fno-plt"],
+            ["-fuse-ld=lld", "--icf=all", "--icf=safe", "--ld-path="])
+        fake_clang(pool, s, "cli/flags/cpu-native",
+            ["--cpu=native"], "", ["-march=native"], ["-mcpu=native"])
+        fake_clang(pool, s, "cli/flags/cpu-generic",
+            ["--cpu=generic"], "", ["-march=generic"], ["-mcpu=generic"])
+        fake_clang(pool, s, "cli/flags/amd64-cpu",
+            ["--target", "amd64-pc-linux-gnu", "--cpu=haswell"], "",
+            ["--target=amd64-pc-linux-gnu", "-march=haswell"], ["-mcpu=haswell"])
+        fake_clang(pool, s, "cli/flags/aarch64-cpu",
+            ["--target", "aarch64-linux-gnu", "--cpu", "generic"], "",
+            ["--target=aarch64-linux-gnu", "-mcpu=generic"], ["-march=generic"])
+        fake_clang(pool, s, "cli/flags/lld-dir",
+            ["--small"], "/tmp", ["-Oz"],
+            ["--ld-path=", "-fuse-ld=lld", "--icf=all", "--icf=safe"])
+        fake_clang(pool, s, "cli/flags/non-lld-path",
+            ["--small"], "/bin/ls", ["--ld-path=/bin/ls"],
+            ["-fuse-ld=lld", "--icf=all", "--icf=safe"])
+        let lld_wrapper: Str = join(pool, [s.dir, "/ld.lld"])
+        if contains("cli/flags/lld-name", s.filter) {
+            C.unlink(lld_wrapper.data)
+            if !make_exec(pool, lld_wrapper, "#!/bin/sh\nexit 0\n") {
+                record(s, failure(pool, "cli/flags/lld-name", "lld wrapper script", failed("cannot write script")))
+            } else {
+                let req: Str = join(pool, ["--ld-path=", lld_wrapper])
+                fake_clang(pool, s, "cli/flags/lld-name", ["--small"], lld_wrapper,
+                    [req, "-Wl,--icf=safe"], ["--icf=all"])
+            }
+        }
+        if contains("cli/flags/lld-probe", s.filter)
+            && Process.run(["/bin/sh", "-c", "command -v ld.lld >/dev/null 2>&1 || test -x /usr/bin/ld.lld || test -x /usr/sbin/ld.lld"]) == 0 {
+            fake_clang(pool, s, "cli/flags/lld-probe", ["--small"], "",
+                ["-fuse-ld=lld", "-Wl,--icf=safe"], ["--icf=all"])
+        }
+        if contains("cli/ld-wrapper", s.filter) {
+            let wrapper: Str = join(pool, [s.dir, "/my-ld"])
+            let log: Str = join(pool, [s.dir, "/my-ld.args"])
+            C.unlink(wrapper.data)
+            C.unlink(log.data)
+            let script: Str = join(pool, ["#!/bin/sh\necho $@ > ", log, "\nexec ld $@\n"])
+            if !make_exec(pool, wrapper, script) {
+                record(s, failure(pool, "cli/ld-wrapper", "wrapper script", failed("cannot write script")))
+            } else {
+                C.unlink(s.exe.data)
+                let cmd: Vec(Str) = ["env", join(pool, ["BRIEF_LD=", wrapper]), c,
+                    "examples/add.brf", "--small", "-o", s.exe]
+                let built: Result = Child.execute(pool, s, cmd.values(), "", false)
+                cmd.free()
+                let logged: Str = ""
+                let invoked: bln = read_file(pool, log, logged)
+                if built.code != 0 || !invoked {
+                    record(s, failure(pool, "cli/ld-wrapper", "configured linker invoked", built))
+                } else if contains(logged, "--icf=safe") {
+                    record(s, failure(pool, "cli/ld-wrapper", "no icf for custom linker", built))
+                } else {
+                    let run: Result = Child.execute(pool, s, [s.exe], "", false)
+                    record(s, run.code == 2 || failure(pool, "cli/ld-wrapper", "built binary exiting 2", run))
+                }
+            }
+        }
+        static_case(pool, s, "cli/static", "")
+        static_case(pool, s, "cli/static-small", "--small")
         default_output(pool, s, "hello.brf", "hello")
         default_output(pool, s, "hello", "hello.out")
         if contains("cli/llvm-file", s.filter) {

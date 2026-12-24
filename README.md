@@ -11,7 +11,7 @@ make
 export PATH="$PWD/build:$PATH"
 ```
 
-`make release` builds an optimized `build/brief`. If you move the compiler, set `BRIEF_STD` to the absolute path of the `std/` directory.
+`make release` builds an optimized `build/brief`; `make small` builds a size-optimized one, and `make static` builds a statically linked one. If you move the compiler, set `BRIEF_STD` to the absolute path of the `std/` directory.
 
 ## Usage
 
@@ -29,10 +29,12 @@ brief examples/base.brf --emit-llvm
 ```
 
 ```text
-usage: brief [build] <input.brf>... [-o <output>] [--emit-llvm] [--no-std] [--small] [--release]
+usage: brief [build] <input.brf>... [-o <output>] [--emit-llvm] [--no-std] [--small] [--release] [--static] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]
 ```
 
-Clang (`$CLANG` or `clang`) defaults to `-O0`. Use `--release` for `-O2` or `--small` for `-Oz`; both strip the executable and use compact ELF linker flags. `--emit-llvm` writes to stdout or `-o` without linking. It supports `--small` to add `minsize optsize` function attributes. `--release` conflicts with both `--small` and `--emit-llvm`.
+Clang (`$CLANG` or `clang`) defaults to `-O0`. Use `--release` for `-O2` or `--small` for `-Oz`; both strip the executable (`-s`), use section GC and compact ELF layout (`--gc-sections`, `-z noseparate-code`, `--build-id=none`), and omit unwind/ident/PLT metadata. When `BRIEF_LD` is unset, optimized modes use `ld.lld` if found; when `BRIEF_LD` is set to an executable file, it is passed via `--ld-path` (otherwise Clang's default linker is used). `--small` also passes `--icf=safe` when using `ld.lld`. `--emit-llvm` writes to stdout or `-o` without linking. It supports `--small` to add `minsize optsize` function attributes. `--release` conflicts with both `--small` and `--emit-llvm`.
+
+`--static` passes `-static` for a statically linked executable. `--target <triple>` and `--cpu <name>` pass the Clang target triple and `-march`/`-mcpu` selection. Repeatable `-l <lib>`/`-l<lib>` and `-L <dir>`/`-L<dir>` options pass through to the C linker. `--emit-llvm` conflicts with all of these linker and target options.
 
 ## Example
 
@@ -281,7 +283,9 @@ Use `.adr` to get an address or rebind a reference. Addresses of the same type
 can be compared, and adding or subtracting an integer offset steps in units
 of the pointee type. `@cast(Type, address)` changes the pointee type;
 `@stack(Type, count)` allocates an uninitialized buffer in the current
-function's stack frame and returns `null` for a zero count.
+function's stack frame and returns `null` for a zero count. Dereferencing a
+`null` reference or a `@cast` address whose alignment is insufficient for the
+pointee type is undefined behavior.
 
 Stage 1 also supports `@min` and `@max` for numeric types, `@size` and `@align`
 for scalar, record, unit, and `ref` types and unevaluated expressions, `@hash`

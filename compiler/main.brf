@@ -6,19 +6,36 @@ use std.Vec
 use std.memory
 
 mod Cli {
-    type Options [inputs: Vec(ulng), output: Str, emit_llvm: bln, no_std: bln, small: bln, release: bln]
+    type Options [
+        inputs: Vec(ulng), output: Str, emit_llvm: bln, no_std: bln, small: bln, release: bln,
+        static_link: bln, target: Str, cpu: Str, libs: Vec(Str), lib_dirs: Vec(Str)
+    ]
     // `error` is '\0' when parsing succeeds: 'o' unknown option with
-    // `argument`, 'm' missing `-o` path, 'u' missing inputs, 'c' conflicting
-    // options with a diagnostic in `argument`.
+    // `argument`, 'm' missing `-o` path, 'v' missing option value with the
+    // option in `argument`, 'u' missing inputs, 'c' conflicting options with
+    // a diagnostic in `argument`, 't' unsupported target in `argument`.
     type Result [options: Options, error: chr, argument: Str, help: bln]
 
+    fn has_arch(target: Str, arch: Str): bln {
+        target == arch || (target.starts_with(arch) && target.byte_at(arch.len()) == 45)
+    }
+
+    fn is_supported_target(target: Str): bln {
+        if target.is_empty() { ret true }
+        if target.ends_with("x32") { ret false }
+        has_arch(target, "x86_64") || has_arch(target, "amd64")
+            || has_arch(target, "aarch64") || has_arch(target, "aarch64_be")
+            || has_arch(target, "arm64") || has_arch(target, "riscv64")
+            || has_arch(target, "powerpc64") || has_arch(target, "powerpc64le")
+            || has_arch(target, "ppc64") || has_arch(target, "ppc64le")
+            || has_arch(target, "s390x") || has_arch(target, "loongarch64")
+            || has_arch(target, "mips64") || has_arch(target, "mips64el")
+            || has_arch(target, "sparc64") || has_arch(target, "wasm64")
+    }
+
     fn parse(args: Arr(Str)): Result {
-        let inputs: Vec(ulng) = Vec(ulng).new()
-        let output: Str = ""
-        let emit_llvm: bln = false
-        let no_std: bln = false
-        let small: bln = false
-        let release: bln = false
+        let opts: Options = Options[Vec(ulng).new(), "", false, false, false, false, false,
+            "", "", Vec(Str).new(), Vec(Str).new()]
         let i: ulng = 1
         if args.len() > 1 && args.(1) == "build" { i = 2 }
         let positional: bln = false
@@ -33,57 +50,141 @@ mod Cli {
                 if argument == "-o" {
                     i += 1
                     if i >= args.len() {
-                        ret Result[Options[inputs, output, emit_llvm, no_std, small, release], 'm', argument, false]
+                        ret Result[opts, 'm', argument, false]
                     }
-                    output = args.(i)
+                    opts.output = args.(i)
                     i += 1
                     cont
                 }
                 if argument == "--emit-llvm" {
-                    emit_llvm = true
+                    opts.emit_llvm = true
                     i += 1
                     cont
                 }
                 if argument == "--no-std" {
-                    no_std = true
+                    opts.no_std = true
                     i += 1
                     cont
                 }
                 if argument == "--small" {
-                    small = true
+                    opts.small = true
                     i += 1
                     cont
                 }
                 if argument == "--release" {
-                    release = true
+                    opts.release = true
+                    i += 1
+                    cont
+                }
+                if argument == "--static" {
+                    opts.static_link = true
+                    i += 1
+                    cont
+                }
+                if argument == "--target" {
+                    i += 1
+                    if i >= args.len() || args.(i).is_empty() {
+                        ret Result[opts, 'v', argument, false]
+                    }
+                    opts.target = args.(i)
+                    i += 1
+                    cont
+                }
+                if argument.starts_with("--target=") {
+                    opts.target = argument.slice(9, argument.len())
+                    if opts.target.is_empty() {
+                        ret Result[opts, 'v', "--target", false]
+                    }
+                    i += 1
+                    cont
+                }
+                if argument == "--cpu" {
+                    i += 1
+                    if i >= args.len() || args.(i).is_empty() {
+                        ret Result[opts, 'v', argument, false]
+                    }
+                    opts.cpu = args.(i)
+                    i += 1
+                    cont
+                }
+                if argument.starts_with("--cpu=") {
+                    opts.cpu = argument.slice(6, argument.len())
+                    if opts.cpu.is_empty() {
+                        ret Result[opts, 'v', "--cpu", false]
+                    }
+                    i += 1
+                    cont
+                }
+                if argument == "-l" {
+                    i += 1
+                    if i >= args.len() || args.(i).is_empty() {
+                        ret Result[opts, 'v', argument, false]
+                    }
+                    opts.libs.add(args.(i))
+                    i += 1
+                    cont
+                }
+                if argument.len() > 2 && argument.starts_with("-l") {
+                    opts.libs.add(argument.slice(2, argument.len()))
+                    i += 1
+                    cont
+                }
+                if argument == "-L" {
+                    i += 1
+                    if i >= args.len() || args.(i).is_empty() {
+                        ret Result[opts, 'v', argument, false]
+                    }
+                    opts.lib_dirs.add(args.(i))
+                    i += 1
+                    cont
+                }
+                if argument.len() > 2 && argument.starts_with("-L") {
+                    opts.lib_dirs.add(argument.slice(2, argument.len()))
                     i += 1
                     cont
                 }
                 if argument == "-h" || argument == "--help" {
-                    ret Result[Options[inputs, output, emit_llvm, no_std, small, release], '\0', "", true]
+                    ret Result[opts, '\0', "", true]
                 }
                 if argument.len() > 1 && argument.byte_at(0) == 45 {
-                    ret Result[Options[inputs, output, emit_llvm, no_std, small, release], 'o', argument, false]
+                    ret Result[opts, 'o', argument, false]
                 }
             }
-            inputs.add(i)
+            opts.inputs.add(i)
             i += 1
         }
-        let options: Options = Options[inputs, output, emit_llvm, no_std, small, release]
-        if release && small {
-            ret Result[options, 'c', "conflicting options `--release` and `--small`", false]
+        if opts.release && opts.small {
+            ret Result[opts, 'c', "conflicting options `--release` and `--small`", false]
         }
-        if emit_llvm && release {
-            ret Result[options, 'c', "conflicting options `--emit-llvm` and `--release`", false]
+        if opts.emit_llvm && opts.release {
+            ret Result[opts, 'c', "conflicting options `--emit-llvm` and `--release`", false]
         }
-        if inputs.is_empty() {
-            ret Result[options, 'u', "", false]
+        if opts.emit_llvm && opts.static_link {
+            ret Result[opts, 'c', "conflicting options `--emit-llvm` and `--static`", false]
         }
-        Result[options, '\0', "", false]
+        if opts.emit_llvm && !opts.target.is_empty() {
+            ret Result[opts, 'c', "conflicting options `--emit-llvm` and `--target`", false]
+        }
+        if opts.emit_llvm && !opts.cpu.is_empty() {
+            ret Result[opts, 'c', "conflicting options `--emit-llvm` and `--cpu`", false]
+        }
+        if opts.emit_llvm && !opts.libs.is_empty() {
+            ret Result[opts, 'c', "conflicting options `--emit-llvm` and `-l`", false]
+        }
+        if opts.emit_llvm && !opts.lib_dirs.is_empty() {
+            ret Result[opts, 'c', "conflicting options `--emit-llvm` and `-L`", false]
+        }
+        if !is_supported_target(opts.target) {
+            ret Result[opts, 't', opts.target, false]
+        }
+        if opts.inputs.is_empty() {
+            ret Result[opts, 'u', "", false]
+        }
+        Result[opts, '\0', "", false]
     }
 
     fn usage(to_stderr: bln) {
-        let text: Str = "usage: brief [build] <input.brf>... [-o <output>] [--emit-llvm] [--no-std] [--small] [--release]"
+        let text: Str = "usage: brief [build] <input.brf>... [-o <output>] [--emit-llvm] [--no-std] [--small] [--release] [--static] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]"
         if to_stderr { IO.eprintln(text) } else { IO.println(text) }
     }
 
@@ -91,6 +192,8 @@ mod Cli {
         let parsed: Result = parse(args)
         let status: int = execute(args, parsed)
         parsed.options.inputs.free()
+        parsed.options.libs.free()
+        parsed.options.lib_dirs.free()
         status
     }
 
@@ -106,9 +209,17 @@ mod Cli {
                 IO.eprintln("`")
             } else if parsed.error == 'm' {
                 IO.eprintln("missing path after `-o`")
+            } else if parsed.error == 'v' {
+                IO.eprint("missing value after `")
+                IO.eprint(parsed.argument)
+                IO.eprintln("`")
             } else if parsed.error == 'c' {
                 IO.eprint("error: ")
                 IO.eprintln(parsed.argument)
+            } else if parsed.error == 't' {
+                IO.eprint("error: unsupported target `")
+                IO.eprint(parsed.argument)
+                IO.eprintln("` (only 64-bit targets are supported)")
             } else {
                 usage(true)
             }
@@ -168,7 +279,9 @@ mod Cli {
         }
         if emit { ret 0 }
 
-        let failure: Str = Driver.link_llvm(output, il, parsed.options.release, parsed.options.small)
+        let failure: Str = Driver.link_llvm(output, il, parsed.options.release, parsed.options.small,
+            parsed.options.static_link, parsed.options.target, parsed.options.cpu,
+            parsed.options.libs.values(), parsed.options.lib_dirs.values())
         Driver.remove_temp(il)
         if !failure.is_empty() {
             IO.eprintln(failure)

@@ -9,7 +9,7 @@ TEST_RUNNER := build/brief-test
 INPUTS := compiler/sources.txt $(SOURCES) $(wildcard std/*.brf std/*/*.brf)
 ENV := BRIEF_STD="$(abspath std)" CLANG="$(CLANG)"
 
-.PHONY: all seed build stage1 release stage2 test check update-seed clean
+.PHONY: all seed build stage1 release small static stage2 test check update-seed clean
 .DELETE_ON_ERROR:
 
 all: build
@@ -25,8 +25,17 @@ build stage1: $(BRIEF)
 $(BRIEF): $(SEED) $(INPUTS)
 	$(ENV) $(SEED) $(SOURCES) -o $@
 
-release: $(SEED)
-	$(ENV) $(SEED) $(SOURCES) --release -o $(BRIEF)
+release: $(BRIEF)
+	$(ENV) $(BRIEF) $(SOURCES) --release -o $(BRIEF).tmp
+	mv -f $(BRIEF).tmp $(BRIEF)
+
+small: $(BRIEF)
+	$(ENV) $(BRIEF) $(SOURCES) --small -o $(BRIEF).tmp
+	mv -f $(BRIEF).tmp $(BRIEF)
+
+static: $(BRIEF)
+	$(ENV) $(BRIEF) $(SOURCES) --static -o $(BRIEF).tmp
+	mv -f $(BRIEF).tmp $(BRIEF)
 
 $(STAGE2): $(BRIEF) $(INPUTS)
 	$(ENV) $(BRIEF) $(SOURCES) -o $@
