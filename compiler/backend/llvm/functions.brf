@@ -70,7 +70,7 @@ mod Backend {
                 || name == "strncmp" || name == "strchr" || name == "strrchr"
         }
 
-        // Stores through a resolved local address stay private to this frame;
+        // Stores through a resolved local address stay private to this frame
         // any other pointer may alias caller storage.
         fn direct_external_mutation(function: Ir.Function): bln {
             for i: ulng in 0..function.instructions.len() {
@@ -135,7 +135,7 @@ mod Backend {
             for i: ulng in 0..count {
                 let inst: Ir.Inst = function.instructions.(i)
                 if inst.op == '\0' { cont }
-                if inst.op == 'y' || inst.op == 'z' { cont }
+                if inst.op == 'y' || inst.op == 'z' || inst.op == 'K' { cont }
                 let lt: bln = inst.left.is_temp && inst.left.index < count && tainted.(inst.left.index)
                 let rt: bln = inst.right.is_temp && inst.right.index < count && tainted.(inst.right.index)
                 if !lt && !rt { cont }
@@ -219,23 +219,39 @@ mod Backend {
         }
 
         fn emit_function(ref out: Writer, program: Ir.Program, id: ulng, small: bln,
-            mutates: Vec(bln)): bln {
+            mutates: Vec(bln), dbg: DebugInfo): bln {
             let function: Ir.Function = program.functions.(id)
             if !function.extern_name.is_empty() { ret true }
             let elided: Vec(bln) = param_elisions(program, id, function, mutates)
             let used: Vec(bln) = referenced_locals(function)
-            let header: bln = emit_function_header(out, program, id, function, small, elided)
-            if !header || !write(out, "start:\n") || !emit_allocas(out, program, function, used, elided)
-                || !emit_param_initialization(out, program, function, used, elided) {
+            let count: ulng = function.instructions.len()
+            let kinds: Vec(chr) = Vec(chr).with_capacity(count)
+            for 0..count { kinds.add('\0') }
+            let sp: ulng = if dbg.enabled { dbg.functions.(id).sp } else { @max(ulng) }
+            let decl_loc: ulng = if dbg.enabled { dbg.functions.(id).decl_loc } else { 0 }
+            let state: EmitState = EmitState[kinds, 0, false, false, dbg.enabled, decl_loc, @max(ulng), 0]
+            let header: bln = emit_function_header(out, program, id, function, small, elided, sp)
+            if !header || !write(out, "start:\n") || !emit_allocas(out, program, function, used, elided, state)
+                || !emit_param_initialization(out, program, function, used, elided, state) {
+                state.kinds.free()
                 elided.free()
                 used.free()
                 ret false
             }
-            let count: ulng = function.instructions.len()
-            let kinds: Vec(chr) = Vec(chr).with_capacity(count)
-            for 0..count { kinds.add('\0') }
-            let state: EmitState = EmitState[kinds, 0, false, false]
             for i: ulng in 0..count {
+                if state.debug && i < dbg.functions.(id).locs.len() {
+                    state.loc = dbg.functions.(id).locs.(i)
+                }
+                if state.debug && i < dbg.functions.(id).traps.len() {
+                    let tid: ulng = dbg.functions.(id).traps.(i)
+                    if tid != @max(ulng) && tid < dbg.traps.len() {
+                        state.trap_msg = tid
+                        state.trap_len = dbg.traps.(tid).len
+                    } else {
+                        state.trap_msg = @max(ulng)
+                        state.trap_len = 0
+                    }
+                }
                 if !emit_inst(out, program, function, id, i, state) || state.failed {
                     state.kinds.free()
                     elided.free()
@@ -256,7 +272,7 @@ mod Backend {
         }
 
         fn emit_function_header(ref out: Writer, program: Ir.Program, id: ulng, function: Ir.Function,
-            small: bln, elided: Vec(bln)): bln {
+            small: bln, elided: Vec(bln), sp: ulng): bln {
             let types: Types.Table = program.types
             let exported: bln = id == program.main && program.main_args.str_ty == '\0'
             if exported {
@@ -313,6 +329,9 @@ mod Backend {
             }
             if !write(out, ")") { ret false }
             if !write_function_attributes(out, small) { ret false }
+            if sp != @max(ulng) {
+                if !(write(out, " !dbg !") && emit_number(out, sp)) { ret false }
+            }
             write(out, " {\n")
         }
 
@@ -329,7 +348,7 @@ mod Backend {
         }
 
         fn emit_allocas(ref out: Writer, program: Ir.Program, function: Ir.Function, used: Vec(bln),
-            elided: Vec(bln)): bln {
+            elided: Vec(bln), ref state: EmitState): bln {
             let types: Types.Table = program.types
             for i: ulng in 0..function.locals.len() {
                 if !used.(i) { cont }
@@ -340,17 +359,17 @@ mod Backend {
                     if i < elided.len() && elided.(i) { cont }
                     if !(write(out, "    %p") && emit_number(out, i) && write(out, " = alloca [")
                         && emit_number(out, size) && write(out, " x i8], align ")
-                        && emit_number(out, types.align(ty)) && write(out, "\n")) { ret false }
+                        && emit_number(out, types.align(ty)) && end_inst(out, state)) { ret false }
                     cont
                 }
                 if Types.is_record(ty) {
                     if !(write(out, "    %l") && emit_number(out, i) && write(out, " = alloca [")
                         && emit_number(out, size) && write(out, " x i8], align ")
-                        && emit_number(out, types.align(ty)) && write(out, "\n")) { ret false }
+                        && emit_number(out, types.align(ty)) && end_inst(out, state)) { ret false }
                 } else {
                     if !(write(out, "    %l") && emit_number(out, i) && write(out, " = alloca ")) { ret false }
                     if !write_llvm_scalar(out, ty) { ret false }
-                    if !(write(out, ", align ") && emit_number(out, types.align(ty)) && write(out, "\n")) { ret false }
+                    if !(write(out, ", align ") && emit_number(out, types.align(ty)) && end_inst(out, state)) { ret false }
                 }
             }
             for i: ulng in 0..function.instructions.len() {
@@ -358,14 +377,14 @@ mod Backend {
                 if inst.op == 'C' && Types.is_record(inst.ty) && types.size(inst.ty) > 0 {
                     if !(write(out, "    %t") && emit_number(out, i) && write(out, " = alloca [")
                         && emit_number(out, types.size(inst.ty)) && write(out, " x i8], align ")
-                        && emit_number(out, types.align(inst.ty)) && write(out, "\n")) { ret false }
+                        && emit_number(out, types.align(inst.ty)) && end_inst(out, state)) { ret false }
                 }
             }
             true
         }
 
         fn emit_param_initialization(ref out: Writer, program: Ir.Program, function: Ir.Function,
-            used: Vec(bln), elided: Vec(bln)): bln {
+            used: Vec(bln), elided: Vec(bln), ref state: EmitState): bln {
             let types: Types.Table = program.types
             for i: ulng in 0..function.param_count {
                 if i >= function.locals.len() { break }
@@ -378,20 +397,20 @@ mod Backend {
                         if !(write(out, "    store ") && write_register_record_type(out, types, ty)
                             && write(out, " %in") && emit_number(out, i) && write(out, ", ptr %p")
                             && emit_number(out, i) && write(out, ", align ")
-                            && emit_number(out, types.align(ty)) && write(out, "\n")) { ret false }
+                            && emit_number(out, types.align(ty)) && end_inst(out, state)) { ret false }
                     } else {
                         if i < elided.len() && elided.(i) { cont }
                         if !(write(out, "    call void @llvm.memcpy.p0.p0.i64(ptr align ")
                             && emit_number(out, types.align(ty)) && write(out, " %p") && emit_number(out, i)
                             && write(out, ", ptr align ") && emit_number(out, types.align(ty))
                             && write(out, " %in") && emit_number(out, i) && write(out, ", i64 ")
-                            && emit_number(out, size) && write(out, ", i1 false)\n")) { ret false }
+                            && emit_number(out, size) && write(out, ", i1 false)") && end_inst(out, state)) { ret false }
                     }
                 } else {
                     if !write(out, "    store ") { ret false }
                     if !write_llvm_scalar(out, ty) { ret false }
                     if !(write(out, " %p") && emit_number(out, i) && write(out, ", ptr %l")
-                        && emit_number(out, i) && write(out, "\n")) { ret false }
+                        && emit_number(out, i) && end_inst(out, state)) { ret false }
                 }
             }
             true
@@ -438,7 +457,7 @@ mod Backend {
                         if !(write(out, "    %x") && emit_number(out, loaded) && write(out, " = load ")
                             && write_register_record_type(out, types, ty) && write(out, ", ptr ")
                             && emit_prepared(out, arg.value, 'p', address) && write(out, ", align ")
-                            && emit_number(out, types.align(ty)) && write(out, "\n")) { ret false }
+                            && emit_number(out, types.align(ty)) && end_inst(out, state)) { ret false }
                         sid = loaded
                     } else {
                         sid = prepare_operand(out, arg.value, 'p', state)
@@ -515,12 +534,12 @@ mod Backend {
                     }
                 }
             }
-            if !write(out, ")\n") { ret false }
+            if !(write(out, ")") && end_inst(out, state)) { ret false }
             if register_ret {
                 if !(write(out, "    store ") && write_register_record_type(out, types, ret_ty)
                     && write(out, " %x") && emit_number(out, raw) && write(out, ", ptr %t")
                     && emit_number(out, index) && write(out, ", align ")
-                    && emit_number(out, types.align(ret_ty)) && write(out, "\n")) { ret false }
+                    && emit_number(out, types.align(ret_ty)) && end_inst(out, state)) { ret false }
                 state.kinds.(index) = 'p'
                 ret true
             }

@@ -26,6 +26,7 @@ sema/modules.brf
 sema/module_instances.brf
 sema/contracts.brf
 sema/literals.brf
+sema/consts.brf
 sema/check.brf
 sema/functions.brf
 sema/main_args.brf
@@ -52,6 +53,7 @@ ir/hash.brf
 ir/conditional.brf
 ir/loops.brf
 ir/dce.brf
+backend/llvm/debug.brf
 backend/llvm/emit.brf
 backend/llvm/conversions.brf
 backend/llvm/records.brf

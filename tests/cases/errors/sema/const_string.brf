@@ -1,0 +1,8 @@
+// expect-error: string literal in constant requires `std.Str`
+
+mod S: @StrLiteral {
+    pub type S [x: int]
+    pub fn @str_literal(ref data: byt, length: ulng): S { S[0] }
+}
+const A: S = "hi"
+fn main(): int { 0 }

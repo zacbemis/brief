@@ -36,7 +36,7 @@ mod Ir {
     }
 
     fn convert_scalar(ref state: Lowerer, src: chr, dst: chr, value: Value): Value {
-        emit_temp(state, Inst['v', dst, value, constant(0), @convert(ulng, @convert(uint, src)), 0])
+        emit_temp(state, Inst['v', dst, value, constant(0), @convert(ulng, @convert(uint, src)), 0, state.current_offset])
     }
 
     fn guard_float_to_int(ref state: Lowerer, src: chr, dst: chr, value: Value) {

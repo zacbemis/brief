@@ -13,7 +13,8 @@ mod Backend {
             if !emit_prepared(out, inst.left, 'p', src_scratch) { ret false }
             if !write(out, ", i64 ") { ret false }
             if !emit_number(out, inst.target) { ret false }
-            write(out, ", i1 false)\n")
+            if !write(out, ", i1 false)") { ret false }
+            end_inst(out, state)
         }
     }
 }

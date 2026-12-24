@@ -1,0 +1,4 @@
+// expect-error: shift count out of range in constant
+
+const A: int = 1 << 32
+fn main(): int { 0 }

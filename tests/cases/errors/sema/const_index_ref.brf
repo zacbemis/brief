@@ -1,0 +1,8 @@
+// expect-error: cannot take reference to constant
+
+mod V: @Index(ulng, int) {
+    pub type V [x: int]
+    pub fn @index(ref self: V, i: ulng): int { self.x }
+}
+const V1: V.V = V.V[1]
+fn main(): int { V1.(0) }

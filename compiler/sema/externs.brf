@@ -56,6 +56,6 @@ mod Sema {
 
     fn extern_function(source: Arr(byt), decl: Ast.Function, signature: Signature): TypedFunction {
         TypedFunction[Vec(Node).new(), Ast.absent(), signature.params.clone(), signature.params.len(), signature.return_ty,
-            spelling(source, decl.name)]
+            spelling(source, decl.name), spelling(source, decl.name), decl.name.start, Vec(ulng).new()]
     }
 }

@@ -31,27 +31,27 @@ mod Backend {
                         if !write(out, "sext i32 ") { ret false }
                     } else if !write(out, "zext i32 ") { ret false }
                     if !emit_prepared(out, inst.left, src_kind, src_scratch) { ret false }
-                    if !write(out, " to i64\n") { ret false }
+                    if !(write(out, " to i64") && end_inst(out, state)) { ret false }
                     state.kinds.(index) = 'l'
                     ret true
                 }
                 if src_wide && !dst_wide {
                     if !write(out, "trunc i64 ") { ret false }
                     if !emit_prepared(out, inst.left, src_kind, src_scratch) { ret false }
-                    if !write(out, " to i32\n") { ret false }
+                    if !(write(out, " to i32") && end_inst(out, state)) { ret false }
                     state.kinds.(index) = 'w'
                     ret true
                 }
                 if src_wide && dst_wide {
                     if !write(out, "add i64 0, ") { ret false }
                     if !emit_prepared(out, inst.left, src_kind, src_scratch) { ret false }
-                    if !write(out, "\n") { ret false }
+                    if !end_inst(out, state) { ret false }
                     state.kinds.(index) = 'l'
                     ret true
                 }
                 if !write(out, "add i32 0, ") { ret false }
                 if !emit_prepared(out, inst.left, src_kind, src_scratch) { ret false }
-                if !write(out, "\n") { ret false }
+                if !end_inst(out, state) { ret false }
                 state.kinds.(index) = 'w'
                 ret true
             }
@@ -65,7 +65,7 @@ mod Backend {
                 if !emit_prepared(out, inst.left, src_kind, src_scratch) { ret false }
                 if !write(out, " to ") { ret false }
                 if !llvm_conv_type(out, dst_kind) { ret false }
-                if !write(out, "\n") { ret false }
+                if !end_inst(out, state) { ret false }
                 state.kinds.(index) = dst_kind
                 ret true
             }
@@ -79,19 +79,19 @@ mod Backend {
                 if !emit_prepared(out, inst.left, src_kind, src_scratch) { ret false }
                 if !write(out, " to ") { ret false }
                 if !llvm_conv_type(out, dst_kind) { ret false }
-                if !write(out, "\n") { ret false }
+                if !end_inst(out, state) { ret false }
                 state.kinds.(index) = dst_kind
                 ret true
             }
             if src == 'f' && dst == 'd' {
                 if !(write(out, "fpext float ") && emit_prepared(out, inst.left, src_kind, src_scratch)
-                    && write(out, " to double\n")) { ret false }
+                    && write(out, " to double") && end_inst(out, state)) { ret false }
                 state.kinds.(index) = 'd'
                 ret true
             }
             if src == 'd' && dst == 'f' {
                 if !(write(out, "fptrunc double ") && emit_prepared(out, inst.left, src_kind, src_scratch)
-                    && write(out, " to float\n")) { ret false }
+                    && write(out, " to float") && end_inst(out, state)) { ret false }
                 state.kinds.(index) = 'f'
                 ret true
             }
@@ -100,7 +100,7 @@ mod Backend {
                 if !llvm_conv_type(out, src_kind) { ret false }
                 if !write(out, " ") { ret false }
                 if !emit_prepared(out, inst.left, src_kind, src_scratch) { ret false }
-                if !write(out, "\n") { ret false }
+                if !end_inst(out, state) { ret false }
                 state.kinds.(index) = src_kind
                 ret true
             }

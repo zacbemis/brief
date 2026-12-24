@@ -60,8 +60,10 @@ mod Sema {
     fn projection_origin(ref state: Checker, id: ulng): chr {
         let node: Node = state.typed.(id)
         if node.op != 'f' { ret '\0' }
+        if node.kind == 'c' { ret 'K' }
         if node.kind == 'A' || node.kind == 'n' || is_reference_result(node) { ret 'm' }
         if node.kind == 'g' {
+            if (node.value & 8) != 0 { ret 'K' }
             if (node.value & 2) != 0 { ret 'c' }
             if (node.value & 4) != 0 { ret 'm' }
         }
@@ -114,9 +116,13 @@ mod Sema {
         let borrowing: bln = mode == 'a' || Types.is_ref(mode)
         let slot: bln = mode == 's'
         let assigning: bln = slot || mode == 'w' || mode == 'm'
-        let read_only: bln = field.is_const || origin == 'c'
+        let const_field: bln = field.is_const || origin == 'c'
+        let read_only: bln = const_field || origin == 'K'
         if (assigning || borrowing) && (!reference || slot) {
-            if read_only {
+            if origin == 'K' && !field.is_const {
+                state.error = Diag.error(node.span.start, if assigning { "cannot assign to constant" }
+                    else { "cannot take reference to constant" })
+            } else if read_only {
                 state.error = Diag.error(node.span.start, if assigning { "cannot modify `const` field" }
                     else { "cannot create reference to `const` field" })
             } else if origin != 'm' || (slot && !reference) {
@@ -132,8 +138,8 @@ mod Sema {
             else if mode == 'a' { Types.address(inner) }
             else if Types.is_ref(mode) { Types.reference(inner) }
             else { inner }
-        let flags: ulng = (if reference { 1 } else { 0 }) | (if !reference && read_only { 2 } else { 0 })
-            | (if reference || origin != '\0' { 4 } else { 0 })
+        let flags: ulng = (if reference { 1 } else { 0 }) | (if !reference && const_field { 2 } else { 0 })
+            | (if reference || origin != '\0' { 4 } else { 0 }) | (if origin == 'K' { 8 } else { 0 })
         Node['g', ty, mode, base, field.offset, flags]
     }
 }

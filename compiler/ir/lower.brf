@@ -13,12 +13,13 @@ mod Ir {
     // Record values are addresses of value copies; blits carry byte size in
     // target. Scalar conversions encode the source type in target instead.
     // An op of '\0' marks an instruction removed by a lowering pass.
-    pub type Inst [op: chr, ty: chr, left: Value, right: Value, target: ulng, otherwise: ulng]
+    pub type Inst [op: chr, ty: chr, left: Value, right: Value, target: ulng, otherwise: ulng, offset: ulng]
     pub type Argument [ty: chr, value: Value]
     pub type Call [callee: ulng, first: ulng, count: ulng]
     pub type Function [instructions: Vec(Inst), locals: Vec(chr), calls: Vec(Call), arguments: Vec(Argument),
-        param_count: ulng, return_ty: chr, extern_name: Str]
-    pub type Program [functions: Vec(Function), main: ulng, types: Types.Table, strings: Vec(Str), main_args: Sema.MainArgsSpec]
+        param_count: ulng, return_ty: chr, extern_name: Str, name: Str, decl_offset: ulng]
+    pub type Program [functions: Vec(Function), main: ulng, types: Types.Table, strings: Vec(Str),
+        const_data: Vec(Sema.ConstData), main_args: Sema.MainArgsSpec]
 
     type LogicalFrame [entered: bln, slot: ulng, join: ulng]
     type Lowerer [
@@ -37,6 +38,7 @@ mod Ir {
         return_ty: chr
         next_label: ulng
         open: bln
+        current_offset: ulng
     ]
 
     pub fn lower(program: Sema.TypedProgram): Program {
@@ -65,7 +67,8 @@ mod Ir {
         fn_escapes.free()
         loop_sets.free()
         prune_copies(functions)
-        Program[functions, program.main, program.types, copy_strings(program.strings), program.main_args]
+        Program[functions, program.main, program.types, copy_strings(program.strings),
+            copy_const_data(program.const_data), program.main_args]
     }
 
     pub fn free(ref program: Program) {
@@ -78,6 +81,22 @@ mod Ir {
         program.functions.free()
         for i: ulng in 0..program.strings.len() { memory.free(program.strings.(i).data) }
         program.strings.free()
+        for i: ulng in 0..program.const_data.len() {
+            program.const_data.(i).bytes.free()
+            program.const_data.(i).relocs.free()
+        }
+        program.const_data.free()
+    }
+
+    fn copy_const_data(values: Vec(Sema.ConstData)): Vec(Sema.ConstData) {
+        let result: Vec(Sema.ConstData) = Vec(Sema.ConstData).with_capacity(values.len())
+        for i: ulng in 0..values.len() {
+            let data: Sema.ConstData = values.(i)
+            let bytes: Vec(byt) = data.bytes.clone()
+            let relocs: Vec(Sema.ConstReloc) = data.relocs.clone()
+            result.add(Sema.ConstData[data.ty, bytes, relocs])
+        }
+        result
     }
 
     fn copy_strings(strings: Vec(Vec(byt))): Vec(Str) {
@@ -225,7 +244,7 @@ mod Ir {
                         let inst: Inst = function.instructions.(i)
                         let op: chr = inst.op
                         if op == '\0' || op == 'y' || op == 'z' || op == '?' || op == 'j'
-                            || op == ':' || op == 'h' || op == 'k' { cont }
+                            || op == ':' || op == 'x' || op == 'k' || op == 'K' { cont }
                         if Ops.is_equality(op) || Ops.is_ordering(op) { cont }
                         if op == 'a' || op == 'l' {
                             if inst.target < lcount && tainted_local.(inst.target)
@@ -406,7 +425,7 @@ mod Ir {
                 let inst: Inst = function.instructions.(i)
                 let op: chr = inst.op
                 if op == '\0' || op == 'y' || op == 'z' || op == '?' || op == 'j'
-                    || op == ':' || op == 'h' || op == 'k' { cont }
+                    || op == ':' || op == 'x' || op == 'k' || op == 'K' { cont }
                 if op == 'a' || op == 'l' {
                     if inst.target < local_count && tainted_local.(inst.target)
                         && !tainted_temp.(i) {
@@ -655,14 +674,15 @@ mod Ir {
     fn lower_function(function: Sema.TypedFunction, types: Types.Table): LoweredFunction {
         if !function.extern_name.is_empty() {
             ret LoweredFunction[Function[Vec(Inst).new(), function.locals.clone(), Vec(Call).new(), Vec(Argument).new(),
-                function.param_count, function.return_ty, function.extern_name], Vec(StackLoop).new()]
+                function.param_count, function.return_ty, function.extern_name, function.name, function.decl_offset],
+                Vec(StackLoop).new()]
         }
         let count: ulng = function.nodes.len()
         let stack_flags: Vec(bln) = scan_loop_stacks(function.nodes)
         let state: Lowerer = Lowerer[
             Vec(Value).with_capacity(count), Map(ulng, Value).new(), types, Vec(Inst).new(), Vec(LogicalFrame).new(), Vec(IfFrame).new(),
             Vec(LoopHeader).new(), Vec(LoopFrame).new(), Vec(StackLoop).new(), function.locals.clone(), Vec(Call).new(), Vec(Argument).new(),
-            function.return_ty, 0, true
+            function.return_ty, 0, true, 0
         ]
         let resume: ulng = 0
         for i: ulng in 0..count {
@@ -670,11 +690,15 @@ mod Ir {
                 state.values.add(constant(0))
                 cont
             }
+            if i < function.offsets.len() { state.current_offset = function.offsets.(i) }
             let node: Sema.Node = function.nodes.(i)
             if node.kind == 'U' { resume = node.left }
             state.values.add(lower_node(state, function.nodes, i, node, stack_flags.(i)))
         }
-        if state.open { emit_return(state, state.values.(function.body)) }
+        if state.open {
+            if function.body < function.offsets.len() { state.current_offset = function.offsets.(function.body) }
+            emit_return(state, state.values.(function.body))
+        }
         stack_flags.free()
         state.values.free()
         state.places.free()
@@ -683,8 +707,15 @@ mod Ir {
         state.loop_headers.free()
         state.loops.free()
         let result: Function = Function[state.instructions, state.locals, state.calls, state.arguments,
-            function.param_count, function.return_ty, ""]
+            function.param_count, function.return_ty, "", function.name, function.decl_offset]
         LoweredFunction[result, state.stack_loops]
+    }
+
+    fn lower_const_node(ref state: Lowerer, node: Sema.Node): Value {
+        if Types.is_record(node.ty) && state.types.size(node.ty) > 0 {
+            ret emit_temp(state, Inst['K', node.ty, constant(0), constant(0), node.value, 0, state.current_offset])
+        }
+        constant(node.value)
     }
 
     fn lower_node(ref state: Lowerer, nodes: Vec(Sema.Node), id: ulng, node: Sema.Node, has_stack: bln): Value {
@@ -721,6 +752,7 @@ mod Ir {
         }
 
         if node.kind == 'C' { ret lower_call(state, nodes, id, node) }
+        if node.kind == 'c' { ret lower_const_node(state, node) }
         if node.kind == 'j' { ret lower_string(state, node) }
         if node.kind == 'l' { ret lower_list(state, nodes, node) }
         if node.kind == 'x' || node.kind == 'y' { ret lower_index(state, nodes, id, node) }
@@ -748,7 +780,7 @@ mod Ir {
             let operand: Value = state.values.(node.left)
             if node.op == '!' { ret binary(state, Ops.eq(), 'b', operand, constant(0)) }
             if node.op == '~' { ret binary(state, Ops.xor(), node.ty, operand, constant(@max(ulng))) }
-            let value: Value = emit_temp(state, Inst['N', node.ty, operand, constant(0), 0, 0])
+            let value: Value = emit_temp(state, Inst['N', node.ty, operand, constant(0), 0, 0, state.current_offset])
             ret normalize(state, node.ty, value)
         }
         if node.kind == 'b' || node.kind == 'B' {
@@ -807,12 +839,12 @@ mod Ir {
     }
 
     fn branch(ref state: Lowerer, cond: Value, yes: ulng, no: ulng) {
-        state.instructions.add(Inst['?', 'b', cond, constant(0), yes, no])
+        state.instructions.add(Inst['?', 'b', cond, constant(0), yes, no, state.current_offset])
         state.open = false
     }
 
     fn jump(ref state: Lowerer, target: ulng) {
-        state.instructions.add(Inst['j', 'u', constant(0), constant(0), target, 0])
+        state.instructions.add(Inst['j', 'u', constant(0), constant(0), target, 0, state.current_offset])
         state.open = false
     }
 
@@ -823,12 +855,12 @@ mod Ir {
     }
 
     fn start_block(ref state: Lowerer, id: ulng) {
-        state.instructions.add(Inst[':', 'u', constant(0), constant(0), id, 0])
+        state.instructions.add(Inst[':', 'u', constant(0), constant(0), id, 0, state.current_offset])
         state.open = true
     }
 
     fn emit_return(ref state: Lowerer, value: Value) {
-        state.instructions.add(Inst['r', state.return_ty, value, constant(0), 0, 0])
+        state.instructions.add(Inst['r', state.return_ty, value, constant(0), 0, 0, state.current_offset])
         state.open = false
     }
 
@@ -846,19 +878,19 @@ mod Ir {
         let ty: chr = state.locals.(local)
         if state.types.size(ty) == 0 { ret constant(0) }
         if Types.is_record(ty) { ret copy_record(state, ty, local_address(state, local)) }
-        emit_temp(state, Inst['l', ty, constant(0), constant(0), local, 0])
+        emit_temp(state, Inst['l', ty, constant(0), constant(0), local, 0, state.current_offset])
     }
 
     fn store(ref state: Lowerer, local: ulng, value: Value) {
         let ty: chr = state.locals.(local)
         if state.types.size(ty) == 0 { ret }
         if Types.is_record(ty) { store_address(state, ty, local_address(state, local), value) }
-        else { state.instructions.add(Inst['s', ty, value, constant(0), local, 0]) }
+        else { state.instructions.add(Inst['s', ty, value, constant(0), local, 0, state.current_offset]) }
     }
 
     fn normalize(ref state: Lowerer, ty: chr, value: Value): Value {
         if ty == 'y' || ty == 's' || ty == 'h' {
-            ret emit_temp(state, Inst['e', ty, value, constant(0), 0, 0])
+            ret emit_temp(state, Inst['e', ty, value, constant(0), 0, 0, state.current_offset])
         }
         value
     }
@@ -872,9 +904,9 @@ mod Ir {
             // Check the original count before narrowing to QBE's word operand.
             // Unsigned comparison also catches sign-extended negative counts.
             let wide: bln = Types.size(rhs_ty) == 8
-            let valid: Value = emit_temp(state, Inst['<', if wide { 'L' } else { 'I' }, right, constant(width), 0, 0])
+            let valid: Value = emit_temp(state, Inst['<', if wide { 'L' } else { 'I' }, right, constant(width), 0, 0, state.current_offset])
             guard_trap(state, valid, false)
-            if wide { count = emit_temp(state, Inst['w', 'I', right, constant(0), 0, 0]) }
+            if wide { count = emit_temp(state, Inst['w', 'I', right, constant(0), 0, 0, state.current_offset]) }
         } else if right.constant >= width {
             emit_halt(state)
             ret constant(0)
@@ -884,19 +916,19 @@ mod Ir {
 
     fn binary(ref state: Lowerer, op: chr, ty: chr, left: Value, right: Value): Value {
         if Types.is_int(ty) && (op == '/' || op == '%') { guard_division(state, ty, left, right) }
-        let value: Value = emit_temp(state, Inst[op, ty, left, right, 0, 0])
+        let value: Value = emit_temp(state, Inst[op, ty, left, right, 0, 0, state.current_offset])
         if Ops.is_equality(op) || Ops.is_ordering(op) { ret value }
         normalize(state, ty, value)
     }
 
     fn guard_division(ref state: Lowerer, ty: chr, left: Value, right: Value) {
-        let bad: Value = emit_temp(state, Inst[Ops.eq(), ty, right, constant(0), 0, 0])
+        let bad: Value = emit_temp(state, Inst[Ops.eq(), ty, right, constant(0), 0, 0, state.current_offset])
         if Types.is_signed(ty) {
             let min: Value = constant(0 - Types.int_limit(ty, true))
-            let is_min: Value = emit_temp(state, Inst[Ops.eq(), ty, left, min, 0, 0])
-            let is_neg_one: Value = emit_temp(state, Inst[Ops.eq(), ty, right, constant(@max(ulng)), 0, 0])
-            let overflow: Value = emit_temp(state, Inst[Ops.and(), 'b', is_min, is_neg_one, 0, 0])
-            bad = emit_temp(state, Inst[Ops.or(), 'b', bad, overflow, 0, 0])
+            let is_min: Value = emit_temp(state, Inst[Ops.eq(), ty, left, min, 0, 0, state.current_offset])
+            let is_neg_one: Value = emit_temp(state, Inst[Ops.eq(), ty, right, constant(@max(ulng)), 0, 0, state.current_offset])
+            let overflow: Value = emit_temp(state, Inst[Ops.and(), 'b', is_min, is_neg_one, 0, 0, state.current_offset])
+            bad = emit_temp(state, Inst[Ops.or(), 'b', bad, overflow, 0, 0, state.current_offset])
         }
         guard_trap(state, bad, true)
     }
@@ -911,7 +943,7 @@ mod Ir {
     }
 
     fn emit_halt(ref state: Lowerer) {
-        state.instructions.add(Inst['h', 'u', constant(0), constant(0), 0, 0])
+        state.instructions.add(Inst['x', 'u', constant(0), constant(0), 0, 0, state.current_offset])
         state.open = false
     }
 }

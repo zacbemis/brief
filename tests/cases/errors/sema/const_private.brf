@@ -1,0 +1,5 @@
+// expect-error: private item `SECRET` is not accessible here
+
+mod M { const SECRET: int = 1 }
+const A: int = M.SECRET
+fn main(): int { 0 }

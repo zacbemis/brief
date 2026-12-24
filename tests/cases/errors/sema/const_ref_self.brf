@@ -1,0 +1,11 @@
+// expect-error: cannot take reference to constant
+
+mod P {
+    pub type P [x: int]
+    pub fn bump(ref self: P) { self.x += 1 }
+}
+const P1: P.P = P.P[1]
+fn main(): int {
+    P1.bump()
+    0
+}

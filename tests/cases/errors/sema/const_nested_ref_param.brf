@@ -1,0 +1,7 @@
+// expect-error: cannot take reference to constant
+
+type Inner [x: int]
+type Outer [inner: Inner]
+const C: Outer = Outer[Inner[1]]
+fn read(ref x: int): int { x }
+fn main(): int { read(C.inner.x) }

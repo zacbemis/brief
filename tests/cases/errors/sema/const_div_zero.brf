@@ -1,0 +1,4 @@
+// expect-error: division by zero in constant
+
+const A: int = 1 / 0
+fn main(): int { 0 }

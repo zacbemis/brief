@@ -775,6 +775,271 @@ mod CliTests {
         record(s, true)
     }
 
+
+    fn absolute_compiler(ref pool: Arena, compiler: Str): Str {
+        if !contains(compiler, "/") { ret compiler }
+        ref full: byt = realpath(cstr(pool, compiler), null)
+        if full.adr == null { ret compiler }
+        let text: Str = join(pool, [Str[full, C.strlen(full)]])
+        memory.free(full)
+        text
+    }
+
+    fn debug_cases(ref pool: Arena, ref s: Suite) {
+        let llvm_name: Str = "cli/debug/llvm"
+        if contains(llvm_name, s.filter) {
+            let with_dbg: Result = Child.execute(pool, s,
+                [s.compiler, "examples/add.brf", "--emit-llvm", "-g"], "", false)
+            let plain: Result = Child.execute(pool, s,
+                [s.compiler, "examples/add.brf", "--emit-llvm"], "", false)
+            let ok: bln = with_dbg.code == 0 && plain.code == 0
+                && contains(with_dbg.out, "!llvm.dbg.cu")
+                && contains(with_dbg.out, "!DICompileUnit")
+                && contains(with_dbg.out, "!DILocation")
+                && contains(with_dbg.out, "!DISubprogram")
+                && contains(with_dbg.out, "!DIFile")
+                && !contains(plain.out, "!llvm.dbg")
+                && !contains(plain.out, "!dbg")
+            record(s, ok || failure(pool, llvm_name, "DWARF metadata only with -g", with_dbg))
+        }
+        let modes: Vec(Str) = ["", "--release", "--small"]
+        for i: ulng in 0..modes.len() {
+            let mode: Str = modes.(i)
+            let name: Str = if mode.is_empty() { "cli/debug/link" }
+                else { join(pool, ["cli/debug/link ", mode]) }
+            if !contains(name, s.filter) { cont }
+            let cmd: Vec(Str) = [s.compiler, "examples/add.brf", "-g"]
+            if !mode.is_empty() { cmd.add(mode) }
+            cmd.add("-o")
+            cmd.add(s.exe)
+            C.unlink(s.exe.data)
+            let built: Result = Child.execute(pool, s, cmd.values(), "", false)
+            cmd.free()
+            if built.code != 0 {
+                record(s, failure(pool, name, "successful -g build", built))
+                cont
+            }
+            let run: Result = Child.execute(pool, s, [s.exe], "", false)
+            if run.code != 2 {
+                record(s, failure(pool, name, "built binary exiting 2", run))
+                cont
+            }
+            if Process.run(["/bin/sh", "-c", "command -v llvm-dwarfdump >/dev/null 2>&1"]) == 0 {
+                let dump: Result = Child.execute(pool, s,
+                    ["llvm-dwarfdump", "--debug-line", s.exe], "", false)
+                if dump.code != 0 || !contains(dump.out, ".debug_line") {
+                    record(s, failure(pool, name, ".debug_line via llvm-dwarfdump", dump))
+                    cont
+                }
+            }
+            record(s, true)
+        }
+        modes.free()
+        let trap_name: Str = "cli/debug/trap"
+        if contains(trap_name, s.filter) {
+            let path: Str = join(pool, [s.dir, "/debug_trap.brf"])
+            if !write_file(path, "fn main(): int {\n    @trap()\n}\n") {
+                record(s, failure(pool, trap_name, "cannot write trap fixture", failed("write failed")))
+            } else {
+                C.unlink(s.exe.data)
+                let built: Result = Child.execute(pool, s,
+                    [s.compiler, path, "-g", "-o", s.exe], "", false)
+                if built.code != 0 {
+                    record(s, failure(pool, trap_name, "successful -g trap build", built))
+                } else {
+                    let run: Result = Child.execute(pool, s, [s.exe], "", false)
+                    let expected: Str = join(pool, [path, ":2:5: trap\n"])
+                    record(s, (run.code == -4 && contains(run.err, expected))
+                        || failure(pool, trap_name, join(pool, ["signal 4 with ", expected]), run))
+                }
+            }
+        }
+        let div_name: Str = "cli/debug/div"
+        if contains(div_name, s.filter) {
+            let path: Str = join(pool, [s.dir, "/debug_div.brf"])
+            if !write_file(path, "fn main(): int {\n    let z: int = 0\n    10 / z\n}\n") {
+                record(s, failure(pool, div_name, "cannot write div fixture", failed("write failed")))
+            } else {
+                C.unlink(s.exe.data)
+                let built: Result = Child.execute(pool, s,
+                    [s.compiler, path, "-g", "-o", s.exe], "", false)
+                if built.code != 0 {
+                    record(s, failure(pool, div_name, "successful -g div build", built))
+                } else {
+                    let run: Result = Child.execute(pool, s, [s.exe], "", false)
+                    let expected: Str = join(pool, [path, ":3:5: trap\n"])
+                    record(s, (run.code == -4 && contains(run.err, expected))
+                        || failure(pool, div_name, join(pool, ["signal 4 with ", expected]), run))
+                }
+            }
+        }
+        let write_name: Str = "cli/debug/incompatible-write"
+        if contains(write_name, s.filter) {
+            let path: Str = join(pool, [s.dir, "/debug_write.brf"])
+            let source: Str = "extern fn write(fd: int, ref buf: byt, count: ulng): int\nfn main(): int {\n    let ch: byt = 88\n    let n: int = write(2, ch, 1)\n    @trap()\n}\n"
+            if !write_file(path, source) {
+                record(s, failure(pool, write_name, "cannot write write fixture", failed("write failed")))
+            } else {
+                C.unlink(s.exe.data)
+                let built: Result = Child.execute(pool, s,
+                    [s.compiler, path, "-g", "--no-std", "-o", s.exe], "", false)
+                if built.code != 0 {
+                    record(s, failure(pool, write_name,
+                        "successful -g --no-std build with incompatible write", built))
+                } else {
+                    let run: Result = Child.execute(pool, s, [s.exe], "", false)
+                    record(s, (run.code == -4 && contains(run.err, "X") && !contains(run.err, "trap"))
+                        || failure(pool, write_name, "signal 4 after reachable incompatible write", run))
+                }
+            }
+        }
+        let multi_name: Str = "cli/debug/multi-dir"
+        if contains(multi_name, s.filter) {
+            let root: Str = join(pool, [s.dir, "/multirow"])
+            if Process.run(["/bin/mkdir", "-p", join(pool, [root, "/src"]),
+                join(pool, [root, "/lib"])]) != 0 {
+                record(s, failure(pool, multi_name, "create directories", failed("mkdir failed")))
+            } else if !write_file(join(pool, [root, "/src/main.brf"]),
+                "use lib.Helper\nfn main(): int { Helper.value() }\n")
+                || !write_file(join(pool, [root, "/lib/lib.brf"]),
+                "mod lib { pub mod Helper { pub fn value(): int { 42 } } }\n") {
+                record(s, failure(pool, multi_name, "write multi-dir sources", failed("write failed")))
+            } else {
+                C.unlink(s.exe.data)
+                let compiler: Str = absolute_compiler(pool, s.compiler)
+                let ir: Result = Child.run_in(pool, s,
+                    [compiler, "src/main.brf", "lib/lib.brf", "-g", "--emit-llvm"], "", false, root)
+                let dir_text: Str = join(pool, ["!DIFile(filename: \"lib/lib.brf\", directory: \"", root, "\")"])
+                let ir_ok: bln = ir.code == 0 && contains(ir.out, dir_text)
+                    && contains(ir.out, "!DIFile(filename: \"src/main.brf\"")
+                    && !contains(ir.out, "src/lib/lib.brf")
+                if !ir_ok {
+                    record(s, failure(pool, multi_name, dir_text, ir))
+                } else {
+                    let built: Result = Child.run_in(pool, s,
+                        [compiler, "src/main.brf", "lib/lib.brf", "-g", "-o", s.exe], "", false, root)
+                    if built.code != 0 {
+                        record(s, failure(pool, multi_name, "successful multi-dir -g build", built))
+                    } else {
+                        let run: Result = Child.execute(pool, s, [s.exe], "", false)
+                        if run.code != 42 {
+                            record(s, failure(pool, multi_name, "multi-dir binary exiting 42", run))
+                        } else if Process.run(["/bin/sh", "-c", "command -v llvm-dwarfdump >/dev/null 2>&1"]) == 0 {
+                            let dump: Result = Child.execute(pool, s,
+                                ["llvm-dwarfdump", "--debug-line", s.exe], "", false)
+                            record(s, (dump.code == 0 && contains(dump.out, "lib.brf")
+                                && !contains(dump.out, "src/lib/lib.brf"))
+                                || failure(pool, multi_name, "debug line without duplicated src/lib path", dump))
+                        } else {
+                            record(s, true)
+                        }
+                    }
+                }
+            }
+        }
+        let std_trap_name: Str = "cli/debug/std-trap"
+        if contains(std_trap_name, s.filter) {
+            let path: Str = join(pool, [s.dir, "/debug_std_trap.brf"])
+            let source: Str = "use std.Arr\nfn main(): int {\n    let a: Arr(int) = Arr(int).from(@stack(int, 2), 2)\n    a.(5)\n    0\n}\n"
+            if !write_file(path, source) {
+                record(s, failure(pool, std_trap_name, "cannot write std trap fixture", failed("write failed")))
+            } else {
+                C.unlink(s.exe.data)
+                let built: Result = Child.execute(pool, s,
+                    [s.compiler, path, "-g", "-o", s.exe], "", false)
+                if built.code != 0 {
+                    record(s, failure(pool, std_trap_name, "successful std trap build", built))
+                } else {
+                    let run: Result = Child.execute(pool, s, [s.exe], "", false)
+                    record(s, (run.code == -4 && contains(run.err, "collections/arr.brf:")
+                        && contains(run.err, ": trap\n"))
+                        || failure(pool, std_trap_name, "signal 4 with arr.brf trap location", run))
+                }
+            }
+        }
+        let args_name: Str = "cli/debug/main-args"
+        if contains(args_name, s.filter) {
+            let path: Str = join(pool, [s.dir, "/debug_main_args.brf"])
+            let source: Str = "use std.Arr\nuse std.Str\nfn main(args: Arr(Str)): int { @convert(int, args.len()) }\n"
+            if !write_file(path, source) {
+                record(s, failure(pool, args_name, "cannot write main args fixture", failed("write failed")))
+            } else {
+                C.unlink(s.exe.data)
+                let ir: Result = Child.execute(pool, s,
+                    [s.compiler, path, "-g", "--emit-llvm"], "", false)
+                let built: Result = Child.execute(pool, s,
+                    [s.compiler, path, "-g", "-o", s.exe], "", false)
+                if ir.code != 0 || built.code != 0 || !contains(ir.out, "!DISubprogram")
+                    || !contains(ir.out, "!DILocation") {
+                    record(s, failure(pool, args_name, "successful -g main(args) IR/build", ir))
+                } else {
+                    let run: Result = Child.execute(pool, s, [s.exe, "arg"], "", false)
+                    record(s, run.code == 2
+                        || failure(pool, args_name, "main(args) built with -g exiting 2", run))
+                }
+            }
+        }
+        let quote_name: Str = "cli/debug/quote"
+        if contains(quote_name, s.filter) {
+            let root: Str = join(pool, [s.dir, "/quote"])
+            if Process.run(["/bin/mkdir", "-p", root]) != 0 {
+                record(s, failure(pool, quote_name, "create quote directory", failed("mkdir failed")))
+            } else if !write_file(join(pool, [root, "/q\"uote.brf"]), "fn main(): int { 42 }\n") {
+                record(s, failure(pool, quote_name, "write quoted fixture", failed("write failed")))
+            } else {
+                let compiler: Str = absolute_compiler(pool, s.compiler)
+                let ir: Result = Child.run_in(pool, s,
+                    [compiler, "q\"uote.brf", "-g", "--emit-llvm"], "", false, root)
+                let expected: Str = "q\\22uote.brf"
+                if ir.code != 0 || !contains(ir.out, expected) || !contains(ir.out, root) {
+                    record(s, failure(pool, quote_name, expected, ir))
+                } else {
+                    C.unlink(s.exe.data)
+                    let built: Result = Child.run_in(pool, s,
+                        [compiler, "q\"uote.brf", "-g", "-o", s.exe], "", false, root)
+                    if built.code != 0 {
+                        record(s, failure(pool, quote_name, "build quoted filename", built))
+                    } else {
+                        let run: Result = Child.execute(pool, s, [s.exe], "", false)
+                        record(s, run.code == 42 || failure(pool, quote_name, "quoted binary exiting 42", run))
+                    }
+                }
+            }
+        }
+    }
+
+    fn const_stress(ref pool: Arena, ref s: Suite) {
+        let name: Str = "const/stress"
+        if !contains(name, s.filter) { ret }
+        let terms: Arr(Str) = pool.alloc_array(Str)(2000)
+        for i: ulng in 0..2000 {
+            terms.(i) = if i == 0 { "1" } else { "+1" }
+        }
+        let expr: Str = join(pool, terms)
+        let chain: Arr(Str) = pool.alloc_array(Str)(701)
+        chain.(0) = "const A0: int = 0\n"
+        for i: ulng in 1..=700 {
+            chain.(i) = join(pool, ["const A", number(pool, @convert(int, i)), ": int = A",
+                number(pool, @convert(int, i - 1)), " + 1\n"])
+        }
+        let lines: Str = join(pool, chain)
+        let source: Str = join(pool, ["const BIG: int = ", expr, "\n", lines,
+            "fn main(): int {\n    if BIG != 2000 || A700 != 700 { ret 1 }\n    0\n}\n"])
+        let path: Str = join(pool, [s.dir, "/debug_stress.brf"])
+        if !write_file(path, source) {
+            record(s, failure(pool, name, "write stress source", failed("write failed")))
+            ret
+        }
+        C.unlink(s.exe.data)
+        let built: Result = Child.execute(pool, s, [s.compiler, path, "-o", s.exe], "", false)
+        if built.code != 0 {
+            record(s, failure(pool, name, "successful deep const build", built))
+            ret
+        }
+        let run: Result = Child.execute(pool, s, [s.exe], "", false)
+        record(s, run.code == 0 || failure(pool, name, "deep const binary exiting 0", run))
+    }
+
     pub fn run(ref pool: Arena, ref s: Suite) {
         let c: Str = s.compiler
         let src: Str = "examples/add.brf"
@@ -915,6 +1180,8 @@ mod CliTests {
                 || failure(pool, "cli/llvm-file", "main in file and empty stdout", r))
         }
         object_inputs(pool, s)
+        debug_cases(pool, s)
+        const_stress(pool, s)
         if contains("cli/build", s.filter) {
             record(s, build(pool, s, "cli/build", [c, "build", src, "-o", s.exe], false))
         }

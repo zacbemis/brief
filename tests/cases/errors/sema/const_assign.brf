@@ -1,0 +1,7 @@
+// expect-error: cannot assign to constant
+
+const A: int = 1
+fn main(): int {
+    A = 2
+    0
+}

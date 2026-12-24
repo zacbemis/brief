@@ -41,6 +41,10 @@ mod Sema {
         let read: bln = false
         if Types.is_ref(expected) {
             let origin: chr = projection_origin(state, id)
+            if origin == 'K' {
+                state.error = Diag.error(span.start, "cannot take reference to constant")
+                ret no_value('u')
+            }
             if origin == 'c' {
                 state.error = Diag.error(span.start, "cannot create reference to `const` field")
                 ret no_value('u')
@@ -73,7 +77,10 @@ mod Sema {
     fn check_namespace_member(ref state: Checker, node: Ast.Node, mode: chr): Node {
         let lookup: Lookup = resolve_path(state.declarations, state.context, node.span)
         if !lookup.error.message.is_empty() { state.error = lookup.error }
-        else if (mode == 'f' || mode == 'a') && (lookup.item.kind == 'm' || lookup.item.kind == 'g') {
+        else if lookup.item.kind == 'c' {
+            let name: Str = spelling(state.declarations.resolver.source, node.span)
+            ret check_const_reference(state, lookup.item, node, name, mode)
+        } else if (mode == 'f' || mode == 'a') && (lookup.item.kind == 'm' || lookup.item.kind == 'g') {
             ret namespace_value()
         } else { state.error = Diag.error(node.span.start, "cannot use a module item as a value") }
         no_value('u')

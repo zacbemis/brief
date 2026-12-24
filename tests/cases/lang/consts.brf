@@ -1,0 +1,136 @@
+// opt-modes
+
+use std.Str
+use std.Vec
+
+mod Box(T: Any) {
+    pub type Box [value: T]
+    pub const SIZE: ulng = @size(T)
+    pub const DOUBLE: ulng = @size(T) * 2
+}
+mod K {
+    pub const x: uint = 5
+}
+
+type Pair [x: int, y: int]
+type Pos [int, lng]
+type Empty []
+type Node [ref next: Node, value: int]
+type Nested [tag: byt, pair: Pair, node: Node, text: Str]
+type Boxed [x: int, y: int]
+type StrWrap [tag: int, text: Str]
+type NestedStr [head: byt, inner: StrWrap, tail: Str]
+
+const A: int = B + 1
+const B: int = 41
+const NEG: int = -2147483648
+const BIG: ulng = 18446744073709551615
+const SHIFT: ulng = 1 << 63
+const MASK: int = (255 & 15) | 48
+const XORED: int = 90 ^ 60
+const NOTED: int = ~0
+const FLT: flt = -1.5 + 2.0
+const DBL: dbl = 1.0 / 4.0
+const CH: chr = @convert(chr, 128640)
+const BOOL: bln = true && !false && (A == 42 || 1 / 0 == 0)
+const UNIT: [] = []
+const EMPTY: Empty = Empty[]
+const P: Pair = Pair[20, 22]
+const Q: Pair = P
+const OUTER: Nested = Nested[7, Pair[3, 4], Node[null, 5], "hello"]
+const EMPTY_TEXT: Str = ""
+const TXT: Str = "abc"
+const TEXT_OK: bln = TXT.length == 3 && EMPTY_TEXT.length == 0 && EMPTY_TEXT < TXT && TXT == "abc"
+const POS: Pos = Pos[7, 8]
+const POS_SUM: lng = POS.1 + @convert(lng, POS.0)
+const COMPARE: bln = 5 < Box(ulng).SIZE && @min(int) == NEG && @max(int) == 2147483647
+const CONVERTED: byt = @convert(byt, 255.9)
+const HASHED: ulng = @hash(42)
+const COND: int = if false { 1 / 0 } else { 11 }
+const FIELDS: int = OUTER.pair.y + OUTER.node.value + OUTER.pair.x
+const SIZES: ulng = @size(Pair) + @align(Pair) + @size(Box(int).SIZE)
+const LOCAL: int = STILL_MISSING + 1
+const RO: Boxed = Boxed[5, 6]
+const STR_INNER: NestedStr = NestedStr[9, StrWrap[7, "hello"], "world"]
+const STR_SLICE: Str = STR_INNER.inner.text
+const STR_RE: StrWrap = StrWrap[3, STR_SLICE]
+const INFER_EQ: bln = 5 == K.x
+const INFER_LT: bln = 1 + 1 < K.x
+const INFER_ARM: bln = 1 < (if true { S } else { 2 })
+const SIZE_VEC: ulng = @size(Vec(int))
+const ALIGN_BOX: ulng = @align(Box(lng))
+const SIZE_REF: ulng = @size(ref int)
+const SIZE_DEAD: ulng = @size(1 / 0)
+const SIZE_CALL: ulng = @size(helper_const())
+const C_ADD_I: int = @max(int) + 1
+const C_SUB_B: byt = 0 - 1
+const C_MUL_S: sht = -123 * 45
+const C_DIV_I: int = -100 / 7
+const C_REM_I: int = -100 % 7
+const C_SHL_B: byt = 200 << 1
+const C_SHR_S: sht = -1000 >> 3
+const C_SHR_L: ulng = @max(ulng) >> 60
+const C_AND_I: int = -1 & 255
+const C_F: flt = 1.5 * 2.0 - 0.25
+const C_D: dbl = 1.0 / 3.0
+const C_CVT_S: sht = @convert(sht, -123.9)
+const C_CVT_U: uint = @convert(uint, -0.5)
+const C_CVT_CH: chr = @convert(chr, 128640)
+const C_HASH_I: ulng = @hash(42)
+const C_HASH_B: ulng = @hash(255)
+const S: uint = 3
+
+fn helper_const(): int { 7 }
+
+fn clobber_const_arg(p: Boxed): int {
+    ref alias: Boxed = p
+    alias.x = 91
+    p.y = -p.y
+    alias.x * 100 + p.y
+}
+
+fn main(): int {
+    let A: int = 999
+    if A != 999 || B != 41 || NEG != @min(int) || BIG != @max(ulng) { ret 1 }
+    if SHIFT != 9223372036854775808 || MASK != 63 || XORED != 102 || NOTED != -1 { ret 2 }
+    if FLT != 0.5 || DBL != 0.25 || CH != '🚀' || !BOOL || @size(UNIT) != 0 || @size(EMPTY) != 0 { ret 3 }
+    if P.x != 20 || P.y != 22 || Q.x != 20 || OUTER.tag != 7 { ret 4 }
+    if OUTER.pair.y != 4 || OUTER.node.value != 5 || OUTER.node.next.adr != null { ret 5 }
+    if OUTER.text != "hello" || EMPTY_TEXT != "" || !TEXT_OK || TXT.len() != 3 || EMPTY_TEXT.len() != 0 || TXT == EMPTY_TEXT { ret 6 }
+    if !COMPARE || Box(int).SIZE != 4 || Box(lng).DOUBLE != 16 || CONVERTED != 255 { ret 7 }
+    if HASHED != 9297814886316923340 || COND != 11 || FIELDS != 12 || SIZES != 20 { ret 8 }
+    if LOCAL != 2 || LOOKUP != 3 || POS_SUM != 15 { ret 9 }
+    if clobber_const_arg(RO) != 9094 || RO.x != 5 || RO.y != 6 { ret 10 }
+    if STR_INNER.inner.text != "hello" || STR_INNER.tail != "world"
+        || STR_SLICE != "hello" || STR_RE.text != "hello" { ret 11 }
+    if !INFER_EQ || !INFER_LT || !INFER_ARM { ret 12 }
+    if SIZE_VEC != 24 || ALIGN_BOX != 8 || SIZE_REF != 8 || SIZE_DEAD != 4 || SIZE_CALL != 4 { ret 13 }
+    let max_i: int = 2147483647
+    let zero_b: byt = 0
+    let m_s: sht = -123
+    let n_s: sht = 45
+    let neg_i: int = -100
+    let seven: int = 7
+    let b200: byt = 200
+    let s_neg: sht = -1000
+    let three: sht = 3
+    let max_u: ulng = @max(ulng)
+    let neg_one: int = -1
+    let f1: flt = 1.5
+    let f2: flt = 2.0
+    let f3: flt = 0.25
+    let d1: dbl = 1.0
+    let d3: dbl = 3.0
+    let neg_d: dbl = -123.9
+    let neg_half: dbl = -0.5
+    if C_ADD_I != max_i + 1 || C_SUB_B != zero_b - 1 || C_MUL_S != m_s * n_s { ret 14 }
+    if C_DIV_I != neg_i / seven || C_REM_I != neg_i % seven || C_AND_I != (neg_one & 255) { ret 15 }
+    if C_SHL_B != b200 << 1 || C_SHR_S != s_neg >> three || C_SHR_L != max_u >> 60 { ret 16 }
+    if C_F != f1 * f2 - f3 || C_D != d1 / d3 { ret 17 }
+    if C_CVT_S != @convert(sht, neg_d) || C_CVT_U != @convert(uint, neg_half) { ret 18 }
+    if C_CVT_CH != @convert(chr, 128640) || C_HASH_I != @hash(42) || C_HASH_B != @hash(255) { ret 19 }
+    0
+}
+
+const STILL_MISSING: int = 1
+const LOOKUP: int = 3

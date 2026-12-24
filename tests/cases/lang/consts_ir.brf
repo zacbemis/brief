@@ -1,0 +1,21 @@
+// compile-flag: --emit-llvm
+// expect-ir-contains: ret i32 424242
+// expect-ir-contains: @__brief_const_
+// expect-ir-contains: private unnamed_addr constant
+// expect-ir-contains: @__brief_str_
+// expect-ir-contains: DCE_USED_STRING
+// expect-ir-not-contains: DCE_UNUSED_STRING
+
+use std.Str
+
+type R [x: int]
+const SCALAR: int = 424242
+const RECORD: R = R[7]
+const TEXT: Str = "DCE_USED_STRING"
+const UNUSED_TEXT: Str = "DCE_UNUSED_STRING"
+const UNUSED_RECORD: R = R[13579]
+
+fn main(): int {
+    if RECORD.x != 7 || TEXT.len() != 15 { ret 1 }
+    SCALAR
+}

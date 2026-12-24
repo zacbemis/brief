@@ -1,0 +1,4 @@
+// expect-error: cannot take reference to constant
+
+const A: int = 1
+fn main(): int { A.adr == null }

@@ -7,27 +7,31 @@ use Syntax.Ast
 mod Sema {
     // Concrete declarations retain their own contexts. The tables grow without
     // changing IDs already used by the IR; fragment lists borrow immutable AST.
-    type Fragment [children: Vec(ulng), records: Vec(ulng), functions: Vec(ulng), imports: Vec(ulng)]
+    type Fragment [children: Vec(ulng), records: Vec(ulng), functions: Vec(ulng), imports: Vec(ulng), consts: Vec(ulng)]
     type Catalog [program: Ast.Program, fragments: Vec(Fragment), resolver: Resolver, types: Types.Table,
         records: Vec(RecordEntry), next_record: ulng, functions: FunctionTable, contracts: ContractTable,
-        strings: Vec(Vec(byt)), string_index: Map(Str, ulng)]
+        strings: Vec(Vec(byt)), string_index: Map(Str, ulng), consts: Vec(ConstEntry), const_data: Vec(ConstData),
+        std_file_start: ulng]
 
-    fn catalog(source: Arr(byt), program: Ast.Program): Catalog {
+    fn catalog(source: Arr(byt), program: Ast.Program, std_file_start: ulng): Catalog {
         let resolver: Resolver = new_resolver(source)
         resolver.modules.add(namespace(Ast.absent(), "", "", false, Ast.absent(), 0))
-        Catalog[program, index_fragments(program), resolver, Types.Table.new(), Vec(RecordEntry).new(), 0, function_table(), contract_table(), Vec(Vec(byt)).new(), Map(Str, ulng).new()]
+        Catalog[program, index_fragments(program), resolver, Types.Table.new(), Vec(RecordEntry).new(), 0,
+            function_table(), contract_table(), Vec(Vec(byt)).new(), Map(Str, ulng).new(),
+            Vec(ConstEntry).new(), Vec(ConstData).new(), std_file_start]
     }
 
     fn index_fragments(program: Ast.Program): Vec(Fragment) {
         let out: Vec(Fragment) = Vec(Fragment).with_capacity(program.modules.len())
         for i: ulng in 0..program.modules.len() {
-            out.add(Fragment[Vec(ulng).new(), Vec(ulng).new(), Vec(ulng).new(), Vec(ulng).new()])
+            out.add(Fragment[Vec(ulng).new(), Vec(ulng).new(), Vec(ulng).new(), Vec(ulng).new(), Vec(ulng).new()])
             let parent: ulng = program.modules.(i).parent
             if parent != Ast.absent() { out.(parent).children.add(i) }
         }
         for i: ulng in 0..program.records.len() { out.(program.records.(i).scope).records.add(i) }
         for i: ulng in 0..program.functions.len() { out.(program.functions.(i).scope).functions.add(i) }
         for i: ulng in 0..program.imports.len() { out.(program.imports.(i).scope).imports.add(i) }
+        for i: ulng in 0..program.consts.len() { out.(program.consts.(i).scope).consts.add(i) }
         out
     }
 
@@ -44,6 +48,7 @@ mod Sema {
             fragment.records.free()
             fragment.functions.free()
             fragment.imports.free()
+            fragment.consts.free()
         }
         declarations.fragments.free()
         declarations.records.free()
@@ -52,5 +57,8 @@ mod Sema {
         for i: ulng in 0..declarations.strings.len() { declarations.strings.(i).free() }
         declarations.strings.free()
         declarations.string_index.free()
+        for i: ulng in 0..declarations.consts.len() { declarations.consts.(i).typed.free() }
+        declarations.consts.free()
+        free_const_data(declarations.const_data)
     }
 }

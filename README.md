@@ -29,10 +29,12 @@ brief examples/base.brf --emit-llvm
 ```
 
 ```text
-usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [--emit-llvm] [--no-std] [--small] [--release] [--static] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]
+usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [-g] [--emit-llvm] [--no-std] [--small] [--release] [--static] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]
 ```
 
-Clang (`$CLANG` or `clang`) defaults to `-O0`. Use `--release` for `-O2` or `--small` for `-Oz`; both strip the executable (`-s`), use section GC and compact ELF layout (`--gc-sections`, `-z noseparate-code`, `--build-id=none`), and omit unwind/ident/PLT metadata. When `BRIEF_LD` is unset, optimized modes use `ld.lld` if found; when `BRIEF_LD` is set to an executable file, it is passed via `--ld-path` (otherwise Clang's default linker is used). `--small` also passes `--icf=safe` when using `ld.lld`. `--emit-llvm` writes to stdout or `-o` without linking. It supports `--small` to add `minsize optsize` function attributes. `--release` conflicts with both `--small` and `--emit-llvm`.
+Clang (`$CLANG` or `clang`) defaults to `-O0`. Use `--release` for `-O2` or `--small` for `-Oz`; both strip the executable (`-s`) unless `-g` is given, use section GC and compact ELF layout (`--gc-sections`, `-z noseparate-code`, `--build-id=none`), and omit unwind/ident/PLT metadata. When `BRIEF_LD` is unset, optimized modes use `ld.lld` if found; when `BRIEF_LD` is set to an executable file, it is passed via `--ld-path` (otherwise Clang's default linker is used). `--small` also passes `--icf=safe` when using `ld.lld`. `--emit-llvm` writes to stdout or `-o` without linking. It supports `--small` to add `minsize optsize` function attributes. `--release` conflicts with both `--small` and `--emit-llvm`.
+
+`-g` emits DWARF line tables (Dwarf version 4) and attaches source locations to emitted instructions, including trap diagnostics in the form `<path>:<line>:<column>: trap`. In optimized modes it keeps `.debug_line` by omitting `-s`. Trap diagnostics call `write(2, ...)` unless the program declares a reachable `extern fn write` with an incompatible signature, in which case traps fall back to `llvm.trap`.
 
 Positional inputs ending in `.o` or `.a` are passed to Clang as object files or archives in command-line order before `-L` and `-l` flags; at least one `.brf` source input is still required, and object inputs conflict with `--emit-llvm`.
 
@@ -77,6 +79,28 @@ Use `fn main(args: std.Arr(std.Str)): int` to receive command-line arguments.
 The first entry is the program name (`argv[0]`); returning an `int` sets the
 exit status. Use `fn main(): int` if you don't need the arguments.
 
+### Module constants
+
+Declare a compile-time constant with `[pub] const NAME: Type = <expr>` at the
+top level or inside a module. Constants may be scalars, `[]`, `std.Str`, or
+records (including nested and zero-sized records), and their initializers are
+evaluated at compile time with cycle detection. Supported operations include
+literals, arithmetic, bitwise and comparison operators, short-circuit `&&`/`||`,
+`if`, record construction and field access, `@size`, `@align`, `@min`, `@max`,
+`@convert`, and `@hash`; other constants may be referenced before their
+declaration. Constants are read-only: assigning to one, taking `.adr` or a
+reference, or modifying one of its fields is rejected. Scalar constants fold
+into immediates, while record and `std.Str` constants are emitted as private
+read-only globals in `.rodata` and unused constants are omitted.
+
+```text
+mod Box(T: Any) {
+    pub const SIZE: ulng = @size(T)
+}
+
+const POINT_SIZE: ulng = Box(int).SIZE
+```
+
 ### Const fields
 
 `type Header [const version: int]` lets construction initialize `version` but
@@ -89,7 +113,7 @@ its elements, but you cannot resize or free it through that field.
 
 Inside a module, items are private by default. The declaring module
 and its descendants can access them, and all instantiations of a parameterized
-module share that access. Write `pub` before `mod`, `type`, `fn`, or `extern fn`
+module share that access. Write `pub` before `mod`, `type`, `fn`, `extern fn`, or `const`
 to expose an item. A nested module split across files must use `pub` in every
 file or in none. To re-export a module, write `pub mod Alias = Path`; `use`
 bindings are file-local and cannot be public.

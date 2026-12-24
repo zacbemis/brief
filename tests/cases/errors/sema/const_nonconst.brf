@@ -1,0 +1,5 @@
+// expect-error: expression is not a compile-time constant
+
+fn value(): int { 1 }
+const A: int = value()
+fn main(): int { 0 }

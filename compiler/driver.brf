@@ -198,7 +198,7 @@ mod Driver {
     // Compile LLVM IR directly with Clang. Release optimizes for speed;
     // small optimizes for code size; both strip and use compact ELF layout.
     pub fn link_llvm(output: Str, il: Str, release: bln, small: bln, static_link: bln,
-        target: Str, cpu: Str, objects: Arr(Str), libs: Arr(Str), lib_dirs: Arr(Str)): Str {
+        target: Str, cpu: Str, objects: Arr(Str), libs: Arr(Str), lib_dirs: Arr(Str), debug: bln): Str {
         let clang: Str = env("CLANG")
         if clang.is_empty() { clang = "clang" }
         let linker: Str = resolve_linker()
@@ -214,7 +214,7 @@ mod Driver {
             args.add(il)
             args.add("-o")
             args.add(output)
-            args.add("-s")
+            if !debug { args.add("-s") }
             args.add("-Wl,--gc-sections,-z,noseparate-code,--build-id=none")
             args.add("-ffunction-sections")
             args.add("-fdata-sections")

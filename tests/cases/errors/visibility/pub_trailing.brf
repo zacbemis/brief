@@ -1,4 +1,4 @@
-// expect-error: expected `fn`, `extern`, `type`, or `mod` after `pub`
+// expect-error: expected `fn`, `extern`, `type`, `mod`, or `const` after `pub`
 
 fn main(): int { 0 }
 pub

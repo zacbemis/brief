@@ -16,8 +16,9 @@ mod Syntax {
             } else if cursor.lexer.matches(cursor.lookahead, "use") {
                 cursor.error = Diag.error(cursor.lookahead.span.start, "`use` bindings are already local to their file; remove `pub`")
             } else if !cursor.lexer.matches(cursor.lookahead, "fn") && !cursor.lexer.matches(cursor.lookahead, "extern")
-                && !cursor.lexer.matches(cursor.lookahead, "type") && !cursor.lexer.matches(cursor.lookahead, "mod") {
-                cursor.error = Diag.error(cursor.lookahead.span.start, "expected `fn`, `extern`, `type`, or `mod` after `pub`")
+                && !cursor.lexer.matches(cursor.lookahead, "type") && !cursor.lexer.matches(cursor.lookahead, "mod")
+                && !cursor.lexer.matches(cursor.lookahead, "const") {
+                cursor.error = Diag.error(cursor.lookahead.span.start, "expected `fn`, `extern`, `type`, `mod`, or `const` after `pub`")
             } else if cursor.module_depth == 0 {
                 cursor.error = Diag.error(pub_span.start, "`pub` has no effect at the top level; declare the item inside a module")
             }
@@ -36,6 +37,9 @@ mod Syntax {
                     cursor.nodes = Vec(Ast.Node).new()
                 } else if cursor.lexer.matches(cursor.lookahead, "type") {
                     program.records.add(record_decl(cursor, is_private))
+                } else if cursor.lexer.matches(cursor.lookahead, "const") {
+                    program.consts.add(const_decl(cursor, is_private))
+                    cursor.nodes = Vec(Ast.Node).new()
                 } else if cursor.lexer.matches(cursor.lookahead, "mod") {
                     module_decl(cursor, program, is_private)
                 } else if cursor.lexer.matches(cursor.lookahead, "use") {

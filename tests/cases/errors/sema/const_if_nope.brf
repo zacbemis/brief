@@ -1,0 +1,4 @@
+// expect-error: undefined variable `nope`
+
+const X: int = if false { nope } else { 1 }
+fn main(): int { X - 1 }

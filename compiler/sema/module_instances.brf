@@ -42,6 +42,12 @@ mod Sema {
                 }
             }
             if error.message.is_empty() {
+                for i: ulng in 0..items.consts.len() {
+                    error = parameter_collision(source, names, declarations.program.consts.(items.consts.(i)).name)
+                    if !error.message.is_empty() { break }
+                }
+            }
+            if error.message.is_empty() {
                 for i: ulng in 0..items.imports.len() {
                     error = parameter_collision(source, names, declarations.program.imports.(items.imports.(i)).name)
                     if !error.message.is_empty() { break }

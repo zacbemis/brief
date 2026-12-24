@@ -1,20 +1,20 @@
 mod Ir {
     fn local_address(ref state: Lowerer, local: ulng): Value {
         if state.types.size(state.locals.(local)) == 0 { ret constant(0) }
-        emit_temp(state, Inst['a', 'L', constant(0), constant(0), local, 0])
+        emit_temp(state, Inst['a', 'L', constant(0), constant(0), local, 0, state.current_offset])
     }
 
     fn load_address(ref state: Lowerer, ty: chr, address: Value): Value {
         if state.types.size(ty) == 0 { ret constant(0) }
         if Types.is_record(ty) { ret copy_record(state, ty, address) }
-        emit_temp(state, Inst['d', ty, address, constant(0), 0, 0])
+        emit_temp(state, Inst['d', ty, address, constant(0), 0, 0, state.current_offset])
     }
 
     fn store_address(ref state: Lowerer, ty: chr, address: Value, value: Value) {
         let size: ulng = state.types.size(ty)
         if size == 0 { ret }
         let op: chr = if Types.is_record(ty) { 'b' } else { 'M' }
-        state.instructions.add(Inst[op, ty, value, address, size, 0])
+        state.instructions.add(Inst[op, ty, value, address, size, 0, state.current_offset])
     }
 
     fn indirect_place(ref state: Lowerer, id: ulng, node: Sema.Node, address: Value): Value {
@@ -46,7 +46,7 @@ mod Ir {
                 emit_halt(state)
                 ret constant(0)
             }
-            ret emit_temp(state, Inst['k', ty, constant(count.constant * size), constant(0), align, 0])
+            ret emit_temp(state, Inst['k', ty, constant(count.constant * size), constant(0), align, 0, state.current_offset])
         }
 
         let ok: Value = binary(state, Ops.le(), 'L', count, constant(limit))
@@ -60,7 +60,7 @@ mod Ir {
         branch(state, empty, join, alloc)
         start_block(state, alloc)
         let bytes: Value = if size == 1 { count } else { binary(state, '*', 'L', count, constant(size)) }
-        store(state, slot, emit_temp(state, Inst['k', ty, bytes, constant(0), align, 0]))
+        store(state, slot, emit_temp(state, Inst['k', ty, bytes, constant(0), align, 0, state.current_offset]))
         jump(state, join)
         start_block(state, join)
         load(state, slot)

@@ -47,14 +47,14 @@ mod Ir {
         }
         // The C ABI need not clear the rest of the word on a boolean return.
         // Applying this to Brief calls as well is an identity for their 0/1s.
-        if abi_ty == 'b' { ret emit_temp(state, Inst['e', abi_ty, value, constant(0), 0, 0]) }
+        if abi_ty == 'b' { ret emit_temp(state, Inst['e', abi_ty, value, constant(0), 0, 0, state.current_offset]) }
         normalize(state, abi_ty, value)
     }
 
     fn emit_call(ref state: Lowerer, callee: ulng, ty: chr, first: ulng, count: ulng): Value {
         let call: ulng = state.calls.len()
         state.calls.add(Call[callee, first, count])
-        let inst: Inst = Inst['C', ty, constant(0), constant(0), call, 0]
+        let inst: Inst = Inst['C', ty, constant(0), constant(0), call, 0, state.current_offset]
         if state.types.size(ty) != 0 { ret emit_temp(state, inst) }
         state.instructions.add(inst)
         constant(0)

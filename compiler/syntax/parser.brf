@@ -12,7 +12,7 @@ mod Syntax {
             annotations: Vec(Ast.TypeName), scope: ulng, depth: int, module_depth: int]
 
         fn empty_program(): Ast.Program {
-            Ast.Program[Vec(Ast.Function).new(), Vec(Ast.Record).new(), Vec(Ast.TypeName).new(),
+            Ast.Program[Vec(Ast.Function).new(), Vec(Ast.Const).new(), Vec(Ast.Record).new(), Vec(Ast.TypeName).new(),
                 Vec(Ast.Module).new(), Vec(Ast.Import).new()]
         }
 
@@ -22,7 +22,7 @@ mod Syntax {
                 let error: Diag.Error = append(program, source, inputs.(i), i)
                 if !error.message.is_empty() { ret Result[program, error] }
             }
-            if program.functions.is_empty() && program.records.is_empty() && program.imports.is_empty()
+            if program.functions.is_empty() && program.consts.is_empty() && program.records.is_empty() && program.imports.is_empty()
                 && program.modules.len() == inputs.len() {
                 ret Result[program, Diag.error(inputs.(0).end, "expected `fn`")]
             }
@@ -149,6 +149,27 @@ mod Syntax {
             boundary(cursor)
             cursor.nodes.(start).left = value
             push(cursor, Ast.Node[name.span, Kind.binding(), '\0', value, start])
+        }
+
+        fn const_decl(ref cursor: Cursor, is_private: bln): Ast.Const {
+            advance(cursor)
+            let name: Lexer.Token = cursor.lookahead
+            if !cursor.lexer.is_ident(name) {
+                cursor.error = Diag.error(name.span.start, "expected constant name")
+                ret Ast.Const[name.span, Ast.TypeName[name.span, false, false], cursor.nodes, Ast.absent(), cursor.scope, is_private]
+            }
+            advance(cursor)
+            expect(cursor, ":", "expected `:` after constant name")
+            let reference: bln = false
+            if cursor.error.message.is_empty() && cursor.lexer.matches(cursor.lookahead, "ref") {
+                reference = true
+                advance(cursor)
+            }
+            let ty: Ast.TypeName = type_name(cursor, reference)
+            if cursor.error.message.is_empty() { expect(cursor, "=", "expected `=` after constant type") }
+            let expr: ulng = if cursor.error.message.is_empty() { expression(cursor, 1, false) } else { Ast.absent() }
+            if cursor.error.message.is_empty() { boundary(cursor) }
+            Ast.Const[name.span, ty, cursor.nodes, expr, cursor.scope, is_private]
         }
 
         fn type_name(ref cursor: Cursor, reference: bln): Ast.TypeName {

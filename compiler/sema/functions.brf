@@ -5,12 +5,12 @@ use Syntax.Ast
 
 mod Sema {
     pub type TypedProgram [functions: Vec(TypedFunction), main: ulng, types: Types.Table, strings: Vec(Vec(byt)),
-        main_args: MainArgsSpec]
+        const_data: Vec(ConstData), main_args: MainArgsSpec]
     pub type Result [program: TypedProgram, error: Diag.Error]
     type CallFrame [callee: ulng, next: ulng, diverges: bln]
 
-    pub fn check(source: Arr(byt), program: Ast.Program): Result {
-        let declarations: Catalog = catalog(source, program)
+    pub fn check(source: Arr(byt), program: Ast.Program, std_file_start: ulng): Result {
+        let declarations: Catalog = catalog(source, program, std_file_start)
         let error: Diag.Error = collect_program(declarations)
         if error.message.is_empty() { error = flush_layouts(declarations) }
         let entry: Item = member(declarations.resolver, 0, "main")
@@ -18,7 +18,7 @@ mod Sema {
         if error.message.is_empty() { error = flush_signatures(declarations, main_decl) }
         if error.message.is_empty() { error = flush_contracts(declarations) }
         let checked: TypedProgram = TypedProgram[Vec(TypedFunction).new(), Ast.absent(), declarations.types, Vec(Vec(byt)).new(),
-            no_main_args()]
+            Vec(ConstData).new(), no_main_args()]
         if error.message.is_empty() {
             if main_decl == Ast.absent() { error = Diag.error(0, "missing `main` function") }
             else {
@@ -28,33 +28,68 @@ mod Sema {
         }
         // A signature exists when an entry is enqueued, so calls may refer to
         // entries whose bodies haven't been checked yet, including themselves.
-        for error.message.is_empty() && checked.functions.len() < declarations.functions.entries.len() {
-            let func: FunctionEntry = declarations.functions.entries.(checked.functions.len())
-            let decl: Ast.Function = declarations.functions.decls.(func.decl).syntax
-            if decl.body == Ast.absent() {
-                checked.functions.add(extern_function(source, decl, func.signature))
-            } else {
-                let body: FunctionResult = check_function(declarations, decl, func)
-                checked.functions.add(body.function)
-                error = body.error
-                if error.message.is_empty() { error = flush_contracts(declarations) }
+        for {
+            for error.message.is_empty() && checked.functions.len() < declarations.functions.entries.len() {
+                let func: FunctionEntry = declarations.functions.entries.(checked.functions.len())
+                let decl: Ast.Function = declarations.functions.decls.(func.decl).syntax
+                if decl.body == Ast.absent() {
+                    checked.functions.add(extern_function(source, decl, func.signature))
+                } else {
+                    let body: FunctionResult = check_function(declarations, decl, func)
+                    checked.functions.add(body.function)
+                    error = body.error
+                    if error.message.is_empty() { error = flush_contracts(declarations) }
+                }
             }
+            if !error.message.is_empty() { break }
+            error = ensure_all_consts(declarations)
+            if !error.message.is_empty() { break }
+            error = flush_layouts(declarations)
+            if !error.message.is_empty() { break }
+            error = flush_contracts(declarations)
+            if !error.message.is_empty() { break }
+            if checked.functions.len() >= declarations.functions.entries.len() { break }
         }
+        if error.message.is_empty() { resolve_const_payloads(declarations, checked) }
         checked.types = declarations.types
         checked.strings = declarations.strings
         declarations.strings = Vec(Vec(byt)).new()
+        checked.const_data = declarations.const_data
+        declarations.const_data = Vec(ConstData).new()
         free_catalog(declarations)
         Result[checked, error]
+    }
+
+    fn resolve_const_payloads(ref declarations: Catalog, ref checked: TypedProgram) {
+        for fi: ulng in 0..checked.functions.len() {
+            let nodes: Vec(Node) = checked.functions.(fi).nodes
+            for i: ulng in 0..nodes.len() {
+                if nodes.(i).kind == 'c' {
+                    let entry_id: ulng = nodes.(i).value
+                    if entry_id < declarations.consts.len() {
+                        let entry: ConstEntry = declarations.consts.(entry_id)
+                        let payload: ulng = if Types.is_record(entry.ty) && declarations.types.size(entry.ty) > 0 {
+                            entry.data
+                        } else {
+                            entry.bits
+                        }
+                        checked.functions.(fi).nodes.(i).value = payload
+                    }
+                }
+            }
+        }
     }
 
     pub fn free(ref program: TypedProgram) {
         for i: ulng in 0..program.functions.len() {
             program.functions.(i).nodes.free()
             program.functions.(i).locals.free()
+            program.functions.(i).offsets.free()
         }
         program.functions.free()
         for i: ulng in 0..program.strings.len() { program.strings.(i).free() }
         program.strings.free()
+        free_const_data(program.const_data)
     }
 
     fn validate_main_args(ref declarations: Catalog, ref checked: TypedProgram, main_decl: ulng): Diag.Error {

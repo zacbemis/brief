@@ -81,6 +81,10 @@ mod Sema {
             let error: Diag.Error = declare_function(declarations, declarations.program.functions.(items.functions.(i)), context)
             if !error.message.is_empty() { ret error }
         }
+        for i: ulng in 0..items.consts.len() {
+            let error: Diag.Error = declare_const(declarations, declarations.program.consts.(items.consts.(i)), context)
+            if !error.message.is_empty() { ret error }
+        }
         for i: ulng in 0..items.imports.len() {
             resolver.entries.add(ImportEntry[declarations.program.imports.(items.imports.(i)), context, slot])
         }
@@ -131,7 +135,8 @@ mod Sema {
         if existing.kind != '\0' {
             let message: Str = if existing.kind == 'y' { "declaration conflicts with type parameter" }
                 else if item.kind == 'f' { "duplicate function" }
-                else if item.kind == 't' { "duplicate type" } else { "duplicate module" }
+                else if item.kind == 't' { "duplicate type" }
+                else if item.kind == 'c' { "duplicate constant" } else { "duplicate module" }
             ret Diag.named(span.start, message, name, "")
         }
         resolver.modules.(item.owner).items.add(name, item)

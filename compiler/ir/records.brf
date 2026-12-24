@@ -10,7 +10,7 @@ mod Ir {
 
     fn field_address(ref state: Lowerer, base: Value, offset: ulng): Value {
         if offset == 0 { ret base }
-        emit_temp(state, Inst['g', 'L', base, constant(offset), 0, 0])
+        emit_temp(state, Inst['g', 'L', base, constant(offset), 0, 0, state.current_offset])
     }
 
     fn copy_record(ref state: Lowerer, ty: chr, src: Value): Value {

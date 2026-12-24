@@ -11,7 +11,7 @@ mod Cli {
 
     type Options [
         inputs: Vec(ulng), objects: Vec(Str), output: Str, emit_llvm: bln, no_std: bln, small: bln,
-        release: bln, static_link: bln, target: Str, cpu: Str, libs: Vec(Str), lib_dirs: Vec(Str)
+        debug: bln, release: bln, static_link: bln, target: Str, cpu: Str, libs: Vec(Str), lib_dirs: Vec(Str)
     ]
     // `error` is '\0' when parsing succeeds: 'o' unknown option with
     // `argument`, 'm' missing `-o` path, 'v' missing option value with the
@@ -72,7 +72,7 @@ mod Cli {
 
     fn parse(args: Arr(Str)): Result {
         let opts: Options = Options[Vec(ulng).new(), Vec(Str).new(), "", false, false, false,
-            false, false, "", "", Vec(Str).new(), Vec(Str).new()]
+            false, false, false, "", "", Vec(Str).new(), Vec(Str).new()]
         let i: ulng = 1
         if args.len() > 1 && args.(1) == "build" { i = 2 }
         let positional: bln = false
@@ -105,6 +105,11 @@ mod Cli {
                 }
                 if argument == "--small" {
                     opts.small = true
+                    i += 1
+                    cont
+                }
+                if argument == "-g" {
+                    opts.debug = true
                     i += 1
                     cont
                 }
@@ -236,7 +241,7 @@ mod Cli {
     }
 
     fn usage(to_stderr: bln) {
-        let text: Str = "usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [--emit-llvm] [--no-std] [--small] [--release] [--static] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]"
+        let text: Str = "usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [-g] [--emit-llvm] [--no-std] [--small] [--release] [--static] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]"
         if to_stderr { IO.eprintln(text) } else { IO.println(text) }
     }
 
@@ -317,7 +322,7 @@ mod Cli {
                 ret 1
             }
         }
-        let result: Compiler.Result = Compiler.compile(files, parsed.options.no_std, args.0, first, parsed.options.small)
+        let result: Compiler.Result = Compiler.compile(files, parsed.options.no_std, args.0, first, parsed.options.small, parsed.options.debug)
         C.fflush(null)
         if !result.error.message.is_empty() {
             Diag.report(files, result.types, result.error)
@@ -334,7 +339,8 @@ mod Cli {
 
         let failure: Str = Driver.link_llvm(output, il, parsed.options.release, parsed.options.small,
             parsed.options.static_link, parsed.options.target, parsed.options.cpu,
-            parsed.options.objects.values(), parsed.options.libs.values(), parsed.options.lib_dirs.values())
+            parsed.options.objects.values(), parsed.options.libs.values(), parsed.options.lib_dirs.values(),
+            parsed.options.debug)
         Driver.remove_temp(il)
         if !failure.is_empty() {
             IO.eprintln(failure)

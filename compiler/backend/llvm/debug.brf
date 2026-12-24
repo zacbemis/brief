@@ -1,0 +1,330 @@
+use std.Arr
+use std.Map
+use std.Str
+use std.Vec
+use std.memory
+
+mod Backend {
+    pub mod Llvm {
+        extern fn getcwd(ref buf: byt, size: ulng): ref byt
+
+        mod LocationKey: @Eq & @Hash {
+            pub type LocationKey [line: ulng, col: ulng, scope: ulng]
+
+            pub fn @eq(a: LocationKey, b: LocationKey): bln {
+                a.line == b.line && a.col == b.col && a.scope == b.scope
+            }
+
+            pub fn @hash(key: LocationKey): ulng {
+                let hash: ulng = @hash(key.line)
+                hash = (hash ^ @hash(key.col)) * 1099511628211
+                (hash ^ @hash(key.scope)) * 1099511628211
+            }
+        }
+
+        type DebugFile [start: ulng, end: ulng, starts: Vec(ulng)]
+        type DebugTrap [file: ulng, line: ulng, col: ulng, len: ulng]
+        type DebugLocation [id: ulng, line: ulng, col: ulng, scope: ulng]
+        type DebugFunction [sp: ulng, file: ulng, line: ulng, col: ulng, decl_loc: ulng,
+            locs: Vec(ulng), traps: Vec(ulng)]
+        pub type DebugInfo [enabled: bln, cwd: Str, files: Vec(DebugFile), functions: Vec(DebugFunction),
+            locations: Vec(DebugLocation), location_index: Map(LocationKey, ulng),
+            next_meta: ulng, subroutine_ty: ulng, subroutine_types: ulng,
+            wrapper_active: bln, wrapper_sp: ulng, wrapper_loc: ulng, wrapper_file: ulng,
+            wrapper_line: ulng, wrapper_col: ulng, trap_enabled: bln, traps: Vec(DebugTrap)]
+
+        type OffsetLoc [file: ulng, line: ulng, col: ulng, valid: bln]
+
+        fn disabled_debug(): DebugInfo {
+            DebugInfo[false, "", Vec(DebugFile).new(), Vec(DebugFunction).new(), Vec(DebugLocation).new(),
+                Map(LocationKey, ulng).new(), 0, 0, 0, false, 0, 0, 0, 1, 1, false,
+                Vec(DebugTrap).new()]
+        }
+
+        fn free_debug(ref dbg: DebugInfo) {
+            if dbg.enabled && !dbg.cwd.is_empty() { memory.free(dbg.cwd.data) }
+            for i: ulng in 0..dbg.files.len() { dbg.files.(i).starts.free() }
+            dbg.files.free()
+            for i: ulng in 0..dbg.functions.len() {
+                dbg.functions.(i).locs.free()
+                dbg.functions.(i).traps.free()
+            }
+            dbg.functions.free()
+            dbg.locations.free()
+            dbg.location_index.free()
+            dbg.traps.free()
+        }
+
+        fn locate(dbg: DebugInfo, offset: ulng): OffsetLoc {
+            if dbg.files.len() == 0 { ret OffsetLoc[0, 1, 1, false] }
+            let low: ulng = 0
+            let high: ulng = dbg.files.len()
+            for low + 1 < high {
+                let middle: ulng = low + (high - low) / 2
+                if dbg.files.(middle).start <= offset { low = middle } else { high = middle }
+            }
+            let file: DebugFile = dbg.files.(low)
+            if offset < file.start || offset >= file.end { ret OffsetLoc[low, 1, 1, false] }
+            let l: ulng = 0
+            let h: ulng = file.starts.len()
+            for l + 1 < h {
+                let m: ulng = l + (h - l) / 2
+                if file.starts.(m) <= offset { l = m } else { h = m }
+            }
+            OffsetLoc[low, l + 1, offset - file.starts.(l) + 1, true]
+        }
+
+        fn digits(value: ulng): ulng {
+            let count: ulng = 1
+            let n: ulng = value
+            for n >= 10 {
+                n /= 10
+                count += 1
+            }
+            count
+        }
+
+        fn new_location(ref info: DebugInfo, line: ulng, col: ulng, scope: ulng): ulng {
+            let key: LocationKey = LocationKey[line, col, scope]
+            if info.location_index.has(key) { ret info.location_index.(key) }
+            let id: ulng = info.next_meta
+            info.next_meta += 1
+            info.location_index.add(key, id)
+            info.locations.add(DebugLocation[id, line, col, scope])
+            id
+        }
+
+        fn trap_id(ref info: DebugInfo, files: Source.Files, file: ulng, line: ulng, col: ulng): ulng {
+            for i: ulng in 0..info.traps.len() {
+                let t: DebugTrap = info.traps.(i)
+                if t.file == file && t.line == line && t.col == col { ret i }
+            }
+            let path_len: ulng = files.inputs.(file).path.len()
+            let len: ulng = path_len + 1 + digits(line) + 1 + digits(col) + 7
+            let id: ulng = info.traps.len()
+            info.traps.add(DebugTrap[file, line, col, len])
+            id
+        }
+
+        fn write_signature_compatible(function: Ir.Function): bln {
+            if function.return_ty != 'l' && function.return_ty != 'L' { ret false }
+            if function.param_count != 3 || function.locals.len() < 3 { ret false }
+            function.locals.(0) == 'i' && Types.is_pointer(function.locals.(1)) && function.locals.(2) == 'L'
+        }
+
+        fn alloc_cwd_text(text: Str): Str {
+            ref data: byt = memory.alloc(text.len())
+            for i: ulng in 0..text.len() {
+                ref byte: byt = data.adr + i
+                byte = text.byte_at(i)
+            }
+            Str.from(data, text.len())
+        }
+
+        fn current_directory(): Str {
+            ref buffer: byt = @stack(byt, 4096)
+            ref found: byt = getcwd(buffer, 4096)
+            if found.adr == null { ret alloc_cwd_text(".") }
+            let length: ulng = 0
+            for length < 4096 {
+                ref byte: byt = buffer.adr + length
+                if byte == 0 { break }
+                length += 1
+            }
+            if length == 0 { ret alloc_cwd_text(".") }
+            ref data: byt = memory.alloc(length)
+            memory.copy(data, buffer, length)
+            Str.from(data, length)
+        }
+
+        fn prepare_debug(program: Ir.Program, files: Source.Files, reachable: Vec(bln), debug: bln): DebugInfo {
+            if !debug { ret disabled_debug() }
+            let info: DebugInfo = DebugInfo[true, current_directory(), Vec(DebugFile).new(),
+                Vec(DebugFunction).new(), Vec(DebugLocation).new(), Map(LocationKey, ulng).new(),
+                0, 0, 0, false, 0, 0, 0, 1, 1, false, Vec(DebugTrap).new()]
+            let source: Arr(byt) = files.bytes.values()
+            for i: ulng in 0..files.inputs.len() {
+                let input: Source.Input = files.inputs.(i)
+                let starts: Vec(ulng) = Vec(ulng).new()
+                starts.add(input.start)
+                for j: ulng in input.start..input.end {
+                    if source.(j) == 10 { starts.add(j + 1) }
+                }
+                info.files.add(DebugFile[input.start, input.end, starts])
+            }
+            info.next_meta = info.files.len() + 1
+            info.subroutine_types = info.next_meta
+            info.next_meta += 1
+            info.subroutine_ty = info.next_meta
+            info.next_meta += 1
+            for i: ulng in 0..program.functions.len() {
+                info.functions.add(DebugFunction[@max(ulng), 0, 1, 1, @max(ulng), Vec(ulng).new(), Vec(ulng).new()])
+            }
+            let has_trap: bln = false
+            let incompatible_write: bln = false
+            for i: ulng in 0..program.functions.len() {
+                if !reachable.(i) { cont }
+                let function: Ir.Function = program.functions.(i)
+                if !function.extern_name.is_empty() && function.extern_name == "write"
+                    && !write_signature_compatible(function) {
+                    incompatible_write = true
+                }
+                for j: ulng in 0..function.instructions.len() {
+                    if function.instructions.(j).op == 'x' { has_trap = true }
+                }
+            }
+            info.trap_enabled = has_trap && !incompatible_write
+            for i: ulng in 0..program.functions.len() {
+                if !reachable.(i) { cont }
+                let function: Ir.Function = program.functions.(i)
+                if !function.extern_name.is_empty() { cont }
+                let f: DebugFunction = info.functions.(i)
+                let loc: OffsetLoc = locate(info, function.decl_offset)
+                let line: ulng = 1
+                let col: ulng = 1
+                let file: ulng = 0
+                if loc.valid {
+                    file = loc.file
+                    line = loc.line
+                    col = loc.col
+                }
+                f.sp = info.next_meta
+                info.next_meta += 1
+                f.file = file
+                f.line = line
+                f.col = col
+                info.functions.(i) = f
+            }
+            info.wrapper_active = program.main_args.str_ty != '\0'
+            if info.wrapper_active {
+                if program.main < info.functions.len() {
+                    let main_info: DebugFunction = info.functions.(program.main)
+                    if main_info.sp != @max(ulng) {
+                        info.wrapper_file = main_info.file
+                        info.wrapper_line = main_info.line
+                        info.wrapper_col = main_info.col
+                    } else {
+                        let loc: OffsetLoc = locate(info, program.functions.(program.main).decl_offset)
+                        if loc.valid {
+                            info.wrapper_file = loc.file
+                            info.wrapper_line = loc.line
+                            info.wrapper_col = loc.col
+                        }
+                    }
+                }
+                info.wrapper_sp = info.next_meta
+                info.next_meta += 1
+            }
+            for i: ulng in 0..program.functions.len() {
+                if !reachable.(i) { cont }
+                let function: Ir.Function = program.functions.(i)
+                if !function.extern_name.is_empty() { cont }
+                let f: DebugFunction = info.functions.(i)
+                f.decl_loc = new_location(info, f.line, f.col, f.sp)
+                let locs: Vec(ulng) = Vec(ulng).with_capacity(function.instructions.len())
+                let traps: Vec(ulng) = Vec(ulng).with_capacity(function.instructions.len())
+                for j: ulng in 0..function.instructions.len() {
+                    let inst: Ir.Inst = function.instructions.(j)
+                    let loc: OffsetLoc = locate(info, inst.offset)
+                    let line: ulng = f.line
+                    let col: ulng = f.col
+                    if loc.valid && loc.file == f.file {
+                        line = loc.line
+                        col = loc.col
+                    }
+                    locs.add(new_location(info, line, col, f.sp))
+                    if info.trap_enabled && inst.op == 'x' {
+                        traps.add(trap_id(info, files, f.file, line, col))
+                    } else {
+                        traps.add(@max(ulng))
+                    }
+                }
+                f.locs = locs
+                f.traps = traps
+                info.functions.(i) = f
+            }
+            if info.wrapper_active {
+                info.wrapper_loc = new_location(info, info.wrapper_line, info.wrapper_col, info.wrapper_sp)
+            }
+            info
+        }
+
+        fn write_quoted(ref out: Writer, text: Str): bln {
+            if !write(out, "\"") { ret false }
+            for i: ulng in 0..text.len() {
+                let byte: byt = text.byte_at(i)
+                if printable(byte) && byte != 34 && byte != 92 {
+                    if !write_byte(out, byte) { ret false }
+                } else if !emit_hex_byte(out, byte) { ret false }
+            }
+            write(out, "\"")
+        }
+
+        pub fn emit_trap_messages(ref out: Writer, dbg: DebugInfo, files: Source.Files): bln {
+            for i: ulng in 0..dbg.traps.len() {
+                let trap: DebugTrap = dbg.traps.(i)
+                if !(write(out, "@__brief_trap_msg_") && emit_number(out, i)
+                    && write(out, " = private unnamed_addr constant [") && emit_number(out, trap.len)
+                    && write(out, " x i8] c\"")) { ret false }
+                let path: Str = files.inputs.(trap.file).path
+                for j: ulng in 0..path.len() {
+                    let byte: byt = path.byte_at(j)
+                    if printable(byte) && byte != 34 && byte != 92 {
+                        if !write_byte(out, byte) { ret false }
+                    } else if !emit_hex_byte(out, byte) { ret false }
+                }
+                if !(write(out, ":") && emit_number(out, trap.line) && write(out, ":")
+                    && emit_number(out, trap.col) && write(out, ": trap\\0A\", align 1\n")) { ret false }
+            }
+            true
+        }
+
+        pub fn emit_metadata(ref out: Writer, dbg: DebugInfo, files: Source.Files, program: Ir.Program): bln {
+            let flag_dwarf: ulng = dbg.next_meta
+            let flag_debug: ulng = dbg.next_meta + 1
+            if !(write(out, "!llvm.dbg.cu = !{!0}\n!llvm.module.flags = !{!") && emit_number(out, flag_dwarf)
+                && write(out, ", !") && emit_number(out, flag_debug) && write(out, "}\n")
+                && write(out, "!0 = distinct !DICompileUnit(language: DW_LANG_C, file: !1, producer: \"brief\", isOptimized: false, runtimeVersion: 0, emissionKind: LineTablesOnly)\n")) {
+                ret false
+            }
+            for i: ulng in 0..files.inputs.len() {
+                if !(write(out, "!") && emit_number(out, 1 + i) && write(out, " = !DIFile(filename: ")
+                    && write_quoted(out, files.inputs.(i).path) && write(out, ", directory: ")
+                    && write_quoted(out, dbg.cwd) && write(out, ")\n")) { ret false }
+            }
+            if !(write(out, "!") && emit_number(out, dbg.subroutine_ty) && write(out, " = !DISubroutineType(types: !")
+                && emit_number(out, dbg.subroutine_types) && write(out, ")\n!")
+                && emit_number(out, dbg.subroutine_types) && write(out, " = !{null}\n")) { ret false }
+            for i: ulng in 0..dbg.functions.len() {
+                let df: DebugFunction = dbg.functions.(i)
+                if df.sp == @max(ulng) { cont }
+                let function: Ir.Function = program.functions.(i)
+                let file_id: ulng = 1 + df.file
+                if !(write(out, "!") && emit_number(out, df.sp) && write(out, " = distinct !DISubprogram(name: ")
+                    && write_quoted(out, function.name) && write(out, ", scope: !") && emit_number(out, file_id)
+                    && write(out, ", file: !") && emit_number(out, file_id) && write(out, ", line: ")
+                    && emit_number(out, df.line) && write(out, ", type: !") && emit_number(out, dbg.subroutine_ty)
+                    && write(out, ", scopeLine: ") && emit_number(out, df.line)
+                    && write(out, ", spFlags: DISPFlagDefinition, unit: !0)\n")) { ret false }
+            }
+            if dbg.wrapper_active {
+                if !(write(out, "!") && emit_number(out, dbg.wrapper_sp) && write(out, " = distinct !DISubprogram(name: \"main\", scope: !")
+                    && emit_number(out, 1 + dbg.wrapper_file) && write(out, ", file: !") && emit_number(out, 1 + dbg.wrapper_file)
+                    && write(out, ", line: ") && emit_number(out, dbg.wrapper_line) && write(out, ", type: !")
+                    && emit_number(out, dbg.subroutine_ty) && write(out, ", scopeLine: ") && emit_number(out, dbg.wrapper_line)
+                    && write(out, ", spFlags: DISPFlagDefinition, unit: !0)\n")) { ret false }
+            }
+            for i: ulng in 0..dbg.locations.len() {
+                let loc: DebugLocation = dbg.locations.(i)
+                if !(write(out, "!") && emit_number(out, loc.id) && write(out, " = !DILocation(line: ")
+                    && emit_number(out, loc.line) && write(out, ", column: ") && emit_number(out, loc.col)
+                    && write(out, ", scope: !") && emit_number(out, loc.scope) && write(out, ")\n")) { ret false }
+            }
+            if !(write(out, "!") && emit_number(out, flag_dwarf)
+                && write(out, " = !{i32 7, !\"Dwarf Version\", i32 4}\n!")
+                && emit_number(out, flag_debug)
+                && write(out, " = !{i32 2, !\"Debug Info Version\", i32 3}\n")) { ret false }
+            true
+        }
+    }
+}

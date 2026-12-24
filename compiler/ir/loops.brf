@@ -15,13 +15,13 @@ mod Ir {
     ]
 
     fn emit_stack_save(ref state: Lowerer, slot: ulng) {
-        let saved: Value = emit_temp(state, Inst['y', Types.address('y'), constant(0), constant(0), 0, 0])
+        let saved: Value = emit_temp(state, Inst['y', Types.address('y'), constant(0), constant(0), 0, 0, state.current_offset])
         store(state, slot, saved)
     }
 
     fn emit_stack_restore(ref state: Lowerer, slot: ulng) {
         let saved: Value = load(state, slot)
-        state.instructions.add(Inst['z', 'u', saved, constant(0), 0, 0])
+        state.instructions.add(Inst['z', 'u', saved, constant(0), 0, 0, state.current_offset])
     }
 
     fn begin_loop_header(ref state: Lowerer, mode: chr, has_stack: bln) {

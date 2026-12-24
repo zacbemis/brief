@@ -1,0 +1,4 @@
+// expect-error: float conversion out of range in constant
+
+const A: int = @convert(int, 1e30)
+fn main(): int { 0 }

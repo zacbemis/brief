@@ -1,0 +1,8 @@
+// expect-error: cannot assign to constant
+
+type R [x: int]
+const C: R = R[1]
+fn main(): int {
+    C.x = 2
+    0
+}

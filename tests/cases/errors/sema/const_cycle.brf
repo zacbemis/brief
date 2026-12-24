@@ -1,0 +1,5 @@
+// expect-error: cyclic constant definition involving
+
+const A: int = B
+const B: int = A
+fn main(): int { 0 }

@@ -1,0 +1,7 @@
+// expect-error: expression is not a compile-time constant
+
+const X: int = if true {
+    1
+    2
+} else { 3 }
+fn main(): int { X - 2 }

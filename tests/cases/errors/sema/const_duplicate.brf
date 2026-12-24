@@ -1,0 +1,5 @@
+// expect-error: duplicate constant `A`
+
+const A: int = 1
+const A: int = 2
+fn main(): int { 0 }

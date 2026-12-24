@@ -1,0 +1,1339 @@
+use std.Arr
+use std.Map
+use std.Str
+use std.Vec
+use Syntax.Ast
+use Syntax.Ast.Kind
+
+mod Sema {
+    pub type ConstReloc [offset: ulng, string_id: ulng]
+    pub type ConstData [ty: chr, bytes: Vec(byt), relocs: Vec(ConstReloc)]
+
+    type ConstEntry [
+        syntax: Ast.Const
+        context: Context
+        type_done: bln
+        ty: chr
+        type_error: Diag.Error
+        checked: bln
+        typed: Vec(Node)
+        checked_error: Diag.Error
+        state: chr
+        bits: ulng
+        data: ulng
+        error: Diag.Error
+    ]
+    type ConstVal [ty: chr, bits: ulng, data: ulng]
+    type EvalFrame [node: ulng, stage: ulng, a: ulng, b: ulng, c: ulng]
+    type ConstTask [id: ulng, frames: Vec(EvalFrame), values: Vec(ConstVal), dep: ulng, result: ConstVal, error: Diag.Error]
+
+    fn declare_const(ref declarations: Catalog, decl: Ast.Const, context: Context): Diag.Error {
+        let id: ulng = declarations.consts.len()
+        let error: Diag.Error = declare_item(declarations.resolver, decl.name, Item['c', id, context.module, decl.is_private])
+        if !error.message.is_empty() { ret error }
+        declarations.consts.add(ConstEntry[decl, context, false, '\0', Diag.none(), false,
+            Vec(Node).new(), Diag.none(), '0', 0, Ast.absent(), Diag.none()])
+        Diag.none()
+    }
+
+    pub fn free_const_data(ref values: Vec(ConstData)) {
+        for i: ulng in 0..values.len() {
+            values.(i).bytes.free()
+            values.(i).relocs.free()
+        }
+        values.free()
+    }
+
+    fn const_value(ty: chr, bits: ulng): ConstVal {
+        ConstVal[ty, bits, Ast.absent()]
+    }
+
+    fn const_record(ty: chr, data: ulng): ConstVal {
+        ConstVal[ty, 0, data]
+    }
+
+    fn const_type_allowed(declarations: Catalog, ty: chr): bln {
+        if Types.is_record(ty) { ret true }
+        if ty == 'u' || ty == 'b' || ty == 'c' || Types.is_int(ty) || Types.is_float(ty) { ret true }
+        false
+    }
+
+    fn is_std_str(ref declarations: Catalog, ty: chr): bln {
+        if !Types.is_record(ty) { ret false }
+        let index: ulng = Types.record_index(ty)
+        if index >= declarations.records.len() { ret false }
+        if declarations.records.(index).context.file < declarations.std_file_start { ret false }
+        let record: Types.Record = declarations.types.record(ty)
+        let owner: Module = declarations.resolver.modules.(record.owner)
+        if owner.qualified != "std.Str" { ret false }
+        if record.fields.len() != 2 { ret false }
+        let first: Types.Field = record.fields.(0)
+        let second: Types.Field = record.fields.(1)
+        first.ty == Types.reference('y') && first.offset == 0 && second.ty == 'L' && second.offset == 8
+    }
+
+    fn append_const_data(ref declarations: Catalog, ty: chr, bytes: Vec(byt), relocs: Vec(ConstReloc)): ulng {
+        let id: ulng = declarations.const_data.len()
+        declarations.const_data.add(ConstData[ty, bytes, relocs])
+        id
+    }
+
+    fn zero_bytes(size: ulng): Vec(byt) {
+        let bytes: Vec(byt) = Vec(byt).with_capacity(size)
+        for 0..size { bytes.add(0) }
+        bytes
+    }
+
+    fn clone_const_data(ref declarations: Catalog, src: ulng): ulng {
+        let ty: chr = '\0'
+        let bytes: Vec(byt) = Vec(byt).new()
+        let relocs: Vec(ConstReloc) = Vec(ConstReloc).new()
+        if src != Ast.absent() && src < declarations.const_data.len() {
+            let data: ConstData = declarations.const_data.(src)
+            ty = data.ty
+            bytes = data.bytes.clone()
+            relocs = data.relocs.clone()
+        }
+        append_const_data(declarations, ty, bytes, relocs)
+    }
+
+    fn ensure_const_type(ref declarations: Catalog, id: ulng): Diag.Error {
+        let entry: ConstEntry = declarations.consts.(id)
+        if entry.type_done { ret entry.type_error }
+        let tyres: TypeRef = resolve_type(declarations, entry.context, entry.syntax.ty)
+        let error: Diag.Error = tyres.error
+        let ty: chr = '\0'
+        if error.message.is_empty() {
+            if Types.is_ref(tyres.ty) {
+                error = Diag.error(entry.syntax.ty.span.start, "constants cannot have reference type")
+            } else if !const_type_allowed(declarations, tyres.ty) {
+                error = Diag.typed(entry.syntax.ty.span.start, "constant has unsupported type", tyres.ty, "")
+            } else {
+                ty = tyres.ty
+            }
+        }
+        declarations.consts.(id).type_done = true
+        declarations.consts.(id).ty = ty
+        declarations.consts.(id).type_error = error
+        error
+    }
+
+    fn ensure_const_checked(ref declarations: Catalog, id: ulng): Diag.Error {
+        let type_error: Diag.Error = ensure_const_type(declarations, id)
+        if !type_error.message.is_empty() { ret type_error }
+        let entry: ConstEntry = declarations.consts.(id)
+        if entry.checked { ret entry.checked_error }
+        let error: Diag.Error = check_const_initializer(declarations, id)
+        declarations.consts.(id).checked = true
+        declarations.consts.(id).checked_error = error
+        error
+    }
+
+    // ---- numeric and value helpers ----
+
+    fn width_of(ty: chr): ulng { Types.size(ty) * 8 }
+
+    fn mask_of(ty: chr): ulng {
+        let width: ulng = width_of(ty)
+        if width >= 64 { ret @max(ulng) }
+        (@convert(ulng, 1) << width) - 1
+    }
+
+    fn normalize_int(ty: chr, bits: ulng): ulng {
+        if ty == 'b' { ret bits & 1 }
+        if ty == 'c' { ret bits & 4294967295 }
+        if ty == 'y' { ret bits & 255 }
+        if ty == 's' {
+            let x: ulng = bits & 65535
+            if (x & 32768) != 0 { ret x | 18446744073709551615 - 65535 }
+            ret x
+        }
+        if ty == 'h' { ret bits & 65535 }
+        if ty == 'i' {
+            let x: ulng = bits & 4294967295
+            if (x & 2147483648) != 0 { ret x | 18446744069414584320 }
+            ret x
+        }
+        if ty == 'I' { ret bits & 4294967295 }
+        if ty == 'f' { ret bits & 4294967295 }
+        bits
+    }
+
+    fn normalize_const_bits(ty: chr, bits: ulng): ulng {
+        if ty == 'b' || ty == 'c' || ty == 'y' || ty == 's' || ty == 'h'
+            || ty == 'i' || ty == 'I' || ty == 'l' || ty == 'L' || ty == 'f' || ty == 'd' {
+            ret normalize_int(ty, bits)
+        }
+        bits
+    }
+
+    fn is_negative(ty: chr, bits: ulng): bln {
+        if ty == 's' { ret (bits & 32768) != 0 }
+        if ty == 'i' { ret (bits & 2147483648) != 0 }
+        if ty == 'l' { ret (bits & 9223372036854775808) != 0 }
+        false
+    }
+
+    fn signed_min(tv: chr, bits: ulng): bln {
+        let masked: ulng = bits & mask_of(tv)
+        if tv == 's' { ret masked == 32768 }
+        if tv == 'i' { ret masked == 2147483648 }
+        if tv == 'l' { ret masked == 9223372036854775808 }
+        false
+    }
+
+    fn int_less(ty: chr, a: ulng, b: ulng): bln {
+        if Types.is_signed(ty) {
+            let neg_a: bln = is_negative(ty, a)
+            let neg_b: bln = is_negative(ty, b)
+            if neg_a != neg_b { ret neg_a }
+            ret a < b
+        }
+        ret (a & mask_of(ty)) < (b & mask_of(ty))
+    }
+
+    fn bits_to_flt(bits: ulng): flt {
+        let raw: uint = @convert(uint, bits & 4294967295)
+        ref view: flt = @cast(flt, raw.adr)
+        view
+    }
+
+    fn bits_to_dbl(bits: ulng): dbl {
+        let raw: ulng = bits
+        ref view: dbl = @cast(dbl, raw.adr)
+        view
+    }
+
+    fn flt_to_bits(value: flt): ulng {
+        Types.float_bits(value) & 4294967295
+    }
+
+    fn double_to_bits(value: dbl): ulng {
+        Types.double_bits(value)
+    }
+
+    fn int_bits_sht(value: sht): ulng {
+        ref raw: usht = @cast(usht, value.adr)
+        @convert(ulng, raw)
+    }
+
+    fn int_bits_byte(value: byt): ulng { @convert(ulng, value) }
+
+    fn int_bits_int(value: int): ulng {
+        ref raw: uint = @cast(uint, value.adr)
+        @convert(ulng, raw)
+    }
+
+    fn int_bits_uint(value: uint): ulng { @convert(ulng, value) }
+
+    fn int_bits_lng(value: lng): ulng {
+        ref raw: ulng = @cast(ulng, value.adr)
+        raw
+    }
+
+    fn read_le(bytes: Vec(byt), offset: ulng, size: ulng): ulng {
+        let value: ulng = 0
+        for i: ulng in 0..size {
+            value = value | (@convert(ulng, bytes.(offset + i)) << (i * 8))
+        }
+        value
+    }
+
+    fn write_le(ref bytes: Vec(byt), offset: ulng, size: ulng, value: ulng) {
+        for i: ulng in 0..size {
+            bytes.(offset + i) = @convert(byt, (value >> (i * 8)) & 255)
+        }
+    }
+
+    fn std_str_length(ref declarations: Catalog, value: ConstVal): ulng {
+        if value.data == Ast.absent() || value.data >= declarations.const_data.len() { ret 0 }
+        let data: ConstData = declarations.const_data.(value.data)
+        read_le(data.bytes, 8, 8)
+    }
+
+    fn std_str_byte(ref declarations: Catalog, value: ConstVal, index: ulng): byt {
+        if value.data == Ast.absent() || value.data >= declarations.const_data.len() { ret 0 }
+        let data: ConstData = declarations.const_data.(value.data)
+        for i: ulng in 0..data.relocs.len() {
+            let reloc: ConstReloc = data.relocs.(i)
+            if reloc.offset == 0 && reloc.string_id < declarations.strings.len() {
+                if index < declarations.strings.(reloc.string_id).len() {
+                    ret declarations.strings.(reloc.string_id).(index)
+                }
+            }
+        }
+        0
+    }
+
+    fn compare_std_str(ref declarations: Catalog, a: ConstVal, b: ConstVal): int {
+        let la: ulng = std_str_length(declarations, a)
+        let lb: ulng = std_str_length(declarations, b)
+        let common: ulng = if la < lb { la } else { lb }
+        for i: ulng in 0..common {
+            let ba: byt = std_str_byte(declarations, a, i)
+            let bb: byt = std_str_byte(declarations, b, i)
+            if ba < bb { ret -1 }
+            if ba > bb { ret 1 }
+        }
+        if la < lb { ret -1 }
+        if la > lb { ret 1 }
+        0
+    }
+
+    fn hash_const_value(value: ConstVal): ulng {
+        let ty: chr = value.ty
+        let x: ulng = value.bits
+        if Types.size(ty) < 8 {
+            if ty == 'i' { x = normalize_int('i', x) }
+            else if ty == 's' {
+                let w: ulng = x & 65535
+                if (w & 32768) != 0 { x = w | 4294901760 } else { x = w }
+            } else if ty == 'y' { x = x & 255 }
+            else if ty == 'b' { x = x & 1 }
+            else if ty == 'h' { x = x & 65535 }
+            else if ty == 'c' || ty == 'I' { x = x & 4294967295 }
+            else { x = x & 4294967295 }
+        }
+        let prime1: ulng = 18397679294719823053
+        let prime2: ulng = 14181476777654086739
+        x = (x ^ (x >> 33)) * prime1
+        x = (x ^ (x >> 33)) * prime2
+        x ^ (x >> 33)
+    }
+
+    // ---- evaluation task state ----
+
+    fn fail_task(ref task: ConstTask, offset: ulng, message: Str) {
+        if task.error.message.is_empty() { task.error = Diag.error(offset, message) }
+    }
+
+    fn fail_task_typed(ref task: ConstTask, offset: ulng, message: Str, ty: chr, suffix: Str) {
+        if task.error.message.is_empty() { task.error = Diag.typed(offset, message, ty, suffix) }
+    }
+
+    fn new_const_task(ref declarations: Catalog, id: ulng): ConstTask {
+        let frames: Vec(EvalFrame) = Vec(EvalFrame).new()
+        frames.add(EvalFrame[declarations.consts.(id).syntax.expr, 0, 0, 0, 0])
+        ConstTask[id, frames, Vec(ConstVal).new(), id, ConstVal['\0', 0, Ast.absent()], Diag.none()]
+    }
+
+    fn free_task(ref task: ConstTask) {
+        task.frames.free()
+        task.values.free()
+    }
+
+    fn finalize_const_result(ref declarations: Catalog, ref task: ConstTask) {
+        let entry: ConstEntry = declarations.consts.(task.id)
+        let result: ConstVal = task.result
+        if result.ty != entry.ty {
+            let span: Diag.Span = entry.syntax.nodes.(entry.syntax.expr).span
+            declarations.consts.(task.id).state = '2'
+            declarations.consts.(task.id).error = Diag.type_mismatch(span.start, entry.ty, result.ty)
+            ret
+        }
+        if Types.is_record(entry.ty) {
+            if declarations.types.size(entry.ty) > 0 {
+                if result.data == Ast.absent() || result.data >= declarations.const_data.len() {
+                    let span: Diag.Span = entry.syntax.nodes.(entry.syntax.expr).span
+                    declarations.consts.(task.id).state = '2'
+                    declarations.consts.(task.id).error = Diag.error(span.start, "expression is not a compile-time constant")
+                    ret
+                }
+                declarations.consts.(task.id).data = clone_const_data(declarations, result.data)
+                declarations.consts.(task.id).bits = 0
+            } else {
+                declarations.consts.(task.id).data = Ast.absent()
+                declarations.consts.(task.id).bits = 0
+            }
+        } else {
+            declarations.consts.(task.id).bits = result.bits
+            declarations.consts.(task.id).data = Ast.absent()
+        }
+        declarations.consts.(task.id).state = '2'
+        declarations.consts.(task.id).error = Diag.none()
+    }
+
+    // ---- conversion helpers ----
+
+    fn convert_int_to_int(ref task: ConstTask, offset: ulng, src: chr, dst: chr, bits: ulng): ConstVal {
+        let neg: bln = is_negative(src, bits)
+        let mask_src: ulng = mask_of(src)
+        let magnitude: ulng = if neg { (0 - bits) & mask_src } else { bits & mask_src }
+        if neg {
+            if !Types.is_signed(dst) {
+                fail_task(task, offset, "integer conversion out of range in constant")
+                ret ConstVal['\0', 0, Ast.absent()]
+            }
+            let limit: ulng = if dst == 's' { 32768 }
+                else if dst == 'i' { 2147483648 }
+                else { 9223372036854775808 }
+            if magnitude > limit {
+                fail_task(task, offset, "integer conversion out of range in constant")
+                ret ConstVal['\0', 0, Ast.absent()]
+            }
+            ret const_value(dst, normalize_int(dst, 0 - magnitude))
+        }
+        let limit: ulng = if dst == 's' { 32767 }
+            else if dst == 'h' { 65535 }
+            else if dst == 'y' { 255 }
+            else if dst == 'i' { 2147483647 }
+            else if dst == 'I' { 4294967295 }
+            else if dst == 'l' { 9223372036854775807 }
+            else { @max(ulng) }
+        if magnitude > limit {
+            fail_task(task, offset, "integer conversion out of range in constant")
+            ret ConstVal['\0', 0, Ast.absent()]
+        }
+        ret const_value(dst, normalize_int(dst, magnitude))
+    }
+
+    fn truncate_dbl(dst: chr, value: dbl): ulng {
+        if dst == 'y' { ret int_bits_byte(@convert(byt, value)) }
+        if dst == 's' { ret int_bits_sht(@convert(sht, value)) }
+        if dst == 'h' {
+            let x: usht = @convert(usht, value)
+            ret @convert(ulng, x)
+        }
+        if dst == 'i' { ret int_bits_int(@convert(int, value)) }
+        if dst == 'I' {
+            let x: uint = @convert(uint, value)
+            ret @convert(ulng, x)
+        }
+        if dst == 'l' { ret int_bits_lng(@convert(lng, value)) }
+        let x: ulng = @convert(ulng, value)
+        x
+    }
+
+    fn truncate_flt(dst: chr, value: flt): ulng {
+        if dst == 'y' { ret int_bits_byte(@convert(byt, value)) }
+        if dst == 's' { ret int_bits_sht(@convert(sht, value)) }
+        if dst == 'h' {
+            let x: usht = @convert(usht, value)
+            ret @convert(ulng, x)
+        }
+        if dst == 'i' { ret int_bits_int(@convert(int, value)) }
+        if dst == 'I' {
+            let x: uint = @convert(uint, value)
+            ret @convert(ulng, x)
+        }
+        if dst == 'l' { ret int_bits_lng(@convert(lng, value)) }
+        let x: ulng = @convert(ulng, value)
+        x
+    }
+
+    fn convert_const_numeric(ref task: ConstTask, offset: ulng, src: chr, dst: chr, value: ConstVal): ConstVal {
+        if src == dst { ret value }
+        if Types.is_int(src) && Types.is_int(dst) {
+            ret convert_int_to_int(task, offset, src, dst, value.bits)
+        }
+        if Types.is_int(src) && Types.is_float(dst) {
+            let neg: bln = is_negative(src, value.bits)
+            let mask: ulng = mask_of(src)
+            let magnitude: ulng = if neg { (0 - value.bits) & mask } else { value.bits & mask }
+            if dst == 'f' {
+                let converted: flt = @convert(flt, magnitude)
+                if neg { converted = -converted }
+                ret const_value('f', flt_to_bits(converted))
+            }
+            let converted: dbl = @convert(dbl, magnitude)
+            if neg { converted = -converted }
+            ret const_value('d', double_to_bits(converted))
+        }
+        if Types.is_float(src) && Types.is_int(dst) {
+            if src == 'f' {
+                let v: flt = bits_to_flt(value.bits)
+                if dst == 'y' {
+                    if !(v > -1.0 && v < 256.0) {
+                        fail_task(task, offset, "float conversion out of range in constant")
+                        ret ConstVal['\0', 0, Ast.absent()]
+                    }
+                } else if dst == 's' {
+                    if !(v > -32769.0 && v < 32768.0) {
+                        fail_task(task, offset, "float conversion out of range in constant")
+                        ret ConstVal['\0', 0, Ast.absent()]
+                    }
+                } else if dst == 'h' {
+                    if !(v > -1.0 && v < 65536.0) {
+                        fail_task(task, offset, "float conversion out of range in constant")
+                        ret ConstVal['\0', 0, Ast.absent()]
+                    }
+                } else if dst == 'i' {
+                    if !(v >= -2147483648.0 && v < 2147483648.0) {
+                        fail_task(task, offset, "float conversion out of range in constant")
+                        ret ConstVal['\0', 0, Ast.absent()]
+                    }
+                } else if dst == 'I' {
+                    if !(v > -1.0 && v < 4294967296.0) {
+                        fail_task(task, offset, "float conversion out of range in constant")
+                        ret ConstVal['\0', 0, Ast.absent()]
+                    }
+                } else if dst == 'l' {
+                    if !(v >= -9223372036854775808.0 && v < 9223372036854775808.0) {
+                        fail_task(task, offset, "float conversion out of range in constant")
+                        ret ConstVal['\0', 0, Ast.absent()]
+                    }
+                } else {
+                    if !(v > -1.0 && v < 18446744073709551616.0) {
+                        fail_task(task, offset, "float conversion out of range in constant")
+                        ret ConstVal['\0', 0, Ast.absent()]
+                    }
+                }
+                ret const_value(dst, normalize_int(dst, truncate_flt(dst, v)))
+            }
+            let v: dbl = bits_to_dbl(value.bits)
+            if dst == 'y' {
+                if !(v > -1.0 && v < 256.0) {
+                    fail_task(task, offset, "float conversion out of range in constant")
+                    ret ConstVal['\0', 0, Ast.absent()]
+                }
+            } else if dst == 's' {
+                if !(v > -32769.0 && v < 32768.0) {
+                    fail_task(task, offset, "float conversion out of range in constant")
+                    ret ConstVal['\0', 0, Ast.absent()]
+                }
+            } else if dst == 'h' {
+                if !(v > -1.0 && v < 65536.0) {
+                    fail_task(task, offset, "float conversion out of range in constant")
+                    ret ConstVal['\0', 0, Ast.absent()]
+                }
+            } else if dst == 'i' {
+                if !(v > -2147483649.0 && v < 2147483648.0) {
+                    fail_task(task, offset, "float conversion out of range in constant")
+                    ret ConstVal['\0', 0, Ast.absent()]
+                }
+            } else if dst == 'I' {
+                if !(v > -1.0 && v < 4294967296.0) {
+                    fail_task(task, offset, "float conversion out of range in constant")
+                    ret ConstVal['\0', 0, Ast.absent()]
+                }
+            } else if dst == 'l' {
+                if !(v >= -9223372036854775808.0 && v < 9223372036854775808.0) {
+                    fail_task(task, offset, "float conversion out of range in constant")
+                    ret ConstVal['\0', 0, Ast.absent()]
+                }
+            } else {
+                if !(v > -1.0 && v < 18446744073709551616.0) {
+                    fail_task(task, offset, "float conversion out of range in constant")
+                    ret ConstVal['\0', 0, Ast.absent()]
+                }
+            }
+            ret const_value(dst, normalize_int(dst, truncate_dbl(dst, v)))
+        }
+        if Types.is_float(src) && Types.is_float(dst) {
+            if src == 'f' {
+                let v: dbl = @convert(dbl, bits_to_flt(value.bits))
+                ret const_value('d', double_to_bits(v))
+            }
+            let v: flt = @convert(flt, bits_to_dbl(value.bits))
+            ret const_value('f', flt_to_bits(v))
+        }
+        fail_task(task, offset, "expression is not a compile-time constant")
+        ConstVal['\0', 0, Ast.absent()]
+    }
+
+    // ---- binary helpers ----
+
+    fn compare_float(op: chr, a: flt, b: flt): bln {
+        if op == Ops.eq() { ret a == b }
+        if op == Ops.ne() { ret a != b }
+        if op == '<' { ret a < b }
+        if op == '>' { ret a > b }
+        if op == Ops.le() { ret a <= b }
+        a >= b
+    }
+
+    fn compare_double(op: chr, a: dbl, b: dbl): bln {
+        if op == Ops.eq() { ret a == b }
+        if op == Ops.ne() { ret a != b }
+        if op == '<' { ret a < b }
+        if op == '>' { ret a > b }
+        if op == Ops.le() { ret a <= b }
+        a >= b
+    }
+
+    fn compare_int_op(op: chr, ty: chr, a: ulng, b: ulng): bln {
+        if op == Ops.eq() { ret a == b }
+        if op == Ops.ne() { ret a != b }
+        if op == '<' { ret int_less(ty, a, b) }
+        if op == '>' { ret int_less(ty, b, a) }
+        if op == Ops.le() { ret !int_less(ty, b, a) }
+        !int_less(ty, a, b)
+    }
+
+    fn compare_str_op(ref declarations: Catalog, op: chr, a: ConstVal, b: ConstVal): bln {
+        let order: int = compare_std_str(declarations, a, b)
+        if op == Ops.eq() { ret order == 0 }
+        if op == Ops.ne() { ret order != 0 }
+        if op == '<' { ret order < 0 }
+        if op == '>' { ret order > 0 }
+        if op == Ops.le() { ret order <= 0 }
+        order >= 0
+    }
+
+    fn eval_compare(ref task: ConstTask, ref declarations: Catalog, typed: Vec(Node), node: Node,
+        left: ConstVal, right: ConstVal, offset: ulng): ConstVal {
+        let ty: chr = left.ty
+        if is_std_str(declarations, ty) {
+            ret const_value('b', if compare_str_op(declarations, node.op, left, right) { 1 } else { 0 })
+        }
+        if Types.is_record(ty) {
+            fail_task(task, offset, "expression is not a compile-time constant")
+            ret ConstVal['\0', 0, Ast.absent()]
+        }
+        if Types.is_float(ty) {
+            let result: bln = if ty == 'f' { compare_float(node.op, bits_to_flt(left.bits), bits_to_flt(right.bits)) }
+                else { compare_double(node.op, bits_to_dbl(left.bits), bits_to_dbl(right.bits)) }
+            ret const_value('b', if result { 1 } else { 0 })
+        }
+        if Types.is_int(ty) || ty == 'c' {
+            ret const_value('b', if compare_int_op(node.op, ty, left.bits, right.bits) { 1 } else { 0 })
+        }
+        if ty == 'b' {
+            let eq: bln = left.bits == right.bits
+            if node.op == Ops.eq() { ret const_value('b', if eq { 1 } else { 0 }) }
+            if node.op == Ops.ne() { ret const_value('b', if eq { 0 } else { 1 }) }
+            fail_task_typed(task, offset, "cannot order values of type", ty, "")
+            ret ConstVal['\0', 0, Ast.absent()]
+        }
+        fail_task_typed(task, offset, "cannot compare values of type", ty, "")
+        ConstVal['\0', 0, Ast.absent()]
+    }
+
+    fn eval_binary(ref task: ConstTask, ref declarations: Catalog, typed: Vec(Node), node: Node,
+        left: ConstVal, right: ConstVal, offset: ulng): ConstVal {
+        let op: chr = node.op
+        if Ops.is_equality(op) || Ops.is_ordering(op) {
+            ret eval_compare(task, declarations, typed, node, left, right, offset)
+        }
+        let ty: chr = left.ty
+        if Ops.is_shift(op) {
+            if !Types.is_int(ty) || !Types.is_int(right.ty) {
+                fail_task_typed(task, offset, "expected integer type, found", ty, "")
+                ret ConstVal['\0', 0, Ast.absent()]
+            }
+            let width: ulng = width_of(ty)
+            if is_negative(right.ty, right.bits) {
+                fail_task(task, offset, "shift count out of range in constant")
+                ret ConstVal['\0', 0, Ast.absent()]
+            }
+            let count: ulng = right.bits & mask_of(right.ty)
+            if count >= width {
+                fail_task(task, offset, "shift count out of range in constant")
+                ret ConstVal['\0', 0, Ast.absent()]
+            }
+            let masked: ulng = left.bits & mask_of(ty)
+            if op == Ops.shl() { ret const_value(ty, normalize_int(ty, masked << count)) }
+            if Types.is_signed(ty) && is_negative(ty, left.bits) {
+                let shifted: ulng = masked >> count
+                let fill: ulng = mask_of(ty) ^ (mask_of(ty) >> count)
+                ret const_value(ty, normalize_int(ty, shifted | fill))
+            }
+            ret const_value(ty, normalize_int(ty, masked >> count))
+        }
+        if op == Ops.and() || op == Ops.or() || op == Ops.xor() {
+            if !Types.is_int(ty) {
+                fail_task_typed(task, offset, "expected integer type, found", ty, "")
+                ret ConstVal['\0', 0, Ast.absent()]
+            }
+            if op == Ops.and() { ret const_value(ty, normalize_int(ty, left.bits & right.bits)) }
+            if op == Ops.or() { ret const_value(ty, normalize_int(ty, left.bits | right.bits)) }
+            ret const_value(ty, normalize_int(ty, left.bits ^ right.bits))
+        }
+        if op == '%' && !Types.is_int(ty) {
+            fail_task_typed(task, offset, "operator `%` requires integer type, found", ty, "")
+            ret ConstVal['\0', 0, Ast.absent()]
+        }
+        if !Types.is_numeric(ty) {
+            fail_task_typed(task, offset, "expected numeric type, found", ty, "")
+            ret ConstVal['\0', 0, Ast.absent()]
+        }
+        if Types.is_float(ty) {
+            let result_bits: ulng = if ty == 'f' {
+                let a: flt = bits_to_flt(left.bits)
+                let b: flt = bits_to_flt(right.bits)
+                let r: flt = if op == '+' { a + b } else if op == '-' { a - b } else if op == '*' { a * b } else { a / b }
+                flt_to_bits(r)
+            } else {
+                let a: dbl = bits_to_dbl(left.bits)
+                let b: dbl = bits_to_dbl(right.bits)
+                let r: dbl = if op == '+' { a + b } else if op == '-' { a - b } else if op == '*' { a * b } else { a / b }
+                double_to_bits(r)
+            }
+            ret const_value(ty, normalize_int(ty, result_bits))
+        }
+        if op == '+' { ret const_value(ty, normalize_int(ty, left.bits + right.bits)) }
+        if op == '-' { ret const_value(ty, normalize_int(ty, left.bits - right.bits)) }
+        if op == '*' { ret const_value(ty, normalize_int(ty, left.bits * right.bits)) }
+        let mask: ulng = mask_of(ty)
+        if Types.is_signed(ty) {
+            if (right.bits & mask) == 0 {
+                fail_task(task, offset, "division by zero in constant")
+                ret ConstVal['\0', 0, Ast.absent()]
+            }
+            if signed_min(ty, left.bits) && (right.bits & mask) == mask {
+                fail_task(task, offset, "signed division overflow in constant")
+                ret ConstVal['\0', 0, Ast.absent()]
+            }
+            let neg_l: bln = is_negative(ty, left.bits)
+            let neg_r: bln = is_negative(ty, right.bits)
+            let magn_l: ulng = if neg_l { (0 - left.bits) & mask } else { left.bits & mask }
+            let magn_r: ulng = if neg_r { (0 - right.bits) & mask } else { right.bits & mask }
+            if op == '/' {
+                let q: ulng = magn_l / magn_r
+                if neg_l != neg_r { ret const_value(ty, normalize_int(ty, 0 - q)) }
+                ret const_value(ty, normalize_int(ty, q))
+            }
+            let rem: ulng = magn_l % magn_r
+            if neg_l { ret const_value(ty, normalize_int(ty, 0 - rem)) }
+            ret const_value(ty, normalize_int(ty, rem))
+        }
+        let divisor: ulng = right.bits & mask
+        if divisor == 0 {
+            fail_task(task, offset, "division by zero in constant")
+            ret ConstVal['\0', 0, Ast.absent()]
+        }
+        let dividend: ulng = left.bits & mask
+        if op == '/' { ret const_value(ty, normalize_int(ty, dividend / divisor)) }
+        ret const_value(ty, normalize_int(ty, dividend % divisor))
+    }
+
+    // ---- block validation ----
+
+    fn add_ast_child(nodes: Vec(Ast.Node), id: ulng, ref work: Vec(ulng)) {
+        if id != Ast.absent() { work.add(id) }
+    }
+
+    fn push_block_children(nodes: Vec(Ast.Node), id: ulng, ref work: Vec(ulng)) {
+        let node: Ast.Node = nodes.(id)
+        let kind: chr = node.kind
+        let left_node: bln = kind == Kind.unary() || kind == Kind.binary() || kind == Kind.logical_rhs()
+            || kind == Kind.logical() || kind == Kind.address() || kind == Kind.field()
+            || kind == Kind.index() || kind == Kind.conditional() || kind == Kind.if_then()
+            || kind == Kind.if_else() || kind == Kind.end_block() || kind == Kind.record_arg()
+            || kind == Kind.call_arg() || kind == Kind.list_arg() || kind == Kind.record()
+            || kind == Kind.call() || kind == Kind.call_start() || kind == Kind.builtin()
+            || kind == Kind.type_operand() || kind == Kind.ignored() || kind == Kind.layout_name()
+            || kind == Kind.index_start() || kind == Kind.assign()
+        if left_node { add_ast_child(nodes, node.left, work) }
+        let right_node: bln = kind == Kind.binary() || kind == Kind.logical()
+            || kind == Kind.conditional() || kind == Kind.if_then() || kind == Kind.if_else()
+            || kind == Kind.index() || kind == Kind.record() || kind == Kind.record_start()
+            || kind == Kind.record_arg() || kind == Kind.call() || kind == Kind.call_start()
+            || kind == Kind.call_group() || kind == Kind.call_arg() || kind == Kind.list()
+            || kind == Kind.list_start() || kind == Kind.list_arg() || kind == Kind.builtin()
+        if kind == Kind.index_start() && node.op == 'e' { right_node = true }
+        if right_node { add_ast_child(nodes, node.right, work) }
+    }
+
+    fn validate_const_block(ref declarations: Catalog, entry: ConstEntry, end_id: ulng): Diag.Error {
+        let nodes: Vec(Ast.Node) = entry.syntax.nodes
+        let end_node: Ast.Node = nodes.(end_id)
+        if end_node.kind != Kind.end_block() { ret Diag.none() }
+        let depth: ulng = 1
+        let start: ulng = Ast.absent()
+        let i: ulng = end_id
+        for i > 0 {
+            i -= 1
+            let kind: chr = nodes.(i).kind
+            if kind == Kind.end_block() {
+                depth += 1
+            } else if kind == Kind.enter_block() {
+                depth -= 1
+                if depth == 0 {
+                    start = i
+                    break
+                }
+            }
+        }
+        if start == Ast.absent() {
+            ret Diag.error(end_node.span.start, "expression is not a compile-time constant")
+        }
+        let span_len: ulng = end_id - start - 1
+        let tail: ulng = end_node.left
+        if tail == Ast.absent() {
+            if span_len > 0 {
+                ret Diag.error(nodes.(start + 1).span.start, "expression is not a compile-time constant")
+            }
+            ret Diag.none()
+        }
+        let seen: Vec(bln) = Vec(bln).with_capacity(span_len)
+        for 0..span_len { seen.add(false) }
+        let work: Vec(ulng) = Vec(ulng).new()
+        work.add(tail)
+        for work.len() > 0 {
+            let id: ulng = work.take()
+            if id <= start || id >= end_id { cont }
+            let index: ulng = id - start - 1
+            if seen.(index) { cont }
+            seen.(index) = true
+            push_block_children(nodes, id, work)
+        }
+        let error: Diag.Error = Diag.none()
+        for k: ulng in 0..span_len {
+            if !seen.(k) {
+                let id: ulng = start + 1 + k
+                let kind: chr = nodes.(id).kind
+                if kind != Kind.unevaluated() && kind != Kind.logical_rhs() && kind != Kind.enter_block() {
+                    error = Diag.error(nodes.(id).span.start, "expression is not a compile-time constant")
+                    break
+                }
+            }
+        }
+        seen.free()
+        work.free()
+        error
+    }
+
+    // ---- iterative evaluator ----
+
+    fn marker_at(typed: Vec(Node), last: ulng, steps: ulng): ulng {
+        let marker: ulng = last
+        let n: ulng = steps
+        for n > 0 {
+            marker = typed.(marker).right
+            n -= 1
+        }
+        marker
+    }
+
+    fn marker_count(typed: Vec(Node), last: ulng): ulng {
+        let count: ulng = 0
+        let marker: ulng = last
+        for marker != Ast.absent() {
+            count += 1
+            marker = typed.(marker).right
+        }
+        count
+    }
+
+    fn extract_const_field(ref task: ConstTask, ref declarations: Catalog, entry: ConstEntry,
+        typed: Vec(Node), node: Node, node_id: ulng, base: ConstVal): ConstVal {
+        let record_ty: chr = base.ty
+        let ast: Ast.Node = entry.syntax.nodes.(node_id)
+        let offset: ulng = ast.span.start
+        if !Types.is_record(record_ty) {
+            fail_task(task, offset, "expression is not a compile-time constant")
+            ret ConstVal['\0', 0, Ast.absent()]
+        }
+        let record: Types.Record = declarations.types.record(record_ty)
+        let index: ulng = Ast.absent()
+        if ast.kind == Kind.field() {
+            if ast.op == 'n' || ast.op == 'd' {
+                let name: Str = spelling(declarations.resolver.source, Diag.Span[ast.right, ast.span.end])
+                for i: ulng in 0..record.fields.len() {
+                    if record.fields.(i).name == name {
+                        index = i
+                        break
+                    }
+                }
+            } else {
+                index = ast.right
+            }
+        }
+        if index == Ast.absent() || index >= record.fields.len() {
+            fail_task(task, offset, "expression is not a compile-time constant")
+            ret ConstVal['\0', 0, Ast.absent()]
+        }
+        let field: Types.Field = record.fields.(index)
+        let field_ty: chr = field.ty
+        if Types.is_ref(field_ty) {
+            if base.data != Ast.absent() && base.data < declarations.const_data.len() {
+                let data: ConstData = declarations.const_data.(base.data)
+                for i: ulng in 0..data.relocs.len() {
+                    if data.relocs.(i).offset == field.offset {
+                        fail_task(task, offset, "cannot extract non-null reference field from constant")
+                        ret ConstVal['\0', 0, Ast.absent()]
+                    }
+                }
+            }
+            ret const_value(field_ty, 0)
+        }
+        if base.data == Ast.absent() || base.data >= declarations.const_data.len() {
+            if declarations.types.size(field_ty) == 0 { ret const_record(field_ty, Ast.absent()) }
+            fail_task(task, offset, "expression is not a compile-time constant")
+            ret ConstVal['\0', 0, Ast.absent()]
+        }
+        let data: ConstData = declarations.const_data.(base.data)
+        if Types.is_record(field_ty) {
+            let fsize: ulng = declarations.types.size(field_ty)
+            if fsize == 0 { ret const_record(field_ty, Ast.absent()) }
+            let bytes: Vec(byt) = zero_bytes(fsize)
+            for i: ulng in 0..fsize {
+                bytes.(i) = data.bytes.(field.offset + i)
+            }
+            let relocs: Vec(ConstReloc) = Vec(ConstReloc).new()
+            for i: ulng in 0..data.relocs.len() {
+                let r: ConstReloc = data.relocs.(i)
+                if r.offset >= field.offset && r.offset < field.offset + fsize {
+                    relocs.add(ConstReloc[r.offset - field.offset, r.string_id])
+                }
+            }
+            let id: ulng = append_const_data(declarations, field_ty, bytes, relocs)
+            ret const_record(field_ty, id)
+        }
+        let fsize: ulng = declarations.types.size(field_ty)
+        if fsize == 0 { ret const_value(field_ty, 0) }
+        let bits: ulng = read_le(data.bytes, field.offset, fsize)
+        ret const_value(field_ty, normalize_int(field_ty, bits))
+    }
+
+    fn assemble_const_record(ref task: ConstTask, ref declarations: Catalog, entry: ConstEntry,
+        typed: Vec(Node), node: Node, node_id: ulng, count: ulng, offset: ulng): ConstVal {
+        let size: ulng = declarations.types.size(node.ty)
+        let bytes: Vec(byt) = zero_bytes(size)
+        let relocs: Vec(ConstReloc) = Vec(ConstReloc).new()
+        let last: ulng = node.right
+        let i: ulng = count
+        for i > 0 {
+            i -= 1
+            let value: ConstVal = task.values.take()
+            let marker_id: ulng = marker_at(typed, last, count - 1 - i)
+            let marker: Node = typed.(marker_id)
+            let field_ty: chr = marker.ty
+            let field_offset: ulng = marker.value
+            if Types.is_ref(field_ty) {
+                if value.bits != 0 || value.data != Ast.absent() {
+                    fail_task(task, offset, "expression is not a compile-time constant")
+                    bytes.free()
+                    relocs.free()
+                    ret ConstVal['\0', 0, Ast.absent()]
+                }
+                write_le(bytes, field_offset, 8, 0)
+            } else if Types.is_record(field_ty) {
+                let fsize: ulng = declarations.types.size(field_ty)
+                if fsize > 0 {
+                    if value.data == Ast.absent() || value.data >= declarations.const_data.len() {
+                        fail_task(task, offset, "expression is not a compile-time constant")
+                        bytes.free()
+                        relocs.free()
+                        ret ConstVal['\0', 0, Ast.absent()]
+                    }
+                    let source: ConstData = declarations.const_data.(value.data)
+                    for j: ulng in 0..fsize {
+                        bytes.(field_offset + j) = source.bytes.(j)
+                    }
+                    for j: ulng in 0..source.relocs.len() {
+                        let r: ConstReloc = source.relocs.(j)
+                        relocs.add(ConstReloc[field_offset + r.offset, r.string_id])
+                    }
+                }
+            } else {
+                let fsize: ulng = declarations.types.size(field_ty)
+                if fsize > 0 { write_le(bytes, field_offset, fsize, value.bits) }
+            }
+        }
+        if size == 0 {
+            bytes.free()
+            relocs.free()
+            ret const_record(node.ty, Ast.absent())
+        }
+        let id: ulng = append_const_data(declarations, node.ty, bytes, relocs)
+        const_record(node.ty, id)
+    }
+
+    fn run_const_task(ref task: ConstTask, ref declarations: Catalog): chr {
+        let entry_id: ulng = task.id
+        let entry: ConstEntry = declarations.consts.(entry_id)
+        let typed: Vec(Node) = entry.typed
+        let nodes: Vec(Ast.Node) = entry.syntax.nodes
+        for task.error.message.is_empty() && task.frames.len() > 0 {
+            let frame: EvalFrame = task.frames.last()
+            let node_id: ulng = frame.node
+            let ast: Ast.Node = nodes.(node_id)
+            if frame.stage == 0 && ast.kind == Kind.end_block() {
+                let block_error: Diag.Error = validate_const_block(declarations, entry, node_id)
+                if !block_error.message.is_empty() {
+                    task.error = block_error
+                    ret 'e'
+                }
+            }
+            let node: Node = typed.(node_id)
+            let kind: chr = node.kind
+            if kind == 'i' {
+                let bits: ulng = normalize_const_bits(node.ty, node.value)
+                task.values.add(ConstVal[node.ty, bits, Ast.absent()])
+                task.frames.take()
+                cont
+            }
+            if kind == '\0' {
+                if node.ty != 'u' {
+                    fail_task(task, ast.span.start, "expression is not a compile-time constant")
+                    ret 'e'
+                }
+                task.values.add(const_value('u', 0))
+                task.frames.take()
+                cont
+            }
+            if kind == 'j' {
+                if !is_std_str(declarations, node.ty) {
+                    fail_task(task, ast.span.start, "string literal in constant requires `std.Str`")
+                    ret 'e'
+                }
+                let length: ulng = node.left
+                let sid: ulng = node.right
+                let size: ulng = declarations.types.size(node.ty)
+                let bytes: Vec(byt) = zero_bytes(size)
+                let relocs: Vec(ConstReloc) = Vec(ConstReloc).new()
+                if length > 0 {
+                    relocs.add(ConstReloc[0, sid])
+                    write_le(bytes, 8, 8, length)
+                }
+                let id: ulng = append_const_data(declarations, node.ty, bytes, relocs)
+                task.values.add(const_record(node.ty, id))
+                task.frames.take()
+                cont
+            }
+            if kind == 'c' {
+                let dep_id: ulng = node.value
+                if dep_id >= declarations.consts.len() {
+                    fail_task(task, ast.span.start, "expression is not a compile-time constant")
+                    ret 'e'
+                }
+                let dep: ConstEntry = declarations.consts.(dep_id)
+                if dep.state == '0' {
+                    task.dep = dep_id
+                    ret 'w'
+                }
+                if dep.state == '1' {
+                    let name: Str = spelling(declarations.resolver.source, dep.syntax.name)
+                    task.error = Diag.named(dep.syntax.name.start, "cyclic constant definition involving", name, "")
+                    ret 'e'
+                }
+                if !dep.error.message.is_empty() {
+                    task.error = dep.error
+                    ret 'e'
+                }
+                task.values.add(ConstVal[dep.ty, dep.bits, dep.data])
+                task.frames.take()
+                cont
+            }
+            if kind == 'a' {
+                if frame.stage == 0 {
+                    task.frames.last().stage = 1
+                    task.frames.add(EvalFrame[node.left, 0, 0, 0, 0])
+                    cont
+                }
+                task.frames.take()
+                cont
+            }
+            if kind == 'u' {
+                if frame.stage == 0 {
+                    task.frames.last().stage = 1
+                    task.frames.add(EvalFrame[node.left, 0, 0, 0, 0])
+                    cont
+                }
+                let value: ConstVal = task.values.take()
+                let op: chr = node.op
+                if op == '+' {
+                    task.values.add(value)
+                    task.frames.take()
+                    cont
+                }
+                if op == '!' {
+                    task.values.add(const_value('b', if value.bits == 0 { 1 } else { 0 }))
+                    task.frames.take()
+                    cont
+                }
+                if op == '~' {
+                    if !Types.is_int(value.ty) {
+                        fail_task_typed(task, ast.span.start, "expected integer type, found", value.ty, "")
+                        ret 'e'
+                    }
+                    task.values.add(const_value(value.ty, normalize_int(value.ty, value.bits ^ @max(ulng))))
+                    task.frames.take()
+                    cont
+                }
+                if op == '-' {
+                    if !Types.is_numeric(value.ty) {
+                        fail_task_typed(task, ast.span.start, "expected numeric type, found", value.ty, "")
+                        ret 'e'
+                    }
+                    if Types.is_unsigned(value.ty) {
+                        task.error = unsigned_negation(ast.span.start, value.ty)
+                        ret 'e'
+                    }
+                    if Types.is_float(value.ty) {
+                        let sign: ulng = if value.ty == 'f' { 2147483648 } else { 9223372036854775808 }
+                        task.values.add(const_value(value.ty, normalize_int(value.ty, value.bits ^ sign)))
+                        task.frames.take()
+                        cont
+                    }
+                    if signed_min(value.ty, value.bits) {
+                        fail_task(task, ast.span.start, "signed minimum negation overflows constant")
+                        ret 'e'
+                    }
+                    task.values.add(const_value(value.ty, normalize_int(value.ty, 0 - value.bits)))
+                    task.frames.take()
+                    cont
+                }
+                fail_task(task, ast.span.start, "expression is not a compile-time constant")
+                ret 'e'
+            }
+            if kind == 'b' || kind == 'Q' {
+                if frame.stage == 0 {
+                    task.frames.last().stage = 1
+                    task.frames.add(EvalFrame[node.left, 0, 0, 0, 0])
+                    cont
+                }
+                if frame.stage == 1 {
+                    task.frames.last().stage = 2
+                    task.frames.add(EvalFrame[node.right, 0, 0, 0, 0])
+                    cont
+                }
+                let right: ConstVal = task.values.take()
+                let left: ConstVal = task.values.take()
+                let result: ConstVal = if kind == 'Q' {
+                    if !is_std_str(declarations, left.ty) {
+                        fail_task(task, ast.span.start, "expression is not a compile-time constant")
+                        ConstVal['\0', 0, Ast.absent()]
+                    } else {
+                        const_value('b', if compare_str_op(declarations, node.op, left, right) { 1 } else { 0 })
+                    }
+                } else {
+                    eval_binary(task, declarations, typed, node, left, right, ast.span.start)
+                }
+                if !task.error.message.is_empty() { ret 'e' }
+                task.values.add(result)
+                task.frames.take()
+                cont
+            }
+            if kind == '&' {
+                if frame.stage == 0 {
+                    task.frames.last().stage = 1
+                    task.frames.add(EvalFrame[node.left, 0, 0, 0, 0])
+                    cont
+                }
+                if frame.stage == 1 {
+                    let left: ConstVal = task.values.take()
+                    let and_op: bln = node.op == Ops.logical_and()
+                    if (and_op && left.bits == 0) || (!and_op && left.bits != 0) {
+                        task.values.add(const_value('b', if and_op { 0 } else { 1 }))
+                        task.frames.take()
+                        cont
+                    }
+                    task.frames.last().stage = 2
+                    task.frames.add(EvalFrame[node.right, 0, 0, 0, 0])
+                    cont
+                }
+                let right: ConstVal = task.values.take()
+                task.values.add(const_value('b', if right.bits != 0 { 1 } else { 0 }))
+                task.frames.take()
+                cont
+            }
+            if kind == 'I' {
+                if frame.stage == 0 {
+                    let middle: ulng = ast.left
+                    let if_then_id: ulng = nodes.(middle).right
+                    let condition_id: ulng = nodes.(if_then_id).left
+                    task.frames.last().stage = 1
+                    task.frames.add(EvalFrame[condition_id, 0, 0, 0, 0])
+                    cont
+                }
+                if frame.stage == 1 {
+                    let condition: ConstVal = task.values.take()
+                    if condition.bits != 0 {
+                        task.frames.last().stage = 2
+                        task.frames.add(EvalFrame[node.left, 0, 0, 0, 0])
+                        cont
+                    }
+                    if node.right == Ast.absent() {
+                        task.values.add(const_value('u', 0))
+                        task.frames.take()
+                        cont
+                    }
+                    task.frames.last().stage = 2
+                    task.frames.add(EvalFrame[node.right, 0, 0, 0, 0])
+                    cont
+                }
+                let arm_value: ConstVal = task.values.take()
+                if node.op == 'v' {
+                    task.values.add(arm_value)
+                } else {
+                    task.values.add(const_value('u', 0))
+                }
+                task.frames.take()
+                cont
+            }
+            if kind == 'X' {
+                let last: ulng = node.right
+                if frame.stage == 0 {
+                    let count: ulng = marker_count(typed, last)
+                    task.frames.last().a = count
+                    task.frames.last().b = 0
+                    task.frames.last().stage = 1
+                    cont
+                }
+                if frame.stage == 1 {
+                    let count: ulng = task.frames.last().a
+                    let next_field: ulng = task.frames.last().b
+                    if next_field < count {
+                        let marker_id: ulng = marker_at(typed, last, count - 1 - next_field)
+                        let arg_id: ulng = typed.(marker_id).left
+                        task.frames.last().b = next_field + 1
+                        task.frames.last().stage = 2
+                        task.frames.add(EvalFrame[arg_id, 0, 0, 0, 0])
+                        cont
+                    }
+                    task.frames.last().stage = 3
+                    cont
+                }
+                if frame.stage == 2 {
+                    task.frames.last().stage = 1
+                    cont
+                }
+                let count: ulng = task.frames.last().a
+                let result: ConstVal = assemble_const_record(task, declarations, entry, typed, node, node_id,
+                    count, ast.span.start)
+                if !task.error.message.is_empty() { ret 'e' }
+                task.values.add(result)
+                task.frames.take()
+                cont
+            }
+            if kind == 'g' {
+                if frame.stage == 0 {
+                    task.frames.last().stage = 1
+                    task.frames.add(EvalFrame[node.left, 0, 0, 0, 0])
+                    cont
+                }
+                let base: ConstVal = task.values.take()
+                let result: ConstVal = extract_const_field(task, declarations, entry, typed, node, node_id, base)
+                if !task.error.message.is_empty() { ret 'e' }
+                task.values.add(result)
+                task.frames.take()
+                cont
+            }
+            if kind == 'v' {
+                if frame.stage == 0 {
+                    task.frames.last().stage = 1
+                    task.frames.add(EvalFrame[node.left, 0, 0, 0, 0])
+                    cont
+                }
+                let value: ConstVal = task.values.take()
+                let src: chr = typed.(node.left).ty
+                let dst: chr = node.ty
+                if src == dst {
+                    task.values.add(value)
+                    task.frames.take()
+                    cont
+                }
+                if src == 'c' && dst == 'I' {
+                    task.values.add(const_value('I', normalize_int('I', value.bits)))
+                    task.frames.take()
+                    cont
+                }
+                if src == 'I' && dst == 'c' {
+                    let raw: ulng = value.bits & 4294967295
+                    if raw > 1114111 || (raw >= 55296 && raw <= 57343) {
+                        fail_task(task, ast.span.start, "invalid Unicode scalar value in constant conversion")
+                        ret 'e'
+                    }
+                    task.values.add(const_value('c', raw))
+                    task.frames.take()
+                    cont
+                }
+                if Types.is_numeric(src) && Types.is_numeric(dst) {
+                    let result: ConstVal = convert_const_numeric(task, ast.span.start, src, dst, value)
+                    if !task.error.message.is_empty() { ret 'e' }
+                    task.values.add(result)
+                    task.frames.take()
+                    cont
+                }
+                task.error = Diag.conversion(ast.span.start, src, dst)
+                ret 'e'
+            }
+            if kind == 'm' {
+                if frame.stage == 0 {
+                    task.frames.last().stage = 1
+                    task.frames.add(EvalFrame[node.left, 0, 0, 0, 0])
+                    cont
+                }
+                let value: ConstVal = task.values.take()
+                if !(Types.is_int(value.ty) || value.ty == 'b' || value.ty == 'c') {
+                    fail_task(task, ast.span.start, "expression is not a compile-time constant")
+                    ret 'e'
+                }
+                task.values.add(const_value('L', hash_const_value(value)))
+                task.frames.take()
+                cont
+            }
+            fail_task(task, ast.span.start, "expression is not a compile-time constant")
+            ret 'e'
+        }
+        if !task.error.message.is_empty() { ret 'e' }
+        if task.frames.len() == 0 {
+            if task.values.len() != 1 {
+                fail_task(task, 0, "expression is not a compile-time constant")
+                ret 'e'
+            }
+            task.result = task.values.take()
+            ret 'd'
+        }
+        'e'
+    }
+
+    fn ensure_const(ref declarations: Catalog, root_id: ulng): Diag.Error {
+        let check_error: Diag.Error = ensure_const_checked(declarations, root_id)
+        if !check_error.message.is_empty() { ret check_error }
+        let entry: ConstEntry = declarations.consts.(root_id)
+        if entry.state == '2' { ret entry.error }
+        if entry.state == '1' {
+            let name: Str = spelling(declarations.resolver.source, entry.syntax.name)
+            ret Diag.named(entry.syntax.name.start, "cyclic constant definition involving", name, "")
+        }
+        declarations.consts.(root_id).state = '1'
+        let tasks: Vec(ConstTask) = Vec(ConstTask).new()
+        tasks.add(new_const_task(declarations, root_id))
+        for tasks.len() > 0 {
+            let task: ConstTask = tasks.take()
+            let status: chr = run_const_task(task, declarations)
+            if status == 'w' {
+                let dep_id: ulng = task.dep
+                let dep: ConstEntry = declarations.consts.(dep_id)
+                if dep.state == '1' {
+                    let name: Str = spelling(declarations.resolver.source, dep.syntax.name)
+                    task.error = Diag.named(dep.syntax.name.start, "cyclic constant definition involving", name, "")
+                    declarations.consts.(task.id).state = '2'
+                    declarations.consts.(task.id).error = task.error
+                    free_task(task)
+                    cont
+                }
+                if dep.state == '2' {
+                    tasks.add(task)
+                    cont
+                }
+                let dep_error: Diag.Error = ensure_const_checked(declarations, dep_id)
+                if !dep_error.message.is_empty() {
+                    declarations.consts.(task.id).state = '2'
+                    declarations.consts.(task.id).error = dep_error
+                    free_task(task)
+                    cont
+                }
+                declarations.consts.(dep_id).state = '1'
+                tasks.add(task)
+                let child: ConstTask = new_const_task(declarations, dep_id)
+                tasks.add(child)
+                cont
+            }
+            if status == 'e' {
+                declarations.consts.(task.id).state = '2'
+                declarations.consts.(task.id).error = task.error
+                free_task(task)
+                cont
+            }
+            finalize_const_result(declarations, task)
+            free_task(task)
+        }
+        tasks.free()
+        ret declarations.consts.(root_id).error
+    }
+
+    fn ensure_all_consts(ref declarations: Catalog): Diag.Error {
+        let i: ulng = 0
+        for i < declarations.consts.len() {
+            let error: Diag.Error = ensure_const(declarations, i)
+            if !error.message.is_empty() { ret error }
+            i += 1
+        }
+        Diag.none()
+    }
+}

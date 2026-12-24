@@ -8,7 +8,8 @@ mod Sema {
     // Mirrors AST indices with resolved locals and constant bit patterns.
     // A zero kind has no value to lower; pending numeric types never leave sema.
     pub type Node [kind: chr, ty: chr, op: chr, left: ulng, right: ulng, value: ulng]
-    pub type TypedFunction [nodes: Vec(Node), body: ulng, locals: Vec(chr), param_count: ulng, return_ty: chr, extern_name: Str]
+    pub type TypedFunction [nodes: Vec(Node), body: ulng, locals: Vec(chr), param_count: ulng, return_ty: chr, extern_name: Str,
+        name: Str, decl_offset: ulng, offsets: Vec(ulng)]
     type FunctionResult [function: TypedFunction, error: Diag.Error]
 
     type Checker [
@@ -37,6 +38,8 @@ mod Sema {
         let context: Context = entry.context
         let signature: Signature = entry.signature
         let count: ulng = syntax.nodes.len()
+        let offsets: Vec(ulng) = Vec(ulng).with_capacity(count)
+        for i: ulng in 0..count { offsets.add(syntax.nodes.(i).span.start) }
         let state: Checker = Checker[
             declarations.resolver.source, syntax, declarations, signature, annotations, context,
             Vec(CallFrame).new(), Vec(RecordFrame).new(), find_negations(syntax.nodes),
@@ -79,7 +82,71 @@ mod Sema {
         state.scope.free()
         state.calls.free()
         state.records.free()
-        FunctionResult[TypedFunction[state.typed, syntax.body, state.locals, syntax.params.len(), signature.return_ty, ""], state.error]
+        FunctionResult[TypedFunction[state.typed, syntax.body, state.locals, syntax.params.len(), signature.return_ty, "",
+            spelling(declarations.resolver.source, syntax.name), syntax.name.start, offsets], state.error]
+    }
+
+    fn check_const_initializer(ref declarations: Catalog, id: ulng): Diag.Error {
+        let entry: ConstEntry = declarations.consts.(id)
+        let params: Vec(Ast.Param) = Vec(Ast.Param).new()
+        let type_params: Vec(Diag.Span) = Vec(Diag.Span).new()
+        let groups: Vec(Ast.ParamGroup) = Vec(Ast.ParamGroup).new()
+        let syntax: Ast.Function = Ast.Function[entry.syntax.name, entry.syntax.ty, params, type_params,
+            groups, entry.syntax.nodes, entry.syntax.expr, entry.syntax.scope, entry.syntax.is_private, false]
+        let param_types: Vec(chr) = Vec(chr).new()
+        let signature: Signature = Signature[param_types, entry.ty]
+        let count: ulng = syntax.nodes.len()
+        let state: Checker = Checker[
+            declarations.resolver.source, syntax, declarations, signature, declarations.program.annotations,
+            entry.context, Vec(CallFrame).new(), Vec(RecordFrame).new(), find_negations(syntax.nodes),
+            reference_uses(syntax, entry.ty), Vec(Node).with_capacity(count), Vec(ulng).new(),
+            Vec(QueryFrame).new(), Vec(chr).new(), Vec(ulng).new(), Vec(LoopFrame).new(), Scope.new(), Diag.none()
+        ]
+        state.scope.enter(true)
+        for i: ulng in 0..count {
+            if !state.error.message.is_empty() { break }
+            let typed: Node = in_reference_context(state, syntax.nodes.(i), check_node(state, i), state.uses.(i))
+            if !state.error.message.is_empty() { break }
+            state.typed.add(typed)
+        }
+        if state.error.message.is_empty() {
+            require_type(state, syntax.body, entry.ty)
+        }
+        let i: ulng = state.typed.len()
+        for i > 0 && state.error.message.is_empty() {
+            i -= 1
+            resolve_numeric(state, i, '\0')
+            if state.typed.(i).ty == '0' && syntax.nodes.(i).kind == Kind.null_value() {
+                state.error = Diag.error(syntax.nodes.(i).span.start, "cannot infer type of `null`")
+            }
+            if state.error.message.is_empty() && state.typed.(i).ty == 'j' && syntax.nodes.(i).kind == Kind.string() {
+                state.error = Diag.error(syntax.nodes.(i).span.start, "cannot infer type for string literal")
+            }
+            if state.error.message.is_empty() && state.typed.(i).ty == 'k' {
+                state.error = Diag.error(syntax.nodes.(i).span.start, "cannot infer type for list literal")
+            }
+        }
+        let error: Diag.Error = state.error
+        state.negations.free()
+        state.uses.free()
+        state.work.free()
+        state.unevaluated.free()
+        state.loop_headers.free()
+        state.loops.free()
+        state.scope.free()
+        state.calls.free()
+        state.records.free()
+        state.locals.free()
+        params.free()
+        type_params.free()
+        groups.free()
+        param_types.free()
+        if error.message.is_empty() {
+            declarations.consts.(id).typed = state.typed
+        } else {
+            state.typed.free()
+        }
+        error
     }
 
     fn check_node(ref state: Checker, id: ulng): Node {
@@ -365,6 +432,25 @@ mod Sema {
     }
 
     fn no_value(ty: chr): Node { Node['\0', ty, '\0', 0, 0, 0] }
+
+    fn check_const_reference(ref state: Checker, item: Item, node: Ast.Node, name: Str, mode: chr): Node {
+        if mode == 'w' || mode == 'm' || mode == 's' {
+            state.error = Diag.named(node.span.start, "cannot assign to constant", name, "")
+            ret no_value('u')
+        }
+        if mode == 'a' || Types.is_ref(mode) {
+            state.error = Diag.named(node.span.start, "cannot take reference to constant", name, "")
+            ret no_value('u')
+        }
+        let error: Diag.Error = ensure_const_type(state.declarations, item.id)
+        if !error.message.is_empty() {
+            state.error = error
+            ret no_value('u')
+        }
+        let ty: chr = state.declarations.consts.(item.id).ty
+        let op: chr = if mode == 'f' { 'f' } else { '\0' }
+        Node['c', ty, op, 0, 0, item.id]
+    }
 
     fn spelling(source: Arr(byt), span: Diag.Span): Str {
         Str.from(source.data.adr + span.start, span.end - span.start)

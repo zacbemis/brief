@@ -29,9 +29,20 @@ mod Sema {
         if local.id != Scope.missing() {
             ret no_value(if Types.is_ref(local.ty) { Types.pointee(local.ty) } else { local.ty })
         }
+        let item: Item = lookup_name(state.declarations.resolver, state.context, name)
+        if item.kind == 'c' {
+            if item.is_private && !inside(state.declarations.resolver, state.context.module, item.owner) {
+                state.error = Diag.named(node.span.start, "private item", name, " is not accessible here")
+                ret no_value('u')
+            }
+            let error: Diag.Error = ensure_const_type(state.declarations, item.id)
+            if !error.message.is_empty() { state.error = error
+                ret no_value('u')
+            }
+            ret no_value(state.declarations.consts.(item.id).ty)
+        }
         let ty: TypeRef = resolve_type(state.declarations, state.context, Ast.TypeName[node.span, false, false])
         if !ty.error.message.is_empty() {
-            let item: Item = lookup_name(state.declarations.resolver, state.context, name)
             state.error = if item.kind == '\0' { Diag.named(node.span.start, "undefined variable or type", name, "") } else { ty.error }
         }
         no_value(ty.ty)
@@ -48,6 +59,14 @@ mod Sema {
                 let span: Diag.Span = state.syntax.nodes.(operand).span
                 let path: Lookup = resolve_path_prefix(state.declarations, state.context, span, true)
                 if !path.error.message.is_empty() { state.error = path.error }
+                else if path.item.kind == 'c' {
+                    let error: Diag.Error = ensure_const_type(state.declarations, path.item.id)
+                    if !error.message.is_empty() { state.error = error }
+                    else {
+                        frame.path = operand
+                        frame.ty = state.declarations.consts.(path.item.id).ty
+                    }
+                }
                 else if path.item.kind != 'f' {
                     frame.path = operand
                     frame.ty = check_type_name(state, Ast.TypeName[span, false, false])

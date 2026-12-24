@@ -39,6 +39,20 @@ mod Ir {
         reachable
     }
 
+    pub fn used_consts(program: Ir.Program, reachable: Vec(bln)): Vec(bln) {
+        let used: Vec(bln) = Vec(bln).with_capacity(program.const_data.len())
+        for 0..program.const_data.len() { used.add(false) }
+        for i: ulng in 0..program.functions.len() {
+            if !reachable.(i) { cont }
+            let function: Ir.Function = program.functions.(i)
+            for j: ulng in 0..function.instructions.len() {
+                let inst: Ir.Inst = function.instructions.(j)
+                if inst.op == 'K' && inst.target < used.len() { used.(inst.target) = true }
+            }
+        }
+        used
+    }
+
     fn mark_string_value(value: Ir.Value, used: Vec(bln)) {
         if value.string != @max(ulng) {
             used.(value.string) = true
@@ -48,6 +62,16 @@ mod Ir {
     pub fn used_strings(program: Ir.Program, reachable: Vec(bln)): Vec(bln) {
         let used: Vec(bln) = Vec(bln).with_capacity(program.strings.len())
         for 0..program.strings.len() { used.add(false) }
+        let used_consts: Vec(bln) = Ir.used_consts(program, reachable)
+        for i: ulng in 0..program.const_data.len() {
+            if !used_consts.(i) { cont }
+            let data: Sema.ConstData = program.const_data.(i)
+            for j: ulng in 0..data.relocs.len() {
+                let sid: ulng = data.relocs.(j).string_id
+                if sid < used.len() { used.(sid) = true }
+            }
+        }
+        used_consts.free()
         for i: ulng in 0..program.functions.len() {
             if !reachable.(i) { cont }
             let function: Ir.Function = program.functions.(i)

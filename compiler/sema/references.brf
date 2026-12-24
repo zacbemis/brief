@@ -70,8 +70,15 @@ mod Sema {
         let reference: bln = Types.is_ref(local.ty)
         let inner: chr = if reference { Types.pointee(local.ty) } else { local.ty }
         if local.id == Scope.missing() {
+            let item: Item = lookup_name(state.declarations.resolver, state.context, name)
+            if item.kind == 'c' {
+                if item.is_private && !inside(state.declarations.resolver, state.context.module, item.owner) {
+                    state.error = Diag.named(node.span.start, "private item", name, " is not accessible here")
+                    ret no_value('u')
+                }
+                ret check_const_reference(state, item, node, name, mode)
+            }
             if mode == 'f' || mode == 'a' {
-                let item: Item = lookup_name(state.declarations.resolver, state.context, name)
                 if item.kind == 'm' || item.kind == 'g' || (mode == 'f' && item.kind == '\0') {
                     ret namespace_value()
                 }

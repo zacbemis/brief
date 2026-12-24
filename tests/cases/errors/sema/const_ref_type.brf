@@ -1,0 +1,4 @@
+// expect-error: constants cannot have reference type
+
+const A: ref int = null
+fn main(): int { 0 }

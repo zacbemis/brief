@@ -1,0 +1,4 @@
+// expect-error: expected `bln`, found `int`
+
+const X: bln = false && 3
+fn main(): int { if X { 1 } else { 0 } }
