@@ -29,12 +29,14 @@ brief examples/base.brf --emit-llvm
 ```
 
 ```text
-usage: brief [build] <input.brf>... [-o <output>] [--emit-llvm] [--no-std] [--small] [--release] [--static] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]
+usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [--emit-llvm] [--no-std] [--small] [--release] [--static] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]
 ```
 
 Clang (`$CLANG` or `clang`) defaults to `-O0`. Use `--release` for `-O2` or `--small` for `-Oz`; both strip the executable (`-s`), use section GC and compact ELF layout (`--gc-sections`, `-z noseparate-code`, `--build-id=none`), and omit unwind/ident/PLT metadata. When `BRIEF_LD` is unset, optimized modes use `ld.lld` if found; when `BRIEF_LD` is set to an executable file, it is passed via `--ld-path` (otherwise Clang's default linker is used). `--small` also passes `--icf=safe` when using `ld.lld`. `--emit-llvm` writes to stdout or `-o` without linking. It supports `--small` to add `minsize optsize` function attributes. `--release` conflicts with both `--small` and `--emit-llvm`.
 
-`--static` passes `-static` for a statically linked executable. `--target <triple>` and `--cpu <name>` pass the Clang target triple and `-march`/`-mcpu` selection. Repeatable `-l <lib>`/`-l<lib>` and `-L <dir>`/`-L<dir>` options pass through to the C linker. `--emit-llvm` conflicts with all of these linker and target options.
+Positional inputs ending in `.o` or `.a` are passed to Clang as object files or archives in command-line order before `-L` and `-l` flags; at least one `.brf` source input is still required, and object inputs conflict with `--emit-llvm`.
+
+`--static` passes `-static` for a statically linked executable. `--target <triple>` and `--cpu <name>` pass the Clang target triple and `-march`/`-mcpu` selection; without `--target`, `--cpu` uses the host architecture. Repeatable `-l <lib>`/`-l<lib>` and `-L <dir>`/`-L<dir>` options pass through to the C linker. `--emit-llvm` conflicts with all of these linker, object, and target options.
 
 ## Example
 
@@ -271,10 +273,12 @@ infinity, or a result outside the destination type's range.
 
 Declare a record with `type Pair [first: int, second: int]` and construct it
 with `Pair[20, 22]`. Access named fields with `pair.first` and unnamed fields
-by position with `.0`, `.1`, and so on. Records passed or assigned by value are
-copied; `ref` fields still refer to their original targets. Records can nest
-by value and recurse through `ref` fields. A bare `[]` is unit; `Empty[]` is the
-constructor for a separately declared `type Empty []`.
+by position with `.0`, `.1`, and so on. Field projection, including taking
+`.adr` of a field, requires a valid non-null reference or object. Records
+passed or assigned by value are copied; `ref` fields still refer to their
+original targets. Records can nest by value and recurse through `ref` fields.
+A bare `[]` is unit; `Empty[]` is the constructor for a separately declared
+`type Empty []`.
 
 Use `ref name: Type = value` to refer to an existing value, a `ref` result,
 an explicit address, or `null`. Functions can take `ref` parameters and return

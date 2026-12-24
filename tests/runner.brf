@@ -513,6 +513,145 @@ mod CliTests {
         ok
     }
 
+    fn clang_name(ref pool: Arena): Str {
+        ref configured: byt = C.getenv(cstr(pool, "CLANG"))
+        if configured.adr == null || configured == 0 { ret "clang" }
+        Str[configured, C.strlen(configured)]
+    }
+
+    fn object_inputs(ref pool: Arena, ref s: Suite) {
+        let name: Str = "cli/object-inputs"
+        if !contains(name, s.filter) { ret }
+        let c_path: Str = join(pool, [s.dir, "/helper.c"])
+        let obj_path: Str = join(pool, [s.dir, "/helper.o"])
+        let archive_path: Str = join(pool, [s.dir, "/libhelper.a"])
+        let brief_path: Str = join(pool, [s.dir, "/uses_helper.brf"])
+        let dash_path: Str = join(pool, [s.dir, "/-dash.o"])
+        let at_path: Str = join(pool, [s.dir, "/@at.o"])
+        let h_path: Str = join(pool, [s.dir, "/h.o"])
+        if !write_file(c_path, "int brief_test_obj_add(int a, int b) { return a + b; }\n")
+            || !write_file(brief_path, "extern fn brief_test_obj_add(a: int, b: int): int\nfn main(): int { brief_test_obj_add(20, 22) }\n") {
+            record(s, failure(pool, name, "object test inputs", failed("cannot write files")))
+            ret
+        }
+        let clang: Str = clang_name(pool)
+        let compile_c: Result = Child.execute(pool, s, [clang, "-c", "-O0", c_path, "-o", obj_path], "", false)
+        if compile_c.code != 0 {
+            record(s, failure(pool, name, "C helper object", compile_c))
+            ret
+        }
+        C.unlink(s.exe.data)
+        let linked: Result = Child.execute(pool, s, [s.compiler, brief_path, obj_path, "-o", s.exe], "", false)
+        if linked.code != 0 {
+            record(s, failure(pool, name, "build with .o input", linked))
+            ret
+        }
+        let run: Result = Child.execute(pool, s, [s.exe], "", false)
+        record(s, run.code == 42 || failure(pool, name, "object-linked binary exiting 42", run))
+        check(pool, s, "cli/object-inputs/conflict-llvm-object",
+            [s.compiler, brief_path, obj_path, "--emit-llvm"], 1,
+            "conflicting options `--emit-llvm` and `.o`/`.a` inputs")
+        check(pool, s, "cli/object-inputs/no-source", [s.compiler, obj_path], 1, "usage: brief")
+        if Process.run([clang, "-c", "-O0", c_path, "-o", dash_path]) != 0
+            || Process.run([clang, "-c", "-O0", c_path, "-o", at_path]) != 0
+            || Process.run([clang, "-c", "-O0", c_path, "-o", h_path]) != 0 {
+            record(s, failure(pool, name, "prefixed object inputs", failed("cannot compile helper objects")))
+            ret
+        }
+        ref resolved: byt = realpath(cstr(pool, s.compiler), null)
+        if resolved.adr == null {
+            record(s, failure(pool, name, "compiler path", failed("cannot resolve compiler path")))
+            ret
+        }
+        let compiler_abs: Str = join(pool, [Str[resolved, C.strlen(resolved)]])
+        memory.free(resolved)
+        C.unlink(s.exe.data)
+        let dash_build: Result = Child.run_in(pool, s,
+            [compiler_abs, brief_path, "-o", s.exe, "--", "-dash.o"], "", false, s.dir)
+        if dash_build.code != 0 {
+            record(s, failure(pool, "cli/object-inputs/dash-object",
+                "build with -- -dash.o", dash_build))
+        } else {
+            let dash_run: Result = Child.execute(pool, s, [s.exe], "", false)
+            record(s, dash_run.code == 42 || failure(pool, "cli/object-inputs/dash-object",
+                "dash-o binary exiting 42", dash_run))
+        }
+        C.unlink(s.exe.data)
+        let at_build: Result = Child.run_in(pool, s,
+            [compiler_abs, brief_path, "-o", s.exe, "@at.o"], "", false, s.dir)
+        if at_build.code != 0 {
+            record(s, failure(pool, "cli/object-inputs/at-object",
+                "build with @at.o", at_build))
+        } else {
+            let at_run: Result = Child.execute(pool, s, [s.exe], "", false)
+            record(s, at_run.code == 42 || failure(pool, "cli/object-inputs/at-object",
+                "at-o binary exiting 42", at_run))
+        }
+        let h_name: Str = "cli/object-inputs/output-match"
+        let h_build: Result = Child.execute(pool, s,
+            [s.compiler, brief_path, h_path, "-o", h_path], "", false)
+        let h_text: Str = ""
+        let h_exists: bln = read_file(pool, h_path, h_text)
+        if h_build.code != 1 || !contains(h_build.err, "output path cannot match input object")
+            || !h_exists {
+            record(s, failure(pool, h_name,
+                "exit 1 with output path error and h.o preserved", h_build))
+        } else {
+            record(s, true)
+        }
+        let h_dot_build: Result = Child.run_in(pool, s,
+            [compiler_abs, "uses_helper.brf", "h.o", "-o", "./h.o"], "", false, s.dir)
+        let h_dot_text: Str = ""
+        let h_dot_exists: bln = read_file(pool, h_path, h_dot_text)
+        if h_dot_build.code != 1 || !contains(h_dot_build.err, "output path cannot match input object")
+            || !h_dot_exists {
+            record(s, failure(pool, h_name,
+                "exit 1 with ./ output path error and h.o preserved", h_dot_build))
+        } else {
+            record(s, true)
+        }
+        let h_double_build: Result = Child.run_in(pool, s,
+            [compiler_abs, "uses_helper.brf", "h.o", "-o", ".//h.o"], "", false, s.dir)
+        let h_double_text: Str = ""
+        let h_double_exists: bln = read_file(pool, h_path, h_double_text)
+        if h_double_build.code != 1 || !contains(h_double_build.err, "output path cannot match input object")
+            || !h_double_exists {
+            record(s, failure(pool, h_name,
+                "exit 1 with .// output path error and h.o preserved", h_double_build))
+        } else {
+            record(s, true)
+        }
+        let h_abs_build: Result = Child.run_in(pool, s,
+            [compiler_abs, "uses_helper.brf", "h.o", "-o", h_path], "", false, s.dir)
+        let h_abs_text: Str = ""
+        let h_abs_exists: bln = read_file(pool, h_path, h_abs_text)
+        if h_abs_build.code != 1 || !contains(h_abs_build.err, "output path cannot match input object")
+            || !h_abs_exists {
+            record(s, failure(pool, h_name,
+                "exit 1 with absolute output path error and h.o preserved", h_abs_build))
+        } else {
+            record(s, true)
+        }
+        if Process.run(["/bin/sh", "-c", "command -v ar >/dev/null 2>&1"]) == 0 {
+            if Process.run(["ar", "rcs", archive_path, obj_path]) != 0 {
+                record(s, failure(pool, name, "ar archive", failed("ar failed")))
+                ret
+            }
+            C.unlink(s.exe.data)
+            let linked_archive: Result = Child.execute(pool, s,
+                [s.compiler, brief_path, archive_path, "-o", s.exe], "", false)
+            if linked_archive.code != 0 {
+                record(s, failure(pool, name, "build with .a input", linked_archive))
+                ret
+            }
+            let run_archive: Result = Child.execute(pool, s, [s.exe], "", false)
+            record(s, run_archive.code == 42 || failure(pool, name, "archive-linked binary exiting 42", run_archive))
+            check(pool, s, "cli/object-inputs/conflict-llvm-archive",
+                [s.compiler, brief_path, archive_path, "--emit-llvm"], 1,
+                "conflicting options `--emit-llvm` and `.o`/`.a` inputs")
+        }
+    }
+
     fn static_case(ref pool: Arena, ref s: Suite, name: Str, mode: Str) {
         if !contains(name, s.filter) { ret }
         let args: Vec(Str) = [s.compiler, "examples/add.brf", "--static"]
@@ -775,6 +914,7 @@ mod CliTests {
             record(s, (r.code == 0 && r.out.is_empty() && read_file(pool, s.exe, ir) && contains(ir, "define i32 @main"))
                 || failure(pool, "cli/llvm-file", "main in file and empty stdout", r))
         }
+        object_inputs(pool, s)
         if contains("cli/build", s.filter) {
             record(s, build(pool, s, "cli/build", [c, "build", src, "-o", s.exe], false))
         }

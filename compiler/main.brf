@@ -1,14 +1,17 @@
 use std.Arr
 use std.IO
 use std.Str
+use std.Sys.CString
 use std.Sys.LibC as C
 use std.Vec
 use std.memory
 
 mod Cli {
+    extern fn realpath(ref path: byt, ref resolved: byt): ref byt
+
     type Options [
-        inputs: Vec(ulng), output: Str, emit_llvm: bln, no_std: bln, small: bln, release: bln,
-        static_link: bln, target: Str, cpu: Str, libs: Vec(Str), lib_dirs: Vec(Str)
+        inputs: Vec(ulng), objects: Vec(Str), output: Str, emit_llvm: bln, no_std: bln, small: bln,
+        release: bln, static_link: bln, target: Str, cpu: Str, libs: Vec(Str), lib_dirs: Vec(Str)
     ]
     // `error` is '\0' when parsing succeeds: 'o' unknown option with
     // `argument`, 'm' missing `-o` path, 'v' missing option value with the
@@ -33,9 +36,43 @@ mod Cli {
             || has_arch(target, "sparc64") || has_arch(target, "wasm64")
     }
 
+    fn strip_dot_prefix(path: Str): Str {
+        let result: Str = path
+        for result.starts_with("./") {
+            result = result.slice(2, result.len())
+            for result.starts_with("/") { result = result.slice(1, result.len()) }
+        }
+        result
+    }
+
+    fn paths_match(a: Str, b: Str): bln {
+        ref ca: byt = CString.alloc(a)
+        let ca_ok: bln = ca.adr != null
+        ref cb: byt = CString.alloc(b)
+        let cb_ok: bln = cb.adr != null
+        let same: bln = false
+        let both: bln = false
+        if ca_ok && cb_ok {
+            ref ra: byt = realpath(ca, null)
+            ref rb: byt = realpath(cb, null)
+            if ra.adr != null && rb.adr != null {
+                same = Str.from(ra, C.strlen(ra)) == Str.from(rb, C.strlen(rb))
+                both = true
+            }
+            if ra.adr != null { memory.free(ra) }
+            if rb.adr != null { memory.free(rb) }
+        }
+        if ca_ok { memory.free(ca) }
+        if cb_ok { memory.free(cb) }
+        if !both {
+            same = strip_dot_prefix(a) == strip_dot_prefix(b)
+        }
+        same
+    }
+
     fn parse(args: Arr(Str)): Result {
-        let opts: Options = Options[Vec(ulng).new(), "", false, false, false, false, false,
-            "", "", Vec(Str).new(), Vec(Str).new()]
+        let opts: Options = Options[Vec(ulng).new(), Vec(Str).new(), "", false, false, false,
+            false, false, "", "", Vec(Str).new(), Vec(Str).new()]
         let i: ulng = 1
         if args.len() > 1 && args.(1) == "build" { i = 2 }
         let positional: bln = false
@@ -150,7 +187,11 @@ mod Cli {
                     ret Result[opts, 'o', argument, false]
                 }
             }
-            opts.inputs.add(i)
+            if argument.ends_with(".o") || argument.ends_with(".a") {
+                opts.objects.add(argument)
+            } else {
+                opts.inputs.add(i)
+            }
             i += 1
         }
         if opts.release && opts.small {
@@ -174,6 +215,17 @@ mod Cli {
         if opts.emit_llvm && !opts.lib_dirs.is_empty() {
             ret Result[opts, 'c', "conflicting options `--emit-llvm` and `-L`", false]
         }
+        if opts.emit_llvm && !opts.objects.is_empty() {
+            ret Result[opts, 'c', "conflicting options `--emit-llvm` and `.o`/`.a` inputs", false]
+        }
+        if !opts.emit_llvm {
+            let effective: Str = if opts.output.is_empty() { "a.out" } else { opts.output }
+            for i: ulng in 0..opts.objects.len() {
+                if paths_match(effective, opts.objects.(i)) {
+                    ret Result[opts, 'c', "output path cannot match input object", false]
+                }
+            }
+        }
         if !is_supported_target(opts.target) {
             ret Result[opts, 't', opts.target, false]
         }
@@ -184,7 +236,7 @@ mod Cli {
     }
 
     fn usage(to_stderr: bln) {
-        let text: Str = "usage: brief [build] <input.brf>... [-o <output>] [--emit-llvm] [--no-std] [--small] [--release] [--static] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]"
+        let text: Str = "usage: brief [build] <input.brf>... [<object.o|lib.a>...] [-o <output>] [--emit-llvm] [--no-std] [--small] [--release] [--static] [--target <triple>] [--cpu <name>] [-l <lib>] [-L <dir>]"
         if to_stderr { IO.eprintln(text) } else { IO.println(text) }
     }
 
@@ -192,6 +244,7 @@ mod Cli {
         let parsed: Result = parse(args)
         let status: int = execute(args, parsed)
         parsed.options.inputs.free()
+        parsed.options.objects.free()
         parsed.options.libs.free()
         parsed.options.lib_dirs.free()
         status
@@ -281,7 +334,7 @@ mod Cli {
 
         let failure: Str = Driver.link_llvm(output, il, parsed.options.release, parsed.options.small,
             parsed.options.static_link, parsed.options.target, parsed.options.cpu,
-            parsed.options.libs.values(), parsed.options.lib_dirs.values())
+            parsed.options.objects.values(), parsed.options.libs.values(), parsed.options.lib_dirs.values())
         Driver.remove_temp(il)
         if !failure.is_empty() {
             IO.eprintln(failure)

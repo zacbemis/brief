@@ -12,6 +12,8 @@ mod Driver {
     extern fn mkstemps(ref template: byt, suffixlen: int): int
     extern fn close(fd: int): int
     extern fn open(ref path: byt, flags: int, mode: uint): int
+    extern fn read(fd: int, ref buf: byt, count: ulng): lng
+    extern fn fileno(ref stream: byt): int
     extern fn dup2(fd: int, target: int): int
     extern fn access(ref path: byt, mode: int): int
 
@@ -56,20 +58,23 @@ mod Driver {
     pub fn redirect(path: Str): Str {
         ref c_path: byt = CString.alloc(path)
         if c_path.adr == null { ret Source.write_failure(path, Errno.value()) }
-        // Linux O_WRONLY | O_CREAT | O_TRUNC, 0666.
-        let fd: int = open(c_path, 577, 438)
-        if fd < 0 {
+        let mode: Str = "wb"
+        ref fp: byt = C.fopen(c_path, mode.data)
+        if fp.adr == null {
             let code: int = Errno.value()
             memory.free(c_path)
             ret Source.write_failure(path, code)
         }
-        if dup2(fd, 1) < 0 {
-            let code: int = Errno.value()
-            close(fd)
-            memory.free(c_path)
-            ret Source.write_failure(path, code)
+        let fd: int = fileno(fp)
+        if fd != 1 {
+            if dup2(fd, 1) < 0 {
+                let code: int = Errno.value()
+                C.fclose(fp)
+                memory.free(c_path)
+                ret Source.write_failure(path, code)
+            }
+            C.fclose(fp)
         }
-        if fd != 1 { close(fd) }
         memory.free(c_path)
         ""
     }
@@ -162,8 +167,30 @@ mod Driver {
         name == "ld.lld"
     }
 
+    fn buffer_byte(ref data: byt, offset: ulng): byt {
+        ref byte: byt = data.adr + offset
+        byte
+    }
+
+    fn host_is_x86(): bln {
+        let path: Str = "/proc/self/exe"
+        let fd: int = open(path.data, 0, 0)
+        if fd < 0 { ret true }
+        ref header: byt = @stack(byt, 20)
+        let n: lng = read(fd, header, 20)
+        close(fd)
+        if n < 20 { ret true }
+        if buffer_byte(header, 0) != 127 || buffer_byte(header, 1) != 69
+            || buffer_byte(header, 2) != 76 || buffer_byte(header, 3) != 70 {
+            ret true
+        }
+        let machine: ulng = @convert(ulng, buffer_byte(header, 18))
+            | (@convert(ulng, buffer_byte(header, 19)) << 8)
+        machine == 62 || machine == 3
+    }
+
     fn is_x86_target(target: Str): bln {
-        if target.is_empty() { ret true }
+        if target.is_empty() { ret host_is_x86() }
         target.starts_with("x86") || target.starts_with("amd64") || target.starts_with("i386")
             || target.starts_with("i486") || target.starts_with("i586") || target.starts_with("i686")
     }
@@ -171,14 +198,14 @@ mod Driver {
     // Compile LLVM IR directly with Clang. Release optimizes for speed;
     // small optimizes for code size; both strip and use compact ELF layout.
     pub fn link_llvm(output: Str, il: Str, release: bln, small: bln, static_link: bln,
-        target: Str, cpu: Str, libs: Arr(Str), lib_dirs: Arr(Str)): Str {
+        target: Str, cpu: Str, objects: Arr(Str), libs: Arr(Str), lib_dirs: Arr(Str)): Str {
         let clang: Str = env("CLANG")
         if clang.is_empty() { clang = "clang" }
         let linker: Str = resolve_linker()
         let configured: Str = env("BRIEF_LD")
         let linker_name: Str = if linker.is_empty() { "" } else { basename(linker) }
         let linker_is_lld: bln = !linker.is_empty() && is_lld(linker_name)
-        let args: Vec(Str) = Vec(Str).with_capacity(16 + libs.len() + lib_dirs.len())
+        let args: Vec(Str) = Vec(Str).with_capacity(16 + objects.len() + libs.len() + lib_dirs.len())
         let owned: Vec(Str) = Vec(Str).new()
         args.add(clang)
         if release || small {
@@ -223,6 +250,16 @@ mod Driver {
             let flag: Str = concat(if is_x86_target(target) { "-march=" } else { "-mcpu=" }, cpu)
             owned.add(flag)
             args.add(flag)
+        }
+        for i: ulng in 0..objects.len() {
+            let obj: Str = objects.(i)
+            if obj.starts_with("-") || obj.starts_with("@") {
+                let prefixed: Str = concat("./", obj)
+                owned.add(prefixed)
+                args.add(prefixed)
+            } else {
+                args.add(obj)
+            }
         }
         for i: ulng in 0..lib_dirs.len() {
             let flag: Str = concat("-L", lib_dirs.(i))
