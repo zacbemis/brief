@@ -1,0 +1,64 @@
+// opt-modes
+
+use std.Arr
+use std.Str
+use std.Vec
+use std.memory as mem
+
+type Box [a: int, b: lng]
+
+fn main(): int {
+    let e: Str = Str.empty()
+    let abc: Str = "abc"
+    let abd: Str = "abd"
+    let ab: Str = "ab"
+    let bc: Str = "bc"
+    let xy: Str = "xy"
+    let one: Str = "a"
+    if e != "" || e.cmp(e) != 0 || !e.matches_at(0, e) || !abc.matches_at(1, bc) { ret 1 }
+    if abc.cmp(abd) != -1 || abd.cmp(abc) != 1 || abc.cmp(ab) != 1
+        || ab.cmp(abc) != -1 { ret 2 }
+    if abc.matches_at(2, xy) || abc.matches_at(10, one) || !abc.matches_at(3, "")
+        || abc.matches_at(4, "") { ret 16 }
+    let xs: Arr(Box) = [Box[1, 10], Box[2, 20], Box[3, 30], Box[4, 40]]
+    xs.slice(1, 4).copy_from(xs.slice(0, 3))
+    if xs.0.a != 1 || xs.1.a != 1 || xs.2.a != 2 || xs.3.a != 3 || xs.3.b != 30 { ret 3 }
+    xs.slice(0, 3).copy_from(xs.slice(1, 4))
+    if xs.0.a != 1 || xs.1.a != 2 || xs.2.a != 3 || xs.3.a != 3 { ret 4 }
+    let empty: Arr(Box) = Arr(Box).empty()
+    empty.copy_from(Arr(Box).empty())
+    let v: Vec(Box) = [Box[7, 70], Box[8, 80], Box[9, 90]]
+    if v.len() != 3 || v.(0).a != 7 || v.(2).b != 90 { ret 5 }
+    v.insert(1, Box[5, 50])
+    if v.len() != 4 || v.(1).a != 5 || v.(2).a != 8 || v.(3).b != 90 { ret 6 }
+    let removed: Box = v.remove(2)
+    if removed.a != 8 || removed.b != 80 || v.len() != 3 || v.(2).a != 9 { ret 7 }
+    v.add_all(v)
+    if v.len() != 6 || v.(3).a != 7 || v.(5).a != 9 { ret 8 }
+    let empty_v: Vec(Box) = Vec(Box).new()
+    empty_v.add_all(empty_v)
+    if empty_v.len() != 0 { ret 9 }
+    let copyv: Vec(Box) = v.clone()
+    if copyv.len() != 6 || copyv.(4).b != 50 { ret 10 }
+    copyv.free()
+    v.free()
+    empty_v.free()
+    let raw: Arr(byt) = [1, 2, 3, 4, 5, 6]
+    let out: Arr(byt) = [0, 0, 0, 0, 0, 0]
+    mem.copy(out.0, raw.0, 6)
+    if mem.compare(out.0, raw.0, 6) != 0 || mem.compare(out.0, raw.0, 0) != 0 { ret 11 }
+    mem.copy(null, null, 0)
+    mem.move(null, null, 0)
+    mem.set(null, 0, 0)
+    if mem.compare(null, null, 0) != 0 { ret 12 }
+    mem.move(out.2, out.0, 4)
+    if mem.compare(out.0, raw.0, 2) != 0 || out.2 != 1 || out.5 != 4 { ret 13 }
+    mem.set(out.0, 9, 3)
+    if out.0 != 9 || out.2 != 9 || out.3 != 2 { ret 14 }
+    if mem.layout.is_power_of_two(0) || !mem.layout.is_power_of_two(1)
+        || !mem.layout.is_power_of_two(2) || mem.layout.is_power_of_two(3)
+        || !mem.layout.is_power_of_two(4) || mem.layout.is_power_of_two(6)
+        || !mem.layout.is_power_of_two(@convert(ulng, 1) << 63)
+        || mem.layout.is_power_of_two(@max(ulng)) { ret 15 }
+    0
+}

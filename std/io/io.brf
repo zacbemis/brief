@@ -1,12 +1,23 @@
 use std.Str
 use std.Sys.Errno
 use std.Sys.LibC as C
+use std.memory
 
 mod std {
     pub mod IO {
         pub fn print(value: Str) {
-            for i: ulng in 0..value.len() {
-                C.putchar(@convert(int, value.byte_at(i)))
+            let len: ulng = value.len()
+            if len == 0 || value.data.adr == null {
+                ret
+            }
+            if len >= 4096 {
+                C.fflush(null)
+                write_fd(1, value.data, len)
+                ret
+            }
+            for i: ulng in 0..len {
+                ref b: byt = value.data.adr + i
+                C.putchar(@convert(int, b))
             }
         }
 
@@ -20,19 +31,34 @@ mod std {
         }
 
         pub fn eprintln(value: Str) {
+            let len: ulng = value.len()
+            if len < 512 && (len == 0 || value.data.adr != null) {
+                ref buf: byt = @stack(byt, 512)
+                if len > 0 {
+                    memory.copy(buf, value.data, len)
+                }
+                ref nl: byt = buf.adr + len
+                nl = 10
+                write_fd(2, buf, len + 1)
+                ret
+            }
             eprint(value)
             let nl: byt = 10
-            write_stderr(nl, 1)
+            write_fd(2, nl, 1)
         }
 
         fn write_stderr(ref data: byt, len: ulng) {
+            write_fd(2, data, len)
+        }
+
+        fn write_fd(fd: int, ref data: byt, len: ulng) {
             if data.adr == null {
                 ret
             }
             let written: ulng = 0
             for written < len {
                 ref chunk: byt = data.adr + written
-                let n: lng = C.write(2, chunk, len - written)
+                let n: lng = C.write(fd, chunk, len - written)
                 if n > 0 {
                     written += @convert(ulng, n)
                 } else if n == 0 || !Errno.is_interrupted() {

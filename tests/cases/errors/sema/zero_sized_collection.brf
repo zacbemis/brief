@@ -1,0 +1,10 @@
+// expect-error: cannot create reference to zero-sized type
+
+use std.Arr
+
+type Empty []
+
+fn main(): int {
+    let a: Arr(Empty) = Arr(Empty).empty()
+    @convert(int, a.len())
+}

@@ -140,6 +140,8 @@ mod StdSources {
         if data.b == "Vec" || data.b == "Arena" {
             require(needed, 1) // Arr
             require(needed, 0) // memory
+        } else if data.b == "Arr" || data.b == "Str" {
+            require(needed, 0) // memory
         } else if data.file == "collections/hash.brf" {
             require(needed, 2) // Vec
             require(needed, 3) // HashTable
@@ -150,6 +152,7 @@ mod StdSources {
             require(needed, 7)
             require(needed, 8) // LibC
             require(needed, 10) // Errno
+            require(needed, 0) // memory
         } else if data.b == "File" || data.b == "Process" {
             require(needed, 1)
             require(needed, 8)

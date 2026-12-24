@@ -6,6 +6,10 @@ mod std {
             pub extern fn realloc(ref ptr: byt, new_size: ulng): ref byt
             pub extern fn aligned_alloc(align: ulng, size: ulng): ref byt
             pub extern fn free(ref ptr: byt)
+            pub extern fn memcpy(ref dst: byt, ref src: byt, count: ulng): ref byt
+            pub extern fn memmove(ref dst: byt, ref src: byt, count: ulng): ref byt
+            pub extern fn memset(ref dst: byt, value: int, count: ulng): ref byt
+            pub extern fn memcmp(ref a: byt, ref b: byt, count: ulng): int
         }
 
         pub mod layout {
@@ -17,10 +21,7 @@ mod std {
             }
 
             pub fn is_power_of_two(value: ulng): bln {
-                for value > 1 && value % 2 == 0 {
-                    value /= 2
-                }
-                value == 1
+                value != 0 && (value & (value - 1)) == 0
             }
         }
 
@@ -91,6 +92,31 @@ mod std {
             if ptr.adr != null {
                 c.free(ptr)
             }
+        }
+
+        pub fn copy(ref dst: byt, ref src: byt, count: ulng) {
+            if count != 0 {
+                c.memcpy(dst, src, count)
+            }
+        }
+
+        pub fn move(ref dst: byt, ref src: byt, count: ulng) {
+            if count != 0 {
+                c.memmove(dst, src, count)
+            }
+        }
+
+        pub fn set(ref dst: byt, value: byt, count: ulng) {
+            if count != 0 {
+                c.memset(dst, @convert(int, value), count)
+            }
+        }
+
+        pub fn compare(ref a: byt, ref b: byt, count: ulng): int {
+            if count == 0 {
+                ret 0
+            }
+            c.memcmp(a, b, count)
         }
     }
 }

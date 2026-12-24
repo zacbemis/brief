@@ -29,11 +29,8 @@ mod std {
                 @trap()
             }
             let v: Vec = with_capacity(length)
-            for i: ulng in 0..length {
-                ref src: T = data.adr + i
-                ref dst: T = v.data.adr + i
-                dst = src
-            }
+            memory.copy(@cast(byt, v.data.adr), @cast(byt, data.adr),
+                length * @size(T))
             v.length = length
             v
         }
@@ -150,11 +147,10 @@ mod std {
                 @trap()
             }
             reserve(self, 1)
-            let i: ulng = self.length
-            for i > index {
-                ref dst: T = self.data.adr + i
-                dst = self.(i - 1)
-                i -= 1
+            let count: ulng = self.length - index
+            if count != 0 {
+                memory.move(@cast(byt, self.data.adr + index + 1),
+                    @cast(byt, self.data.adr + index), count * @size(T))
             }
             ref slot: T = self.data.adr + index
             slot = value
@@ -163,8 +159,10 @@ mod std {
 
         pub fn remove(ref self: Vec, index: ulng): T {
             let value: T = self.(index)
-            for i: ulng in index + 1..self.length {
-                self.(i - 1) = self.(i)
+            let count: ulng = self.length - index - 1
+            if count != 0 {
+                memory.move(@cast(byt, self.data.adr + index),
+                    @cast(byt, self.data.adr + index + 1), count * @size(T))
             }
             self.length -= 1
             value
@@ -229,10 +227,8 @@ mod std {
             let start: ulng = dst.length
             reserve(dst, count)
             // Read src through the vector after reserving: it may alias dst.
-            for i: ulng in 0..count {
-                ref slot: T = dst.data.adr + (start + i)
-                slot = src.(i)
-            }
+            memory.move(@cast(byt, dst.data.adr + start), @cast(byt, src.data.adr),
+                count * @size(T))
             dst.length = start + count
         }
 

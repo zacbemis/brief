@@ -1,3 +1,4 @@
+use std.memory
 mod std {
     pub mod Arr(T: Any): @Sequence(T) & @Index(ulng, T) {
         pub type Arr [
@@ -72,18 +73,8 @@ mod std {
             if dst.length == 0 || dst.data.adr == src.data.adr {
                 ret
             }
-            // Choose the direction that preserves unread source elements.
-            if dst.data.adr < src.data.adr {
-                for i: ulng in 0..dst.length {
-                    dst.(i) = src.(i)
-                }
-            } else {
-                let i: ulng = dst.length
-                for i > 0 {
-                    i -= 1
-                    dst.(i) = src.(i)
-                }
-            }
+            memory.move(@cast(byt, dst.data.adr), @cast(byt, src.data.adr),
+                dst.length * @size(T))
         }
 
         pub fn swap(self: Arr, a: ulng, b: ulng) {

@@ -1,3 +1,4 @@
+use std.memory
 mod std {
     pub mod Str: @StrLiteral & @Index(ulng, chr) & @Eq & @Ord & @Hash {
         // A borrowed UTF-8 view. The backing bytes must remain alive and unchanged.
@@ -151,15 +152,12 @@ mod std {
 
         pub fn cmp(self: Str, other: Str): int {
             let common: ulng = if self.length < other.length { self.length } else { other.length }
-            for i: ulng in 0..common {
-                let a: byt = byte_at(self, i)
-                let b: byt = byte_at(other, i)
-                if a < b {
-                    ret -1
-                }
-                if a > b {
-                    ret 1
-                }
+            let order: int = memory.compare(self.data.adr, other.data.adr, common)
+            if order < 0 {
+                ret -1
+            }
+            if order > 0 {
+                ret 1
             }
             if self.length < other.length {
                 ret -1
@@ -179,12 +177,13 @@ mod std {
         }
 
         pub fn matches_at(self: Str, offset: ulng, other: Str): bln {
-            for i: ulng in 0..other.length {
-                if byte_at(self, offset + i) != byte_at(other, i) {
-                    ret false
-                }
+            if offset > self.length || other.length > self.length - offset {
+                ret false
             }
-            true
+            if other.length == 0 {
+                ret true
+            }
+            memory.compare(self.data.adr + offset, other.data.adr, other.length) == 0
         }
 
         pub fn is_continuation(b: byt): bln {
